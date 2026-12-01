@@ -13,7 +13,7 @@
 import { useSyncExternalStore } from "react";
 
 import { isDealerCategory, type DealerCategoryId } from "@/lib/dealer-categories";
-import { findDealer, verifyDealerSignIn } from "@/lib/dealers";
+import { ensureDealers, findDealer, listDealers, verifyDealerSignIn } from "@/lib/dealers";
 
 const KEY = "mw_dealer_session";
 
@@ -45,6 +45,22 @@ function emit() {
   for (const listener of [...listeners]) listener();
 }
 
+/**
+ * One re-check per dealer after sign-in, for the case where the replica had not
+ * hydrated yet. Guarded so a failed fetch cannot turn into a polling loop.
+ */
+const hydration = { inflight: false, tried: new Set<string>() };
+
+function requestHydration(dealerId: string) {
+  if (hydration.inflight || hydration.tried.has(dealerId)) return;
+  hydration.inflight = true;
+  hydration.tried.add(dealerId);
+  void ensureDealers().finally(() => {
+    hydration.inflight = false;
+    if (snapshot.session) refresh();
+  });
+}
+
 function readStored(): DealerSession | null {
   if (typeof window === "undefined") return null;
   try {
@@ -56,7 +72,22 @@ function readStored(): DealerSession | null {
     // Re-validate against the registry: a disabled dealer, a re-bound category
     // or a deleted account must not keep an old session alive.
     const dealer = findDealer(parsed.dealerId);
-    if (!dealer || dealer.status !== "Active") return null;
+    if (!dealer) {
+      // The registry has not loaded yet (fresh browser right after sign-in, or a
+      // dealer whose row arrived from another device). Dropping the session here
+      // is what left dealers stuck on the login screen: keep it, and re-check
+      // once public.dealers has been fetched.
+      if (listDealers().length === 0) {
+        requestHydration(parsed.dealerId);
+        return parsed;
+      }
+      window.localStorage.removeItem(KEY);
+      return null;
+    }
+    if (dealer.status !== "Active") {
+      window.localStorage.removeItem(KEY);
+      return null;
+    }
     if (dealer.category !== parsed.category) {
       window.localStorage.removeItem(KEY);
       return null;

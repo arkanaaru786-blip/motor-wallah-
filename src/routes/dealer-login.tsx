@@ -100,7 +100,9 @@ function DealerLoginRoute() {
       setError(result.error);
       return;
     }
-    void navigate({ to: "/dealer" });
+    // signInDealer writes the session to localStorage synchronously before it
+    // resolves, so the /dealer guard already sees it on this navigation.
+    await navigate({ to: "/dealer" });
   };
 
   const sendResetCode = async (event: React.FormEvent) => {

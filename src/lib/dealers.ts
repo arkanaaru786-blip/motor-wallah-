@@ -388,6 +388,25 @@ function patchLocal(id: string, patch: Partial<Dealer>) {
   notify();
 }
 
+/**
+ * Put one table row into the on-device replica (insert or update).
+ *
+ * Signing in reads the row straight from `public.dealers`, so the dealer may not
+ * exist in this browser's replica yet (created on another device, or the list
+ * never hydrated). Caching it here is what lets the session survive the registry
+ * check in `dealer-session.ts` right after sign-in.
+ */
+export function rememberDealer(dealer: Dealer) {
+  const dealers = readAll();
+  const exists = dealers.some((row) => row.id === dealer.id);
+  writeAll(
+    exists
+      ? dealers.map((row) => (row.id === dealer.id ? { ...row, ...dealer } : row))
+      : [...dealers, dealer],
+  );
+  notify();
+}
+
 async function updateRow(
   id: string,
   patch: Record<string, unknown>,
@@ -538,7 +557,8 @@ export async function verifyDealerSignIn(
   }
 
   const signedIn: Dealer = { ...dealer, lastLoginAt };
-  patchLocal(dealer.id, { lastLoginAt });
+  // Upsert, not patch: the browser may never have listed this dealer before.
+  rememberDealer({ ...signedIn, credential: null });
   return { ok: true, dealer: signedIn };
 }
 
