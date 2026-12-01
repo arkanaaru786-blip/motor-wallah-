@@ -91,7 +91,10 @@ export function DealerDirectory({ session }: { session: AdminSession }) {
       setDealers(listDealers());
       setLoadError(dealersLoadError());
     });
-    return subscribeToDealers(() => setDealers(listDealers()));
+    return subscribeToDealers(() => {
+      setDealers(listDealers());
+      setLoadError(dealersLoadError());
+    });
   }, []);
 
   const visible = useMemo(

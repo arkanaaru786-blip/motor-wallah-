@@ -92,16 +92,10 @@ function readAll(): Dealer[] {
   const raw = replicaRead<unknown>(KEY, []);
   if (!Array.isArray(raw)) return [];
   // Drop rows with an unknown category: an account without a valid category
-  // must not fall through to "sees everything".
+  // must not fall through to "sees everything". Nothing else is filtered —
+  // every row in public.dealers is a real account an admin must be able to see.
   return (raw as Dealer[]).filter(
-    (dealer) =>
-      dealer &&
-      typeof dealer.id === "string" &&
-      isDealerCategory(dealer.category) &&
-      // Seeded demo logins from earlier builds are hidden/removed on read,
-      // along with the named test dealer used during setup.
-      !dealer.email.toLowerCase().endsWith("@dealer.motorwallah.in") &&
-      !/falana/i.test(`${dealer.name} ${dealer.showroom}`),
+    (dealer) => dealer && typeof dealer.id === "string" && isDealerCategory(dealer.category),
   );
 }
 
@@ -248,15 +242,17 @@ export function ensureDealers(): Promise<void> {
       return;
     }
 
+    const dealers = rows.map(rowToDealer).filter((dealer): dealer is Dealer => dealer !== null);
+
+    // Rows that came back but could not be read as a dealer would otherwise
+    // show up as an unexplained empty list with no error.
+    if (rows.length > 0 && dealers.length === 0) {
+      lastError = `public.dealers returned ${rows.length} row(s), but none could be read as a dealer account (missing id or an unknown category). Check the rows in Supabase.`;
+      notify();
+      return;
+    }
+
     lastError = null;
-    const dealers = rows
-      .map(rowToDealer)
-      .filter((dealer): dealer is Dealer => dealer !== null)
-      .filter(
-        (dealer) =>
-          !dealer.email.toLowerCase().endsWith("@dealer.motorwallah.in") &&
-          !/falana/i.test(`${dealer.name} ${dealer.showroom}`),
-      );
     writeAll(dealers);
     notify();
   })().finally(() => {
