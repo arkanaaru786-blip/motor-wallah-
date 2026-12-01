@@ -1,5 +1,6 @@
 import { useEffect, useReducer } from "react";
 
+import { syncCurrentProfile } from "@/lib/account-store";
 import { cloudStatus, startCloudSync, subscribeToCloud, type CloudStatus } from "@/lib/cloud-store";
 
 /**
@@ -15,7 +16,9 @@ export function useCloudSync(): CloudStatus {
 
   useEffect(() => {
     const unsubscribe = subscribeToCloud(rerender);
-    void startCloudSync();
+    // Once the cloud session is up, mirror a signed-in customer into
+    // public.profiles so the admin Customers tab can see the account.
+    void startCloudSync().then(() => syncCurrentProfile());
     return unsubscribe;
   }, []);
 

@@ -40,6 +40,7 @@ import {
   type CaseType,
   type CrmCase,
 } from "@/lib/admin-crm";
+import { syncLeadQueueFromCloud } from "@/lib/leads";
 import {
   ROLE_LABEL,
   actorFromSession,
@@ -99,6 +100,19 @@ export function MasterTracker({
   useEffect(() => {
     const refresh = () => setVersion((value) => value + 1);
     return subscribeToAdminData(refresh);
+  }, []);
+
+  // Cases are built from the lead queue, which only holds this browser's own
+  // submissions. Pull every customer's lead from Supabase first so a form sent
+  // from a phone shows up here too.
+  useEffect(() => {
+    let active = true;
+    void syncLeadQueueFromCloud().then((added) => {
+      if (active && added > 0) setVersion((value) => value + 1);
+    });
+    return () => {
+      active = false;
+    };
   }, []);
 
   const data = useMemo(() => {

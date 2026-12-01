@@ -27,6 +27,8 @@ export type CustomerProfile = {
 
 const PROFILES_KEY = "mw_customer_profiles";
 const SESSION_KEY = "mw_customer_session";
+/** Shared customer rows the admin Customers tab reads (see supabase/schema.sql). */
+const PROFILES_TABLE = "profiles";
 
 /**
  * Verification codes.
@@ -69,6 +71,45 @@ function readProfiles(): Profiles {
 
 function writeProfiles(profiles: Profiles): boolean {
   return replicaWrite(PROFILES_KEY, profiles);
+}
+
+/**
+ * Publish a profile to `public.profiles`, the copy staff read.
+ *
+ * `mw_customer_profiles` lives in `app_records`, which is owned per browser, so
+ * a sign-in saved only there is invisible to the admin panel on every other
+ * device — a Google customer could sign in and never appear under Customers.
+ * This row is written on every mobile, Google and profile-edit sign-in, so the
+ * Master Admin list always has the account.
+ */
+async function pushProfileToCloud(profile: CustomerProfile): Promise<void> {
+  const client = supabaseClient();
+  if (!client || typeof window === "undefined") return;
+  try {
+    // A visitor with no Supabase session yet cannot own a row; the cloud layer
+    // signs one in anonymously, so wait for that before writing.
+    const { startCloudSync } = await import("@/lib/cloud-store");
+    await startCloudSync();
+    const { data } = await client.auth.getSession();
+    const owner = data.session?.user?.id;
+    if (!owner) return;
+    // A Google account starts without a mobile and gains one in My Profile:
+    // drop the older row so the same person is not listed twice.
+    await client.from(PROFILES_TABLE).delete().eq("owner_id", owner).neq("mobile", profile.mobile);
+    await client.from(PROFILES_TABLE).upsert(
+      {
+        owner_id: owner,
+        mobile: profile.mobile,
+        name: profile.name,
+        email: profile.email,
+        city: profile.city,
+        updated_at: profile.updatedAt,
+      },
+      { onConflict: "owner_id,mobile" },
+    );
+  } catch {
+    /* the on-device copy is already saved — the next sign-in retries this */
+  }
 }
 
 function readSessionMobile(): string | null {
@@ -215,6 +256,9 @@ export function signIn(mobile: string): { ok: boolean; error?: string } {
     };
   }
   emit();
+  // Keep the shared row in step for accounts created before the sync existed.
+  const profile = profileFor(validated.mobile);
+  if (profile) void pushProfileToCloud(profile);
   return { ok: true };
 }
 
@@ -267,6 +311,7 @@ export function signInWithOAuthProfile(input: {
     };
   }
   emit();
+  void pushProfileToCloud(profile);
   return { ok: true, profile };
 }
 
@@ -318,7 +363,22 @@ export function createAccount(input: {
   }
   writeSession(mobile.mobile);
   emit();
+  void pushProfileToCloud(profile);
   return { ok: true, profile };
+}
+
+/**
+ * Re-publish the signed-in customer's profile once per page load.
+ *
+ * Covers accounts created before the shared `profiles` row existed — including
+ * the Google customer whose profile never reached the admin panel: opening any
+ * page is enough to write the row, with no need to sign in again.
+ */
+export async function syncCurrentProfile(): Promise<void> {
+  const mobile = readSessionMobile();
+  if (!mobile) return;
+  const profile = readProfiles()[mobile];
+  if (profile) await pushProfileToCloud(profile);
 }
 
 /**
@@ -392,5 +452,6 @@ export function updateProfile(input: {
   // Always point the device session at the mobile key so refreshes keep working.
   writeSession(mobile.mobile);
   emit();
+  void pushProfileToCloud(profile);
   return { ok: true, profile };
 }

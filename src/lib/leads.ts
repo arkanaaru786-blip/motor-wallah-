@@ -29,7 +29,8 @@ export type LeadType =
   | "listing_enquiry"
   | "listing_offer"
   | "listing_report"
-  | "general_enquiry";export type Lead = {
+  | "general_enquiry";
+export type Lead = {
   type: LeadType;
   source: string;
   vehicleId?: string | undefined;
@@ -45,7 +46,8 @@ export type LeadType =
   /** Preliminary indicative market estimate, in rupees. */
   estimate?: { low: number; high: number; confidence: string; notes: string[] } | undefined;
   /** Internal only: customer expected price vs AI estimate midpoint. */
-  expectation?: { expectedPrice: number; aiMidpoint: number; gap: number; gapPercent: number } | undefined;
+  expectation?:
+    { expectedPrice: number; aiMidpoint: number; gap: number; gapPercent: number } | undefined;
   /** Bot/fraud signals captured at submit time (kept in the lead queue too). */
   isSuspicious?: boolean | undefined;
   suspicionReason?: string | undefined;
@@ -241,7 +243,9 @@ export async function submitLead(lead: Omit<Lead, "createdAt">): Promise<{ ok: t
     ...(record.fields ?? {}),
     ...(record.isSuspicious ? { isSuspicious: "true" } : {}),
     ...(record.suspicionReason ? { suspicionReason: record.suspicionReason } : {}),
-    ...(record.submitDurationMs != null ? { submitDurationMs: String(record.submitDurationMs) } : {}),
+    ...(record.submitDurationMs != null
+      ? { submitDurationMs: String(record.submitDurationMs) }
+      : {}),
   };
   try {
     if (typeof window !== "undefined") {
@@ -288,3 +292,80 @@ export const readLeadQueue = (): Lead[] => replicaRead<Lead[]>(QUEUE_KEY, []);
 
 /** Re-exported so the stores that share this queue can point at the same helper. */
 export const LEAD_QUEUE_KEY = QUEUE_KEY;
+
+/** Stable identity of a lead, so a cloud row already in the queue is skipped. */
+const leadKey = (lead: Pick<Lead, "type" | "createdAt" | "mobile">) =>
+  `${lead.type}|${lead.createdAt}|${lead.mobile ?? ""}`;
+
+/**
+ * Pull every customer lead from Supabase into the local queue.
+ *
+ * The queue is stored in `app_records`, which is owned per browser, so a lead
+ * submitted by a customer on their phone never reached the admin's copy — the
+ * Master Tracker showed only what that same browser had submitted. `leads`
+ * carries every visitor's row and the `leads staff read` policy exposes them to
+ * a staff session, so the panel hydrates from there before building cases.
+ *
+ * Returns how many new records were added. Safe to call when nobody is signed
+ * in to the panel: without a staff session the read simply yields nothing.
+ */
+export async function syncLeadQueueFromCloud(): Promise<number> {
+  const { staffClient } = await import("@/lib/staff-auth");
+  const client = staffClient();
+  if (!client) return 0;
+
+  let rows: Record<string, unknown>[] = [];
+  try {
+    // Prefer the staff-only function (supabase/customer-list-rpc.sql): it does
+    // not depend on the per-table policy being deployed. Fall back to the
+    // table itself when the function has not been created yet.
+    const rpc = await client.rpc("staff_leads");
+    if (!rpc.error && Array.isArray(rpc.data)) {
+      rows = rpc.data as Record<string, unknown>[];
+    } else {
+      const { data, error } = await client
+        .from("leads")
+        .select(
+          "type,source,vehicle_id,vehicle_name,location,name,mobile,fields,payload,created_at",
+        )
+        .order("created_at", { ascending: false })
+        .limit(1000);
+      if (error || !Array.isArray(data)) return 0;
+      rows = data as Record<string, unknown>[];
+    }
+  } catch {
+    return 0;
+  }
+
+  const queue = readLeadQueue();
+  const known = new Set(queue.map(leadKey));
+  const additions: Lead[] = [];
+
+  for (const row of rows) {
+    const createdAt = typeof row["created_at"] === "string" ? row["created_at"] : null;
+    const type = typeof row["type"] === "string" ? (row["type"] as LeadType) : null;
+    if (!createdAt || !type) continue;
+    const payload = (row["payload"] ?? {}) as Record<string, unknown>;
+    const candidate: Lead = {
+      type,
+      source: typeof row["source"] === "string" ? row["source"] : "Website",
+      vehicleId: typeof row["vehicle_id"] === "string" ? row["vehicle_id"] : undefined,
+      vehicleName: typeof row["vehicle_name"] === "string" ? row["vehicle_name"] : undefined,
+      location: typeof row["location"] === "string" ? row["location"] : undefined,
+      name: typeof row["name"] === "string" ? row["name"] : undefined,
+      mobile: typeof row["mobile"] === "string" ? row["mobile"] : undefined,
+      fields: (row["fields"] ?? {}) as Record<string, string>,
+      createdAt,
+      isSuspicious: typeof payload["isSuspicious"] === "boolean" ? payload["isSuspicious"] : false,
+    };
+    const key = leadKey(candidate);
+    if (known.has(key)) continue;
+    known.add(key);
+    additions.push(candidate);
+  }
+
+  if (additions.length > 0) {
+    replicaWrite(QUEUE_KEY, [...queue, ...additions].slice(-1000));
+  }
+  return additions.length;
+}

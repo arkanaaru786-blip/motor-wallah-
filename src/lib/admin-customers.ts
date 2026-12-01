@@ -1,5 +1,6 @@
 import { replicaRead } from "@/lib/cloud-store";
 import { describeSupabaseError, supabaseClient, supabaseConfigured } from "@/lib/supabase";
+import { staffClient } from "@/lib/staff-auth";
 import type { CustomerProfile } from "@/lib/account-store";
 
 /**
@@ -171,8 +172,37 @@ export async function loadCustomers(): Promise<CustomerDirectoryResult> {
   sources.local = local.length;
   local.forEach((profile) => mergeInto(buckets, profile));
 
-  const client = supabaseClient();
+  // The panel must read as the staff member, not as this browser's anonymous
+  // visitor. Both tables only expose other people's rows through the
+  // `* staff read` policies, which need a staff JWT — with the visitor client
+  // every customer on every other device was invisible here.
+  const client = staffClient() ?? supabaseClient();
   if (client && supabaseConfigured) {
+    // 0. The staff-only function (supabase/customer-list-rpc.sql). It returns
+    //    every profile regardless of which policy is deployed, and is skipped
+    //    silently when the function has not been created yet.
+    const rpc = await client.rpc("staff_customers");
+    if (!rpc.error && Array.isArray(rpc.data)) {
+      cloudReadable = true;
+      const rows = rpc.data as {
+        name?: unknown;
+        mobile?: unknown;
+        email?: unknown;
+        city?: unknown;
+        created_at?: unknown;
+      }[];
+      sources.profilesTable = rows.length;
+      rows.forEach((row) =>
+        mergeInto(buckets, {
+          name: text(row.name),
+          mobile: text(row.mobile),
+          email: text(row.email),
+          city: text(row.city),
+          createdAt: iso(row.created_at),
+        }),
+      );
+    }
+
     // 1. The document store the app actually writes to.
     const records = await client
       .from(RECORDS_TABLE)
