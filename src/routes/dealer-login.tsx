@@ -103,7 +103,7 @@ function DealerLoginRoute() {
     void navigate({ to: "/dealer" });
   };
 
-  const sendResetCode = (event: React.FormEvent) => {
+  const sendResetCode = async (event: React.FormEvent) => {
     event.preventDefault();
     setError(null);
     const validated = validateMobile(resetMobile);
@@ -111,7 +111,11 @@ function DealerLoginRoute() {
       setError(validated.error);
       return;
     }
-    const dealer = findDealerByMobile(validated.mobile);
+    // Look the account up in public.dealers — the same table the portal signs
+    // in against, so a dealer created in Master Admin can reset here.
+    setBusy(true);
+    const dealer = await findDealerByMobile(validated.mobile);
+    setBusy(false);
     if (!dealer) {
       setError("No partner account is registered against that mobile number.");
       return;
@@ -133,7 +137,9 @@ function DealerLoginRoute() {
     }
     // SMS delivery is not configured, so no code was ever sent: the reset
     // cannot be completed from here and must go through an administrator.
-    setError("SMS delivery is not configured yet, so the reset code cannot be sent. Ask an administrator to reset the password.");
+    setError(
+      "SMS delivery is not configured yet, so the reset code cannot be sent. Ask an administrator to reset the password.",
+    );
     return;
     setNotice(null);
     setMode("forgot-reset");
@@ -487,7 +493,9 @@ function DealerLoginRoute() {
                   </li>
                 ))}
                 {dealers.length === 0 ? (
-                  <li className="mw-dealer-demo-note">No partner accounts yet — a super admin creates them in the control room.</li>
+                  <li className="mw-dealer-demo-note">
+                    No partner accounts yet — a super admin creates them in the control room.
+                  </li>
                 ) : null}
               </ul>
             </>

@@ -23,6 +23,7 @@ import {
 } from "@/lib/dealer-categories";
 import {
   createDealer,
+  dealersLoadError,
   ensureDealers,
   listDealers,
   rotateDealerPassword,
@@ -68,6 +69,9 @@ export function DealerDirectory({ session }: { session: AdminSession }) {
   const [error, setError] = useState<string | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
   const [filter, setFilter] = useState<DealerCategoryId | "all">("all");
+  // Set when the dealers table cannot be read (e.g. supabase/dealers-table.sql
+  // has not been run yet), so the empty list is never mistaken for "no dealers".
+  const [loadError, setLoadError] = useState<string | null>(null);
   // The create form is opened from the page-level button, so the dealer list is
   // what an admin sees first instead of a long form with its save button below
   // the fold.
@@ -83,7 +87,10 @@ export function DealerDirectory({ session }: { session: AdminSession }) {
   } | null>(null);
 
   useEffect(() => {
-    void ensureDealers().then(() => setDealers(listDealers()));
+    void ensureDealers().then(() => {
+      setDealers(listDealers());
+      setLoadError(dealersLoadError());
+    });
     return subscribeToDealers(() => setDealers(listDealers()));
   }, []);
 
@@ -172,6 +179,11 @@ export function DealerDirectory({ session }: { session: AdminSession }) {
       {error ? (
         <p className="mw-admin-error" role="alert" data-testid="dealer-admin-error">
           {error}
+        </p>
+      ) : null}
+      {loadError ? (
+        <p className="mw-admin-error" role="alert" data-testid="dealer-admin-load-error">
+          {loadError}
         </p>
       ) : null}
 
@@ -375,6 +387,7 @@ export function DealerDirectory({ session }: { session: AdminSession }) {
                 setRefreshing(true);
                 void ensureDealers().finally(() => {
                   setDealers(listDealers());
+                  setLoadError(dealersLoadError());
                   setRefreshing(false);
                 });
               }}
@@ -441,12 +454,16 @@ export function DealerDirectory({ session }: { session: AdminSession }) {
                           onChange={(event) => {
                             const next = event.target.value;
                             if (!isDealerCategory(next)) return;
-                            const result = setDealerCategory(dealer.id, next);
-                            if (!result.ok) setError(result.error);
-                            else
+                            void setDealerCategory(dealer.id, next).then((result) => {
+                              if (!result.ok) {
+                                setError(result.error);
+                                return;
+                              }
+                              setError(null);
                               setFlash(
                                 `${dealer.showroom} now sees ${dealerCategoryLabel(next)} only.`,
                               );
+                            });
                           }}
                           style={{ padding: "4px 8px" }}
                         >
@@ -480,8 +497,14 @@ export function DealerDirectory({ session }: { session: AdminSession }) {
                             className="mw-dealer-btn is-small"
                             disabled={!mayManage}
                             onClick={() => {
-                              setDealerStatus(dealer.id, "Active");
-                              setFlash(`${dealer.showroom} approved.`);
+                              void setDealerStatus(dealer.id, "Active").then((result) => {
+                                if (!result.ok) {
+                                  setError(result.error);
+                                  return;
+                                }
+                                setError(null);
+                                setFlash(`${dealer.showroom} approved.`);
+                              });
                             }}
                             data-testid="dealer-approve"
                           >
@@ -493,10 +516,16 @@ export function DealerDirectory({ session }: { session: AdminSession }) {
                             className="mw-dealer-btn is-small is-danger"
                             disabled={!mayManage}
                             onClick={() => {
-                              setDealerStatus(dealer.id, "Disabled");
-                              setFlash(
-                                `${dealer.showroom} disabled — their session ends on next load.`,
-                              );
+                              void setDealerStatus(dealer.id, "Disabled").then((result) => {
+                                if (!result.ok) {
+                                  setError(result.error);
+                                  return;
+                                }
+                                setError(null);
+                                setFlash(
+                                  `${dealer.showroom} disabled — their session ends on next load.`,
+                                );
+                              });
                             }}
                             data-testid="dealer-disable"
                           >

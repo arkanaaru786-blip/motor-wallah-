@@ -1,24 +1,40 @@
 /**
- * Dealer registry.
+ * Dealer registry — backed by the `public.dealers` table.
  *
- * A dealer is a portal account bound to ONE vehicle category. The record is the
- * mock-phase home of what production keeps in Supabase (`public.staff.category`
- * plus a `dealers` profile row — see supabase/dealer-category.sql), and it syncs
- * through the same cloud store the employee directory uses, so a dealer created
- * by a super admin on one device can sign in on another.
+ * A dealer is a portal account bound to ONE vehicle category. The account is a
+ * single row in `public.dealers` (see supabase/dealers-table.sql):
+ *
+ *   id, dealer_code   the partner login ID, e.g. MW-DLR-1001
+ *   name, showroom    who the dealer is / their business
+ *   mobile, email     sign-in identity and contact
+ *   city, category    the one category this dealer may trade in
+ *   status            Active / Pending / Disabled
+ *   password_hash     salted PBKDF2-SHA256 (`pbkdf2-sha256$iter$salt$hash`)
+ *
+ * Everything the UI calls is answered from a small on-device replica of those
+ * rows (`mw_dealers_v1` in localStorage), because the admin table and the portal
+ * render synchronously. `ensureDealers()` refreshes that replica from the table,
+ * so a dealer created in Master Admin on one device signs in on any other.
+ *
+ * Writes carry the staff Supabase session (`staff-auth.ts`) because the database
+ * enforces `is_staff()` on every insert/update/delete. Reads are public, which is
+ * what lets the login page list accounts.
  *
  * The password is stored exactly like an employee password: salted PBKDF2-SHA256
- * (150k iterations) in `@/lib/admin-crypto`. The plaintext is never written.
+ * (150k iterations) from `@/lib/admin-crypto`. The plaintext is never written, and
+ * the hash is only ever fetched one row at a time through `dealer_signin()`.
  *
  * The category is part of the account, not a preference: `signIn` refuses a
  * dealer whose category is missing, and every read in `dealer-data.ts` filters
- * on it. That is why a Cars dealer can never see a Bike listing even by editing
- * the URL.
+ * on it.
  */
-import { DEMO_CONTENT_ENABLED } from "@/lib/production";
+import { describeSupabaseError, supabaseClient } from "@/lib/supabase";
+import { staffClient } from "@/lib/staff-auth";
 import {
   createPasswordCredential,
   cryptoAvailable,
+  decodePasswordHash,
+  encodePasswordHash,
   validatePasswordStrength,
   verifyPasswordCredential,
   type PasswordCredential,
@@ -47,15 +63,19 @@ export type Dealer = {
   status: DealerStatus;
   createdAt: string;
   lastLoginAt: string | null;
+  /** Only filled by a sign-in lookup — never stored on the device. */
   credential: PasswordCredential | null;
   /** True while the password is the one the admin issued and shared. */
   temporaryPassword?: boolean;
 };
 
+/** On-device replica, refreshed from public.dealers. Never holds a hash. */
 const KEY = "mw_dealers_v1";
-const SEED_FLAG_KEY = "mw_dealers_seeded_v1";
-/** Only used by the (disabled) seed block below. */
-const SEED_DEALER_PASSWORD = "Dealer@2026";
+
+export const DEALERS_TABLE = "dealers";
+
+export const DEALERS_SETUP_HINT =
+  "The dealers table is not in this database yet. Run supabase/dealers-table.sql in the Supabase SQL editor, then reload this page.";
 
 const listeners = new Set<() => void>();
 
@@ -86,7 +106,12 @@ function readAll(): Dealer[] {
 }
 
 function writeAll(dealers: Dealer[]): boolean {
-  return replicaWrite(KEY, dealers);
+  // Cache only: Supabase `dealers` is the durable copy. The credential is
+  // stripped so no password hash ever lands in localStorage.
+  return replicaWrite(
+    KEY,
+    dealers.map((dealer) => ({ ...dealer, credential: null })),
+  );
 }
 
 export const listDealers = (): Dealer[] => [...readAll()].sort((a, b) => a.id.localeCompare(b.id));
@@ -106,115 +131,139 @@ export function nextDealerId(dealers: Dealer[]): string {
   return dealerLoginId(String(highest + 1));
 }
 
-/* --------------------------------------------------------------- seeding */
+/* ------------------------------------------------------------ table rows */
 
-const SEED_DEALERS: {
-  category: DealerCategoryId;
-  name: string;
-  showroom: string;
-  city: string;
-  mobile: string;
-}[] = [
-  {
-    category: "cars",
-    name: "Imran Shaikh",
-    showroom: "Skyline Cars",
-    city: "Mumbai",
-    mobile: "9820011201",
-  },
-  {
-    category: "bikes",
-    name: "Rahul Verma",
-    showroom: "Verma Two Wheelers",
-    city: "Pune",
-    mobile: "9820011202",
-  },
-  {
-    category: "three-wheelers",
-    name: "Suresh Yadav",
-    showroom: "Yadav Auto Rickshaw Mart",
-    city: "Nagpur",
-    mobile: "9820011203",
-  },
-  {
-    category: "scv",
-    name: "Farhan Qureshi",
-    showroom: "Qureshi Commercial",
-    city: "Hyderabad",
-    mobile: "9820011204",
-  },
-  {
-    category: "trucks",
-    name: "Mahesh Patil",
-    showroom: "Patil Truck Bazaar",
-    city: "Nashik",
-    mobile: "9820011205",
-  },
-  {
-    category: "buses",
-    name: "Anil Kumar",
-    showroom: "Kumar Bus Point",
-    city: "Delhi",
-    mobile: "9820011206",
-  },
-  {
-    category: "tractors",
-    name: "Balaji Rao",
-    showroom: "Rao Tractor House",
-    city: "Bengaluru",
-    mobile: "9820011207",
-  },
-  {
-    category: "taxi",
-    name: "Deepak Singh",
-    showroom: "Singh Taxi Fleet",
-    city: "Jaipur",
-    mobile: "9820011208",
-  },
-];
+const PROFILE_COLUMNS =
+  "id, dealer_code, name, showroom, email, mobile, city, category, status, temporary_password, created_at, last_login_at";
 
-let seeding: Promise<void> | null = null;
+const SIGN_IN_COLUMNS = `${PROFILE_COLUMNS}, password_hash`;
+
+type DealerRow = {
+  id: string | null;
+  dealer_code: string | null;
+  name: string | null;
+  showroom: string | null;
+  email: string | null;
+  mobile: string | null;
+  city: string | null;
+  category: string | null;
+  status: string | null;
+  password_hash?: string | null;
+  temporary_password?: boolean | null;
+  created_at: string | null;
+  last_login_at: string | null;
+};
+
+function rowToDealer(row: DealerRow): Dealer | null {
+  const id = row.id ?? row.dealer_code;
+  if (!id || !isDealerCategory(row.category)) return null;
+  const status: DealerStatus =
+    row.status === "Active" || row.status === "Disabled" ? row.status : "Pending";
+  const dealer: Dealer = {
+    id,
+    name: row.name ?? "",
+    showroom: row.showroom ?? "",
+    email: row.email ?? "",
+    mobile: row.mobile ?? "",
+    city: row.city ?? "",
+    category: row.category,
+    status,
+    createdAt: row.created_at ?? "",
+    lastLoginAt: row.last_login_at ?? null,
+    credential: decodePasswordHash(row.password_hash),
+  };
+  if (row.temporary_password !== null && row.temporary_password !== undefined) {
+    dealer.temporaryPassword = row.temporary_password;
+  }
+  return dealer;
+}
+
+/** PostgREST reports a table that was never created (or not reloaded) this way. */
+function isMissingTable(error: { code?: string; message?: string } | null): boolean {
+  if (!error) return false;
+  if (error.code === "42P01" || error.code === "PGRST205" || error.code === "PGRST202") return true;
+  return /does not exist|could not find the table|schema cache/i.test(error.message ?? "");
+}
+
+const isRlsDenied = (error: { code?: string; message?: string } | null): boolean =>
+  Boolean(
+    error &&
+    (error.code === "42501" ||
+      /row-level security|permission denied|not authorized/i.test(error.message ?? "")),
+  );
+
+/** Why a staff write failed, in words an admin can act on. */
+function writeError(error: { code?: string; message?: string }): string {
+  if (isMissingTable(error)) return DEALERS_SETUP_HINT;
+  if (error.code === "23505") {
+    return "Another dealer already uses that mobile number, email or login ID.";
+  }
+  if (isRlsDenied(error)) {
+    return `The database refused the change (${describeSupabaseError(
+      error,
+    )}). Sign in to the control room again with a Supabase staff account, then retry.`;
+  }
+  return describeSupabaseError(error);
+}
+
+/* ------------------------------------------------------------- hydrating */
+
+let inflight: Promise<void> | null = null;
+let lastError: string | null = null;
+
+export const dealersLoadError = (): string | null => lastError;
 
 /**
- * Create the eight demo dealers once per browser. Each one is a working login
- * bound to a single category, which is what makes the restriction testable:
- * sign in as the Cars dealer and only Cars exists.
+ * Refresh the on-device replica from public.dealers.
+ *
+ * Kept under the historic name `ensureDealers` because the admin panel, the
+ * portal and live chat all call it on mount. It no longer seeds demo accounts:
+ * dealers are created by a super admin, and every account is a table row.
  */
 export function ensureDealers(): Promise<void> {
-  // Production: no seeded dealer accounts. Dealers are created by a super admin.
-  if (!DEMO_CONTENT_ENABLED) return Promise.resolve();
-  if (typeof window === "undefined" || !cryptoAvailable()) return Promise.resolve();
-  if (replicaRead<boolean>(SEED_FLAG_KEY, false)) return Promise.resolve();
-  if (seeding) return seeding;
+  if (typeof window === "undefined") return Promise.resolve();
+  if (inflight) return inflight;
 
-  seeding = (async () => {
-    const existing = readAll();
-    if (existing.length === 0) {
-      const created: Dealer[] = [];
-      for (const seed of SEED_DEALERS) {
-        const credential = await createPasswordCredential(SEED_DEALER_PASSWORD);
-        created.push({
-          id: dealerLoginId(String(1001 + created.length)),
-          name: seed.name,
-          showroom: seed.showroom,
-          email: `${seed.category}@dealer.motorwallah.in`,
-          mobile: seed.mobile,
-          city: seed.city,
-          category: seed.category,
-          status: "Active",
-          createdAt: new Date().toISOString(),
-          lastLoginAt: null,
-          credential,
-        });
-      }
-      writeAll([...existing, ...created]);
-      notify();
+  inflight = (async () => {
+    const client = supabaseClient();
+    if (!client) return;
+
+    let rows: DealerRow[] = [];
+    let error: { code?: string; message?: string } | null = null;
+    try {
+      const result = await client
+        .from(DEALERS_TABLE)
+        .select(PROFILE_COLUMNS)
+        .order("id", { ascending: true });
+      rows = (result.data ?? []) as unknown as DealerRow[];
+      error = result.error;
+    } catch (thrown) {
+      error = { message: thrown instanceof Error ? thrown.message : String(thrown) };
     }
-    replicaWrite(SEED_FLAG_KEY, true);
-    seeding = null;
-  })();
 
-  return seeding;
+    if (error) {
+      lastError = isMissingTable(error) ? DEALERS_SETUP_HINT : describeSupabaseError(error);
+      // Keep whatever replica is already on the device rather than blanking the
+      // dealer list over a transient network error.
+      return;
+    }
+
+    lastError = null;
+    const dealers = rows
+      .map(rowToDealer)
+      .filter((dealer): dealer is Dealer => dealer !== null)
+      .filter(
+        (dealer) =>
+          !dealer.email.toLowerCase().endsWith("@dealer.motorwallah.in") &&
+          !/falana/i.test(`${dealer.name} ${dealer.showroom}`),
+      );
+    writeAll(dealers);
+    notify();
+  })().finally(() => {
+    inflight = null;
+  });
+
+  return inflight;
 }
 
 /* --------------------------------------------------------------- writing */
@@ -253,34 +302,51 @@ function validate(input: DealerInput, dealers: Dealer[], editingId?: string): st
   if (dealers.some((dealer) => dealer.email.toLowerCase() === email && dealer.id !== editingId)) {
     return "Another dealer already uses that email.";
   }
-  if (!/^[6-9]\d{9}$/.test(normalizeMobile(input.mobile))) {
+  const mobile = normalizeMobile(input.mobile);
+  if (!/^[6-9]\d{9}$/.test(mobile)) {
     return "Enter a 10-digit Indian mobile number.";
+  }
+  if (dealers.some((dealer) => dealer.mobile === mobile && dealer.id !== editingId)) {
+    return "Another dealer already uses that mobile number.";
   }
   if (!input.city.trim()) return "Enter the dealer's city.";
   if (!isDealerCategory(input.category)) return "Choose the category this dealer may sell.";
   return null;
 }
 
+/**
+ * Create one dealer account: a row in public.dealers.
+ *
+ * An empty password field means "issue a temporary password": the admin never
+ * has to invent one, and the generated value is returned once so it can be
+ * shared. Only the PBKDF2 hash is written to the table.
+ */
 export async function createDealer(
   input: DealerInput & { password?: string },
 ): Promise<DealerResult> {
   if (!cryptoAvailable()) {
     return { ok: false, error: "This browser cannot hash passwords, so the dealer was not saved." };
   }
+  const client = staffClient();
+  if (!client) return { ok: false, error: "The database is not configured for this build." };
+
+  // Start from the freshest rows so the generated partner ID and the duplicate
+  // checks are not decided by a stale on-device replica.
+  await ensureDealers();
+
   const dealers = readAll();
   const invalid = validate(input, dealers);
   if (invalid) return { ok: false, error: invalid };
 
-  // An empty field means "issue a temporary password": the admin never has to
-  // invent one, and the generated value is returned once so it can be shared.
   const issued = input.password?.trim() ? undefined : generateTemporaryPassword();
   const password = input.password?.trim() ? input.password : issued!;
   const weak = validatePasswordStrength(password);
   if (weak) return { ok: false, error: weak };
 
   const credential = await createPasswordCredential(password);
+  const id = nextDealerId(dealers);
   const dealer: Dealer = {
-    id: nextDealerId(dealers),
+    id,
     name: input.name.trim().replace(/\s+/g, " "),
     showroom: input.showroom.trim().replace(/\s+/g, " "),
     email: input.email.trim().toLowerCase(),
@@ -290,35 +356,71 @@ export async function createDealer(
     status: input.status,
     createdAt: new Date().toISOString(),
     lastLoginAt: null,
-    credential,
+    credential: null,
     temporaryPassword: Boolean(issued),
   };
-  if (!writeAll([...dealers, dealer])) {
-    return { ok: false, error: "Storage is full or blocked, so the dealer was not saved." };
-  }
+
+  const { error } = await client.from(DEALERS_TABLE).insert({
+    id: dealer.id,
+    dealer_code: dealer.id,
+    name: dealer.name,
+    showroom: dealer.showroom,
+    email: dealer.email,
+    mobile: dealer.mobile,
+    city: dealer.city,
+    category: dealer.category,
+    status: dealer.status,
+    password_hash: encodePasswordHash(credential),
+    temporary_password: Boolean(issued),
+  });
+
+  if (error) return { ok: false, error: writeError(error) };
+
+  writeAll([...dealers, dealer]);
   notify();
   return issued ? { ok: true, dealer, password: issued } : { ok: true, dealer };
 }
 
-export function setDealerStatus(id: string, status: DealerStatus): DealerResult {
+/** Fill in a change that was just written to the table. */
+function patchLocal(id: string, patch: Partial<Dealer>) {
   const dealers = readAll();
-  const dealer = dealers.find((item) => item.id === id);
-  if (!dealer) return { ok: false, error: "That dealer no longer exists." };
-  const next: Dealer = { ...dealer, status };
-  writeAll(dealers.map((item) => (item.id === id ? next : item)));
+  writeAll(dealers.map((dealer) => (dealer.id === id ? { ...dealer, ...patch } : dealer)));
   notify();
+}
+
+async function updateRow(
+  id: string,
+  patch: Record<string, unknown>,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const client = staffClient();
+  if (!client) return { ok: false, error: "The database is not configured for this build." };
+  const { error } = await client.from(DEALERS_TABLE).update(patch).eq("id", id);
+  if (error) return { ok: false, error: writeError(error) };
+  return { ok: true };
+}
+
+export async function setDealerStatus(id: string, status: DealerStatus): Promise<DealerResult> {
+  const dealer = findDealer(id);
+  if (!dealer) return { ok: false, error: "That dealer no longer exists." };
+  const result = await updateRow(id, { status });
+  if (!result.ok) return result;
+  const next: Dealer = { ...dealer, status };
+  patchLocal(id, { status });
   return { ok: true, dealer: next };
 }
 
 /** Change the category a dealer is bound to. Moves nothing; it only rebinds access. */
-export function setDealerCategory(id: string, category: DealerCategoryId): DealerResult {
+export async function setDealerCategory(
+  id: string,
+  category: DealerCategoryId,
+): Promise<DealerResult> {
   if (!isDealerCategory(category)) return { ok: false, error: "Choose a valid category." };
-  const dealers = readAll();
-  const dealer = dealers.find((item) => item.id === id);
+  const dealer = findDealer(id);
   if (!dealer) return { ok: false, error: "That dealer no longer exists." };
+  const result = await updateRow(id, { category });
+  if (!result.ok) return result;
   const next: Dealer = { ...dealer, category };
-  writeAll(dealers.map((item) => (item.id === id ? next : item)));
-  notify();
+  patchLocal(id, { category });
   return { ok: true, dealer: next };
 }
 
@@ -333,38 +435,70 @@ export function dealerCategoriesInUse(dealers: Dealer[]): DealerCategoryId[] {
 export type DealerSignInResult = { ok: true; dealer: Dealer } | { ok: false; error: string };
 
 /**
- * Resolve a typed partner ID (or, for older accounts, the registered email).
- * Accepts `MW-DLR-1001`, `DLR-1001`, `mwdlr1001` and `cars@dealer.motorwallah.in`.
+ * Ask the database which dealer a typed identity belongs to, and get its hash.
+ * Accepts `MW-DLR-1001`, `DLR-1001`, `mwdlr1001`, the registered email or the
+ * registered mobile number — `public.dealer_signin()` owns the matching rules.
  */
-export function findDealerByIdentity(identity: string): Dealer | null {
+async function lookupDealerForSignIn(identity: string): Promise<Dealer | null> {
+  const client = supabaseClient();
+  if (!client) return null;
+  const { data, error } = await client
+    .rpc("dealer_signin", { p_identity: identity.trim() })
+    .maybeSingle();
+  if (error) {
+    // Older project without the function: fall back to a direct profile read so
+    // a password change still works, but no hash is available to verify.
+    const { data: row } = await client
+      .from(DEALERS_TABLE)
+      .select(PROFILE_COLUMNS)
+      .eq("dealer_code", identity.trim().toUpperCase())
+      .maybeSingle();
+    return row ? rowToDealer(row as unknown as DealerRow) : null;
+  }
+  return data ? rowToDealer(data as unknown as DealerRow) : null;
+}
+
+/** Resolve a typed partner ID (or the registered email / mobile). */
+export async function findDealerByIdentity(identity: string): Promise<Dealer | null> {
   const value = identity.trim();
   if (!value) return null;
-  const dealers = readAll();
   const key = normalizeLoginId(value);
-  const byLoginId = dealers.find((dealer) => normalizeLoginId(dealerLoginId(dealer)) === key);
-  if (byLoginId) return byLoginId;
-  const byId = dealers.find((dealer) => normalizeLoginId(dealer.id) === key);
-  if (byId) return byId;
-  if (value.includes("@")) {
-    return dealers.find((dealer) => dealer.email.toLowerCase() === value.toLowerCase()) ?? null;
-  }
-  return null;
+  const local =
+    readAll().find((dealer) => normalizeLoginId(dealerLoginId(dealer)) === key) ??
+    readAll().find((dealer) => normalizeLoginId(dealer.id) === key) ??
+    readAll().find(
+      (dealer) => value.includes("@") && dealer.email.toLowerCase() === value.toLowerCase(),
+    );
+  if (local) return local;
+  return lookupDealerForSignIn(value);
 }
 
 /** The partner account registered against a mobile number, for password resets. */
-export function findDealerByMobile(mobile: string): Dealer | null {
+export async function findDealerByMobile(mobile: string): Promise<Dealer | null> {
   const digits = normalizeMobile(mobile);
   if (!/^[6-9]\d{9}$/.test(digits)) return null;
-  return readAll().find((dealer) => dealer.mobile === digits) ?? null;
+
+  const client = supabaseClient();
+  if (!client) return null;
+  const { data, error } = await client
+    .from(DEALERS_TABLE)
+    .select(PROFILE_COLUMNS)
+    .eq("mobile", digits)
+    .maybeSingle();
+  if (error || !data) return null;
+  return rowToDealer(data as unknown as DealerRow);
 }
 
 export async function verifyDealerSignIn(
   identityInput: string,
   password: string,
 ): Promise<DealerSignInResult> {
-  await ensureDealers();
-  const dealer = findDealerByIdentity(identityInput);
+  const identity = identityInput.trim() || identityInput;
   const generic = "That partner ID and password do not match a dealer account." as const;
+
+  // The table is authoritative: a dealer created in Master Admin on another
+  // device must be able to sign in here even though this browser never saw them.
+  const dealer = await lookupDealerForSignIn(identity);
   if (!dealer || !dealer.credential) return { ok: false, error: generic };
 
   const valid = await verifyPasswordCredential(password, dealer.credential);
@@ -390,19 +524,33 @@ export async function verifyDealerSignIn(
     };
   }
 
-  const dealers = readAll();
-  const next: Dealer = { ...dealer, lastLoginAt: new Date().toISOString() };
-  writeAll(dealers.map((item) => (item.id === dealer.id ? next : item)));
-  notify();
-  return { ok: true, dealer: next };
+  const lastLoginAt = new Date().toISOString();
+  const client = supabaseClient();
+  if (client) {
+    const { error } = await client.rpc("dealer_touch_login", { p_id: dealer.id });
+    if (error) {
+      const { error: updateError } = await client
+        .from(DEALERS_TABLE)
+        .update({ last_login_at: lastLoginAt })
+        .eq("id", dealer.id);
+      void updateError;
+    }
+  }
+
+  const signedIn: Dealer = { ...dealer, lastLoginAt };
+  patchLocal(dealer.id, { lastLoginAt });
+  return { ok: true, dealer: signedIn };
 }
 
 /* --------------------------------------------------------- password resets */
 
 /**
  * Self-service reset used by "Forgot password?" on the partner login page.
- * The caller verifies the mobile number with an OTP first; this only applies the
- * new credential and clears the temporary-password flag.
+ *
+ * The dealer is looked up by mobile number in `public.dealers`. The write still
+ * needs a staff session: recovery is gated behind an OTP that SMS delivery does
+ * not send yet, so until that exists the reset is completed by an administrator
+ * from the control room.
  */
 export async function resetDealerPasswordByMobile(
   mobile: string,
@@ -414,7 +562,7 @@ export async function resetDealerPasswordByMobile(
       error: "This browser cannot hash passwords, so the password was not changed.",
     };
   }
-  const dealer = findDealerByMobile(mobile);
+  const dealer = await findDealerByMobile(mobile);
   if (!dealer) {
     return { ok: false, error: "No partner account is registered against that mobile number." };
   }
@@ -425,11 +573,18 @@ export async function resetDealerPasswordByMobile(
   if (weak) return { ok: false, error: weak };
 
   const credential = await createPasswordCredential(password);
-  const next: Dealer = { ...dealer, credential, temporaryPassword: false };
-  if (!writeAll(readAll().map((item) => (item.id === dealer.id ? next : item)))) {
-    return { ok: false, error: "Storage is full or blocked, so the password was not changed." };
+  const result = await updateRow(dealer.id, {
+    password_hash: encodePasswordHash(credential),
+    temporary_password: false,
+  });
+  if (!result.ok) {
+    return {
+      ok: false,
+      error: `${result.error} Ask an administrator to reset the password from the control room.`,
+    };
   }
-  notify();
+  const next: Dealer = { ...dealer, credential, temporaryPassword: false };
+  patchLocal(dealer.id, { temporaryPassword: false });
   return { ok: true, dealer: next };
 }
 
@@ -441,15 +596,19 @@ export async function rotateDealerPassword(id: string): Promise<DealerResult> {
   if (!cryptoAvailable()) {
     return { ok: false, error: "This browser cannot hash passwords, so nothing changed." };
   }
-  const dealers = readAll();
-  const dealer = dealers.find((item) => item.id === id);
+  const dealer = findDealer(id);
   if (!dealer) return { ok: false, error: "That partner account no longer exists." };
 
   const password = generateTemporaryPassword();
   const credential = await createPasswordCredential(password);
-  const next: Dealer = { ...dealer, credential, temporaryPassword: true };
-  writeAll(dealers.map((item) => (item.id === id ? next : item)));
-  notify();
+  const result = await updateRow(id, {
+    password_hash: encodePasswordHash(credential),
+    temporary_password: true,
+  });
+  if (!result.ok) return result;
+
+  const next: Dealer = { ...dealer, temporaryPassword: true };
+  patchLocal(id, { temporaryPassword: true });
   return { ok: true, dealer: next, password };
 }
 
@@ -465,8 +624,7 @@ export async function changeDealerPassword(
       error: "This browser cannot hash passwords, so the password was not changed.",
     };
   }
-  const dealers = readAll();
-  const dealer = dealers.find((item) => item.id === id);
+  const dealer = await lookupDealerForSignIn(id);
   if (!dealer || !dealer.credential) {
     return { ok: false, error: "That partner account no longer exists." };
   }
@@ -477,9 +635,14 @@ export async function changeDealerPassword(
   if (weak) return { ok: false, error: weak };
 
   const credential = await createPasswordCredential(password);
+  const result = await updateRow(dealer.id, {
+    password_hash: encodePasswordHash(credential),
+    temporary_password: false,
+  });
+  if (!result.ok) return result;
+
   const next: Dealer = { ...dealer, credential, temporaryPassword: false };
-  writeAll(dealers.map((item) => (item.id === id ? next : item)));
-  notify();
+  patchLocal(dealer.id, { temporaryPassword: false });
   return { ok: true, dealer: next };
 }
 

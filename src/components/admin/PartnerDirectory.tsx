@@ -602,8 +602,13 @@ export function PartnerDirectory({ session }: { session: AdminSession }) {
                               className="mw-dealer-btn is-small"
                               disabled={!mayManage}
                               onClick={() => {
-                                if (row.kind === "dealer") setDealerStatus(row.id, "Active");
-                                else setPartnerStatus(row.id, "Active");
+                                if (row.kind === "dealer") {
+                                  void setDealerStatus(row.id, "Active").then((result) => {
+                                    if (!result.ok) setError(result.error);
+                                  });
+                                } else {
+                                  setPartnerStatus(row.id, "Active");
+                                }
                                 setFlash(`${row.business} approved.`);
                               }}
                             >
@@ -615,8 +620,13 @@ export function PartnerDirectory({ session }: { session: AdminSession }) {
                               className="mw-dealer-btn is-small is-danger"
                               disabled={!mayManage}
                               onClick={() => {
-                                if (row.kind === "dealer") setDealerStatus(row.id, "Disabled");
-                                else setPartnerStatus(row.id, "Disabled");
+                                if (row.kind === "dealer") {
+                                  void setDealerStatus(row.id, "Disabled").then((result) => {
+                                    if (!result.ok) setError(result.error);
+                                  });
+                                } else {
+                                  setPartnerStatus(row.id, "Disabled");
+                                }
                                 setFlash(
                                   `${row.business} disabled — their session ends on next load.`,
                                 );

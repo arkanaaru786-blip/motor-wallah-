@@ -91,6 +91,30 @@ export async function verifyPasswordCredential(
   return safeEqual(candidate, credential.hash);
 }
 
+/**
+ * Text form of a credential, for columns that hold a single string — e.g. the
+ * `password_hash` column on public.dealers:
+ *   pbkdf2-sha256$150000$<salt-b64>$<hash-b64>
+ */
+const HASH_ALGORITHM = "pbkdf2-sha256";
+
+export function encodePasswordHash(credential: PasswordCredential): string {
+  return [HASH_ALGORITHM, credential.iterations, credential.salt, credential.hash].join("$");
+}
+
+/** Parse a stored hash, or null when the value is not one we wrote. */
+export function decodePasswordHash(value: string | null | undefined): PasswordCredential | null {
+  if (!value) return null;
+  const parts = value.split("$");
+  if (parts.length !== 4 || parts[0] !== HASH_ALGORITHM) return null;
+  const iterations = Number(parts[1]);
+  const salt = parts[2];
+  const hash = parts[3];
+  if (!salt || !hash) return null;
+  if (!Number.isInteger(iterations) || iterations < 1_000) return null;
+  return { salt, hash, iterations };
+}
+
 /** Shared strength rule for every password the panel stores. */
 export function validatePasswordStrength(password: string): string | null {
   if (password.length < MIN_PASSWORD_LENGTH) {

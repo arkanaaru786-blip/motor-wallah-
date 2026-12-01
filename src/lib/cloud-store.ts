@@ -75,7 +75,10 @@ export const CLOUD_COLLECTIONS = [
   "mw_desk_finance_v1",
   "mw_desk_insurance_v1",
   // Dealer portal
-  "mw_dealers_v1",
+  // NOTE: `mw_dealers_v1` is deliberately absent. Dealer accounts are rows in
+  // public.dealers (supabase/dealers-table.sql); the local key of that name is
+  // only a read cache, so pushing it here would recreate the app_records copy
+  // the portal could not sign in from.
   "mw_dealer_portal_v1",
   // Partner portals (workshop / auto parts / decor)
   "mw_partners_v1",
