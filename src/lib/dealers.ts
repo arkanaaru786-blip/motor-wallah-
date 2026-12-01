@@ -130,6 +130,17 @@ export function nextDealerId(dealers: Dealer[]): string {
 const PROFILE_COLUMNS =
   "id, dealer_code, name, showroom, email, mobile, city, category, status, temporary_password, created_at, last_login_at";
 
+/**
+ * SECURITY DEFINER list function (supabase/dealers-list-rpc.sql).
+ *
+ * A table select made with the publishable key is filtered by row level
+ * security without an error, so a wrong policy or a lost column grant shows up
+ * as an empty dealer list rather than as a failure. Reading through this
+ * function is not affected by either, and `ensureDealers()` falls back to the
+ * table select when the function has not been created yet.
+ */
+const LIST_RPC = "dealers_list";
+
 const SIGN_IN_COLUMNS = `${PROFILE_COLUMNS}, password_hash`;
 
 type DealerRow = {
@@ -224,13 +235,23 @@ export function ensureDealers(): Promise<void> {
 
     let rows: DealerRow[] = [];
     let error: { code?: string; message?: string } | null = null;
+    let usedFallback = false;
     try {
-      const result = await client
-        .from(DEALERS_TABLE)
-        .select(PROFILE_COLUMNS)
-        .order("id", { ascending: true });
-      rows = (result.data ?? []) as unknown as DealerRow[];
-      error = result.error;
+      // Primary path: the security-definer list function.
+      const viaRpc = await client.rpc(LIST_RPC);
+      if (!viaRpc.error) {
+        rows = (viaRpc.data ?? []) as unknown as DealerRow[];
+      } else {
+        // Function not deployed yet (or not executable): read the table. This is
+        // the path that silently returns [] when RLS hides the rows.
+        usedFallback = true;
+        const result = await client
+          .from(DEALERS_TABLE)
+          .select(PROFILE_COLUMNS)
+          .order("id", { ascending: true });
+        rows = (result.data ?? []) as unknown as DealerRow[];
+        error = result.error;
+      }
     } catch (thrown) {
       error = { message: thrown instanceof Error ? thrown.message : String(thrown) };
     }
@@ -252,7 +273,16 @@ export function ensureDealers(): Promise<void> {
       return;
     }
 
-    lastError = null;
+    // An empty table read is indistinguishable from rows hidden by row level
+    // security, which is how a real account (MW-DLR-1001) disappeared from the
+    // list. Say so instead of showing a confident "0 dealers".
+    if (usedFallback && rows.length === 0) {
+      lastError =
+        "public.dealers returned no rows to this browser. If the table is not empty in Supabase, run supabase/dealers-list-rpc.sql in the Supabase SQL editor (the table's read policy or column grants are hiding the rows), then press Refresh.";
+    } else {
+      lastError = null;
+    }
+
     writeAll(dealers);
     notify();
   })().finally(() => {

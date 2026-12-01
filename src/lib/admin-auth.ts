@@ -183,8 +183,12 @@ export async function syncDatabaseSession(): Promise<"staff" | "not-staff" | "un
     emit();
     return database;
   }
-  if (session.database !== database) {
-    writeSession({ ...session, database });
+
+  // Pick up a role changed in Supabase so the cached session cannot keep
+  // granting (or withholding) permissions the database no longer agrees with.
+  const role = (await readStaffRole(session.employeeId)) ?? session.role;
+  if (session.database !== database || session.role !== role) {
+    writeSession({ ...session, database, role });
     emit();
   }
   return database;
@@ -212,6 +216,24 @@ export type SignInResult = { ok: true; session: AdminSession } | { ok: false; er
 
 const asRole = (value: unknown): Role | null =>
   typeof value === "string" && ROLES.includes(value as Role) ? (value as Role) : null;
+
+/**
+ * The role on this person's `public.staff` row, or null when it cannot be read.
+ *
+ * The panel session caches the role for its guards, so a role changed in
+ * Supabase has to be pulled back in on load — otherwise the panel keeps using
+ * the previous role and, for example, still refuses to create dealers.
+ */
+async function readStaffRole(userId: string): Promise<Role | null> {
+  const client = staffClient();
+  if (!client) return null;
+  try {
+    const { data } = await client.from("staff").select("role").eq("user_id", userId).maybeSingle();
+    return asRole((data as { role?: string } | null)?.role);
+  } catch {
+    return null;
+  }
+}
 
 const displayName = (email: string) => {
   const local = email.split("@")[0] ?? "";
@@ -245,7 +267,10 @@ export async function signInAdmin(emailInput: string, password: string): Promise
   const staff = await currentStaff();
   if (!staff) {
     void staffSignOut();
-    return { ok: false, error: "Supabase accepted the password but returned no session. Try again." };
+    return {
+      ok: false,
+      error: "Supabase accepted the password but returned no session. Try again.",
+    };
   }
   if (!staff.isStaff) {
     void staffSignOut();
