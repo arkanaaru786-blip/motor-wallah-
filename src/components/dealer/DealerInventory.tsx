@@ -108,9 +108,7 @@ export function DealerInventory({
         </div>
 
         {vehicles.length === 0 ? (
-          <p className="mw-dealer-empty">
-            Nothing in your inventory yet. Use “Add Vehicle” to create your first listing.
-          </p>
+          <p className="mw-dealer-empty">No vehicles listed yet. Add your first vehicle!</p>
         ) : (
           <div className="mw-dealer-tablewrap">
             <table className="mw-dealer-table" data-testid="inventory-table">
@@ -128,73 +126,73 @@ export function DealerInventory({
                 {vehicles.map((vehicle) => {
                   const suggestion = suggestionFor.get(vehicle.id);
                   return (
-                  <tr key={vehicle.id} data-testid={`inventory-row-${vehicle.id}`}>
-                    <td>
-                      <strong>{vehicle.name}</strong>
-                      <div className="is-muted">
-                        {vehicle.year} · {vehicle.km.toLocaleString("en-IN")} km · {vehicle.fuel} ·{" "}
-                        {rupees(vehicle.price)}
-                      </div>
-                      {suggestion && suggestion.action !== "hold" ? (
-                        <span className={`mw-dealer-price-chip is-${suggestion.action}`}>
-                          {actionLabel(suggestion.action)} to {rupees(suggestion.suggestedPrice)}
+                    <tr key={vehicle.id} data-testid={`inventory-row-${vehicle.id}`}>
+                      <td>
+                        <strong>{vehicle.name}</strong>
+                        <div className="is-muted">
+                          {vehicle.year} · {vehicle.km.toLocaleString("en-IN")} km · {vehicle.fuel}{" "}
+                          · {rupees(vehicle.price)}
+                        </div>
+                        {suggestion && suggestion.action !== "hold" ? (
+                          <span className={`mw-dealer-price-chip is-${suggestion.action}`}>
+                            {actionLabel(suggestion.action)} to {rupees(suggestion.suggestedPrice)}
+                          </span>
+                        ) : null}
+                      </td>
+                      <td className="is-num">{vehicle.views.toLocaleString("en-IN")}</td>
+                      <td className="is-num">{vehicle.leads}</td>
+                      <td>
+                        <span className={`mw-dealer-chip ${CHIP[vehicle.status]}`}>
+                          {vehicle.status}
                         </span>
-                      ) : null}
-                    </td>
-                    <td className="is-num">{vehicle.views.toLocaleString("en-IN")}</td>
-                    <td className="is-num">{vehicle.leads}</td>
-                    <td>
-                      <span className={`mw-dealer-chip ${CHIP[vehicle.status]}`}>
-                        {vehicle.status}
-                      </span>
-                    </td>
-                    <td className="is-muted">{shortDate(vehicle.createdAt)}</td>
-                    <td>
-                      <div className="mw-dealer-actions">
-                        <button
-                          type="button"
-                          className="mw-dealer-btn is-small"
-                          onClick={() => {
-                            setEditing(vehicle);
-                            setFlash(null);
-                          }}
-                        >
-                          <Pencil size={13} /> Edit
-                        </button>
-                        {confirming === vehicle.id ? (
-                          <>
+                      </td>
+                      <td className="is-muted">{shortDate(vehicle.createdAt)}</td>
+                      <td>
+                        <div className="mw-dealer-actions">
+                          <button
+                            type="button"
+                            className="mw-dealer-btn is-small"
+                            onClick={() => {
+                              setEditing(vehicle);
+                              setFlash(null);
+                            }}
+                          >
+                            <Pencil size={13} /> Edit
+                          </button>
+                          {confirming === vehicle.id ? (
+                            <>
+                              <button
+                                type="button"
+                                className="mw-dealer-btn is-small is-danger"
+                                onClick={() => remove(vehicle)}
+                                data-testid="inventory-delete-confirm"
+                              >
+                                Confirm
+                              </button>
+                              <button
+                                type="button"
+                                className="mw-dealer-btn is-small is-quiet"
+                                onClick={() => setConfirming(null)}
+                              >
+                                <X size={13} />
+                              </button>
+                            </>
+                          ) : (
                             <button
                               type="button"
                               className="mw-dealer-btn is-small is-danger"
-                              onClick={() => remove(vehicle)}
-                              data-testid="inventory-delete-confirm"
+                              onClick={() => {
+                                setConfirming(vehicle.id);
+                                setError(null);
+                              }}
+                              data-testid="inventory-delete"
                             >
-                              Confirm
+                              <Trash2 size={13} /> Delete
                             </button>
-                            <button
-                              type="button"
-                              className="mw-dealer-btn is-small is-quiet"
-                              onClick={() => setConfirming(null)}
-                            >
-                              <X size={13} />
-                            </button>
-                          </>
-                        ) : (
-                          <button
-                            type="button"
-                            className="mw-dealer-btn is-small is-danger"
-                            onClick={() => {
-                              setConfirming(vehicle.id);
-                              setError(null);
-                            }}
-                            data-testid="inventory-delete"
-                          >
-                            <Trash2 size={13} /> Delete
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
                   );
                 })}
               </tbody>

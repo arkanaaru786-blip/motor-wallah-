@@ -80,7 +80,9 @@ export function DealerOffers({
         </div>
 
         {offers.length === 0 ? (
-          <p className="mw-dealer-empty">No offers yet.</p>
+          <p className="mw-dealer-empty">
+            No offers yet. They will appear when a customer makes an offer on one of your listings.
+          </p>
         ) : (
           <div className="mw-dealer-tablewrap">
             <table className="mw-dealer-table" data-testid="offers-table">

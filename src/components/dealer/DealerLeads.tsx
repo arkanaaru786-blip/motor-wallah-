@@ -46,9 +46,7 @@ export function DealerLeads({
         </div>
 
         {leads.length === 0 ? (
-          <p className="mw-dealer-empty">
-            No leads yet. They appear here as soon as a customer enquires.
-          </p>
+          <p className="mw-dealer-empty">No leads yet. They will appear when customers enquire.</p>
         ) : (
           <div className="mw-dealer-tablewrap">
             <table className="mw-dealer-table" data-testid="leads-table">

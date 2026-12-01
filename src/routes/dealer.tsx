@@ -8,7 +8,7 @@ import { DealerLeads } from "@/components/dealer/DealerLeads";
 import { DealerOffers } from "@/components/dealer/DealerOffers";
 import { DealerOverview } from "@/components/dealer/DealerOverview";
 import { DealerShell, type DealerTab } from "@/components/dealer/DealerShell";
-import { dealerBook, dealerKpis, seedDealerData } from "@/lib/dealer-data";
+import { dealerBook, dealerKpis } from "@/lib/dealer-data";
 import { currentDealer, useDealerSession } from "@/lib/dealer-session";
 import { ensureDealers } from "@/lib/dealers";
 import { claimDealer, useChatInbox } from "@/lib/live-chat";
@@ -43,7 +43,6 @@ function DealerPortal() {
   const { tab: tabParam } = Route.useSearch();
   const [tab, setTab] = useState<DealerTab>(tabParam ?? "overview");
   const [version, setVersion] = useState(0);
-  const [seeded, setSeeded] = useState(false);
   // Chat inbox: its own source (Supabase) and the red badge on "My Chats".
   const chats = useChatInbox("dealer", session?.dealerId);
 
@@ -57,21 +56,18 @@ function DealerPortal() {
     if (ready && !session) void navigate({ to: "/dealer-login", replace: true });
   }, [ready, session, navigate]);
 
-  // Demo book for this dealer's category, created once on first open.
+  // Make sure the dealer list is hydrated from Supabase; the portal itself only
+  // ever renders rows this dealer created.
   useEffect(() => {
-    if (!session) return;
-    void ensureDealers().then(() => {
-      seedDealerData(session);
-      setSeeded(true);
-    });
-  }, [session]);
+    void ensureDealers();
+  }, []);
 
   const book = useMemo(() => {
     if (!session) return null;
     return dealerBook(session);
     // `version` is the manual refresh trigger for every write in the panels.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session, version, seeded]);
+  }, [session, version]);
 
   const refresh = () => setVersion((value) => value + 1);
 

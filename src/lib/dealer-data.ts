@@ -11,7 +11,6 @@
  */
 import { replicaRead, replicaWrite } from "@/lib/cloud-store";
 import {
-  dealerModels,
   dealerBrands,
   getDealerCategory,
   isValidDealerVehicle,
@@ -86,125 +85,46 @@ type Database = {
 
 const EMPTY: Database = { vehicles: [], leads: [], offers: [] };
 
+/**
+ * Ids the retired demo seed wrote: `<dealerId>-V1`, `<dealerId>-L1`, `<dealerId>-O1`.
+ * Listings a dealer adds for real carry a base36 timestamp suffix (lower case),
+ * so no genuine row can match this shape.
+ */
+const DEMO_ROW_ID = /-[VLO]\d+$/;
+
+const listOf = <T>(value: unknown): T[] => (Array.isArray(value) ? (value as T[]) : []);
+
+const isDemoRow = (row: unknown) => {
+  const id = (row as { id?: unknown } | null)?.id;
+  return typeof id === "string" && DEMO_ROW_ID.test(id);
+};
+
 function read(): Database {
   const raw = replicaRead<unknown>(KEY, null);
-  if (!raw || typeof raw !== "object") return { vehicles: [], leads: [], offers: [] };
+  if (!raw || typeof raw !== "object") return { ...EMPTY };
   const data = raw as Partial<Database>;
-  return {
-    vehicles: Array.isArray(data.vehicles) ? data.vehicles : [],
-    leads: Array.isArray(data.leads) ? data.leads : [],
-    offers: Array.isArray(data.offers) ? data.offers : [],
-  };
+  const storedVehicles = listOf<DealerVehicle>(data.vehicles);
+  const storedLeads = listOf<DealerLead>(data.leads);
+  const storedOffers = listOf<DealerOffer>(data.offers);
+  const vehicles = storedVehicles.filter((row) => !isDemoRow(row));
+  const leads = storedLeads.filter((row) => !isDemoRow(row));
+  const offers = storedOffers.filter((row) => !isDemoRow(row));
+
+  // Demo rows are purged on read, then written back so a browser that seeded
+  // them before this change (or a cloud copy holding them) is cleaned for good.
+  if (
+    vehicles.length !== storedVehicles.length ||
+    leads.length !== storedLeads.length ||
+    offers.length !== storedOffers.length
+  ) {
+    write({ vehicles, leads, offers });
+  }
+
+  return { vehicles, leads, offers };
 }
 
 function write(next: Database): boolean {
   return replicaWrite(KEY, next);
-}
-
-/* ---------------------------------------------------------------- seeding */
-
-const LEAD_NAMES = ["Rohit Sharma", "Ayesha Khan", "Vikram Nair", "Pooja Deshmukh", "Sahil Gupta"];
-const LEAD_CITIES = ["Mumbai", "Pune", "Thane", "Navi Mumbai", "Nashik"];
-const OFFER_MESSAGES = [
-  "Can you do a better price? Ready to buy this week.",
-  "Interested, but the price is a little high for me.",
-  "I will pay cash today if you can adjust.",
-];
-
-const FUELS: Record<string, string[]> = {
-  cars: ["Petrol", "Diesel", "CNG"],
-  bikes: ["Petrol"],
-  "three-wheelers": ["Petrol", "CNG"],
-  scv: ["Diesel", "CNG"],
-  trucks: ["Diesel"],
-  buses: ["Diesel", "CNG"],
-  tractors: ["Diesel"],
-  taxi: ["Petrol", "CNG"],
-};
-
-const PRICE_BANDS: Record<string, [number, number]> = {
-  cars: [320000, 1450000],
-  bikes: [38000, 195000],
-  "three-wheelers": [145000, 320000],
-  scv: [420000, 780000],
-  trucks: [850000, 2400000],
-  buses: [950000, 3200000],
-  tractors: [280000, 850000],
-  taxi: [240000, 620000],
-};
-
-/** A dealer opening the portal for the first time gets a small, realistic book. */
-export function seedDealerData(dealer: DealerScope): void {
-  const data = read();
-  if (data.vehicles.some((vehicle) => vehicle.dealerId === dealer.dealerId)) return;
-
-  const category = dealer.category;
-  const bands = PRICE_BANDS[category] ?? [300000, 900000];
-  const fuels = FUELS[category] ?? ["Petrol"];
-  const brands = dealerBrands(category).slice(0, 4);
-  const now = Date.now();
-  const stamp = (daysAgo: number) => new Date(now - daysAgo * 86400000).toISOString();
-
-  const vehicles: DealerVehicle[] = [];
-  brands.forEach((brand, index) => {
-    const models = dealerModels(category, brand);
-    const model = models[index % Math.max(1, models.length)] ?? "Base";
-    const price = Math.round(bands[0] + ((bands[1] - bands[0]) * ((index * 37) % 100)) / 100);
-    vehicles.push({
-      id: `${dealer.dealerId}-V${index + 1}`,
-      dealerId: dealer.dealerId,
-      category,
-      brand,
-      model,
-      name: `${brand} ${model}`,
-      year: 2023 - (index % 4),
-      price,
-      km: 12000 + index * 7300,
-      fuel: fuels[index % fuels.length]!,
-      views: 48 + index * 37 + (dealer.dealerId.charCodeAt(dealer.dealerId.length - 1) % 20),
-      leads: 2 + ((index * 3) % 7),
-      status: index === 0 ? "Active" : index === 1 ? "Pending" : index === 2 ? "Active" : "Sold",
-      createdAt: stamp(18 - index * 3),
-    });
-  });
-
-  const leads: DealerLead[] = vehicles.slice(0, 4).map((vehicle, index) => ({
-    id: `${dealer.dealerId}-L${index + 1}`,
-    dealerId: dealer.dealerId,
-    category,
-    customer: LEAD_NAMES[index % LEAD_NAMES.length]!,
-    mobile: `98${String(20011200 + index * 7 + dealer.dealerId.length).slice(-8)}`,
-    vehicleName: vehicle.name,
-    location: LEAD_CITIES[index % LEAD_CITIES.length]!,
-    date: stamp(index * 1.5),
-    source: (["Enquiry", "Call", "Chat", "Test drive"] as const)[index % 4]!,
-    status: index === 0 ? "New" : index === 1 ? "New" : index === 2 ? "Contacted" : "Closed",
-  }));
-
-  const offers: DealerOffer[] = vehicles.slice(0, 3).map((vehicle, index) => {
-    return {
-      id: `${dealer.dealerId}-O${index + 1}`,
-      dealerId: dealer.dealerId,
-      category,
-      customer: LEAD_NAMES[(index + 2) % LEAD_NAMES.length]!,
-      mobile: `97${String(30041500 + index * 9 + dealer.dealerId.length).slice(-8)}`,
-      vehicleName: vehicle.name,
-      amount: Math.round(vehicle.price * (0.86 + index * 0.03)),
-      askingPrice: vehicle.price,
-      message: OFFER_MESSAGES[index % OFFER_MESSAGES.length]!,
-      status: "Pending",
-      counterAmount: null,
-      createdAt: stamp(index * 2 + 1),
-      updatedAt: stamp(index * 2 + 1),
-    };
-  });
-
-  write({
-    ...data,
-    vehicles: [...data.vehicles, ...vehicles],
-    leads: [...data.leads, ...leads],
-    offers: [...data.offers, ...offers],
-  });
 }
 
 /* ------------------------------------------------------------------ reads */
@@ -423,9 +343,4 @@ export function respondToOffer(
     return { ok: false, error: "Storage is blocked, so the offer was not updated." };
   }
   return { ok: true, value: next };
-}
-
-/** Clear a dealer's book — used only by the demo reset on the login page. */
-export function resetDealerData(): void {
-  write(EMPTY);
 }
