@@ -32,12 +32,10 @@ dist-ssr
 *.sw?
 .env
 
-# Local QA artifacts: preview screenshots, logs and scratch debug scripts
-artifacts/*
-!artifacts/buy-e2e.mjs
-!artifacts/admin-e2e.mjs
-!artifacts/rbac-e2e.mjs
-!artifacts/autopilot-e2e.mjs
+# Local QA artifacts: preview screenshots, logs and scratch debug scripts.
+# Nothing here belongs in the repository — the scripts were one-off QA runs
+# against a preview build and were tracked only by the exceptions below.
+artifacts/
 
 # Razorpay keys (never commit real secrets)
 .env.local

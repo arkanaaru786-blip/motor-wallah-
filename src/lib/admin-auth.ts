@@ -28,6 +28,61 @@ import {
 
 const SESSION_KEY = "mw_admin_session";
 
+/**
+ * Failed sign-ins are throttled per device and per email address: five wrong
+ * passwords in a row lock that address for a minute. Supabase also rate-limits
+ * its own auth endpoint, but this stops a script from burning the project's
+ * quota (and the account's lockout state) with rapid guesses.
+ */
+const ATTEMPTS_KEY = "mw_admin_attempts";
+const MAX_ATTEMPTS = 5;
+const LOCK_MS = 60_000;
+
+type AttemptRecord = { failed: number; lockedUntil: number };
+
+function readAttempts(): Record<string, AttemptRecord> {
+  if (typeof window === "undefined") return {};
+  try {
+    return JSON.parse(window.localStorage.getItem(ATTEMPTS_KEY) ?? "{}") as Record<
+      string,
+      AttemptRecord
+    >;
+  } catch {
+    return {};
+  }
+}
+
+function writeAttempts(all: Record<string, AttemptRecord>) {
+  try {
+    window.localStorage.setItem(ATTEMPTS_KEY, JSON.stringify(all));
+  } catch {
+    /* attempt tracking is best-effort */
+  }
+}
+
+function lockedSeconds(key: string): number {
+  const record = readAttempts()[key];
+  if (!record || record.lockedUntil <= Date.now()) return 0;
+  return Math.ceil((record.lockedUntil - Date.now()) / 1000);
+}
+
+function registerFailure(key: string): { locked: boolean; remaining: number } {
+  const all = readAttempts();
+  const current = all[key] ?? { failed: 0, lockedUntil: 0 };
+  const failed = current.failed + 1;
+  const locked = failed >= MAX_ATTEMPTS;
+  all[key] = locked ? { failed: 0, lockedUntil: Date.now() + LOCK_MS } : { failed, lockedUntil: 0 };
+  writeAttempts(all);
+  return { locked, remaining: Math.max(0, MAX_ATTEMPTS - failed) };
+}
+
+function clearFailures(key: string) {
+  const all = readAttempts();
+  if (!(key in all)) return;
+  delete all[key];
+  writeAttempts(all);
+}
+
 /** A panel session ends after 8 hours or 30 idle minutes, like the token. */
 const SESSION_TTL_MS = 8 * 60 * 60 * 1000;
 const IDLE_TTL_MS = 30 * 60 * 1000;
@@ -254,6 +309,11 @@ export async function signInAdmin(emailInput: string, password: string): Promise
   if (!email) return { ok: false, error: "Enter your email address." };
   if (!password) return { ok: false, error: "Enter your password." };
 
+  const wait = lockedSeconds(email);
+  if (wait > 0) {
+    return { ok: false, error: `Too many failed attempts. Try again in ${wait}s.` };
+  }
+
   const client = staffClient();
   if (!client) {
     return { ok: false, error: "The database is not configured for this build." };
@@ -261,7 +321,18 @@ export async function signInAdmin(emailInput: string, password: string): Promise
 
   const signIn = await staffSignIn(email, password);
   if (!signIn.ok) {
-    return { ok: false, error: signIn.error ?? "That email and password were not accepted." };
+    const attempt = registerFailure(email);
+    if (attempt.locked) {
+      return {
+        ok: false,
+        error: `Too many failed attempts. Locked for ${Math.round(LOCK_MS / 1000)}s.`,
+      };
+    }
+    const suffix = ` ${attempt.remaining} attempt${attempt.remaining === 1 ? "" : "s"} left.`;
+    return {
+      ok: false,
+      error: `${signIn.error ?? "That email and password were not accepted."}${suffix}`,
+    };
   }
 
   const staff = await currentStaff();
@@ -314,6 +385,7 @@ export async function signInAdmin(emailInput: string, password: string): Promise
     ),
   };
 
+  clearFailures(email);
   writeSession(panelSession);
   emit();
   return { ok: true, session: panelSession };

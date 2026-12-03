@@ -349,6 +349,17 @@ export async function saveBanner(
   return banner ? { ok: true, banner } : { ok: true };
 }
 
+/**
+ * Random, unguessable part of an upload path. A timestamp alone made every
+ * banner address predictable ("/banners/home_top-1720000000000.jpg"), so a
+ * removed ad stayed reachable at a guessable URL.
+ */
+const randomSuffix = () => {
+  const uuid = globalThis.crypto?.randomUUID?.();
+  if (uuid) return uuid.replace(/-/g, "").slice(0, 12);
+  return Math.random().toString(36).slice(2, 14);
+};
+
 const extensionOf = (file: File) => {
   const fromName = file.name.split(".").pop()?.toLowerCase();
   if (fromName && /^[a-z0-9]{2,5}$/.test(fromName)) return fromName;
@@ -398,7 +409,7 @@ export async function uploadBannerMedia(
   // would make Storage read the existing object first, which needs a SELECT
   // policy on storage.objects and fails RLS for staff uploads; a plain INSERT
   // only needs the "banners media staff write" policy from supabase/banners.sql.
-  const path = `${section}-${Date.now()}.${extensionOf(file)}`;
+  const path = `${section}-${Date.now()}-${randomSuffix()}.${extensionOf(file)}`;
   const { error } = await client.storage.from(MEDIA_BUCKET).upload(path, file, {
     cacheControl: "3600",
     upsert: false,

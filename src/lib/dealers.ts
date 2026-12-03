@@ -21,8 +21,14 @@
  * what lets the login page list accounts.
  *
  * The password is stored exactly like an employee password: salted PBKDF2-SHA256
- * (150k iterations) from `@/lib/admin-crypto`. The plaintext is never written, and
- * the hash is only ever fetched one row at a time through `dealer_signin()`.
+ * (150k iterations) from `@/lib/admin-crypto`. The plaintext is never written.
+ * The stored hash is never sent to a browser: `dealer_signin()` returns only the
+ * salt and iteration count, the browser derives a candidate from the typed
+ * password, and `dealer_check_password()` compares it inside the database (and
+ * throttles failures there, so a lockout cannot be escaped by clearing storage).
+ *
+ * Older databases without those two functions keep working: the legacy function
+ * returns the hash, and it is verified on the device as before.
  *
  * The category is part of the account, not a preference: `signIn` refuses a
  * dealer whose category is missing, and every read in `dealer-data.ts` filters
@@ -35,6 +41,8 @@ import {
   cryptoAvailable,
   decodePasswordHash,
   encodePasswordHash,
+  fromBase64,
+  pbkdf2,
   validatePasswordStrength,
   verifyPasswordCredential,
   type PasswordCredential,
@@ -154,6 +162,10 @@ type DealerRow = {
   category: string | null;
   status: string | null;
   password_hash?: string | null;
+  /** Salt + iteration count from `dealer_signin()` — the hash never leaves the DB. */
+  salt?: string | null;
+  iterations?: number | null;
+  locked_seconds?: number | null;
   temporary_password?: boolean | null;
   created_at: string | null;
   last_login_at: string | null;
@@ -480,11 +492,23 @@ export function dealerCategoriesInUse(dealers: Dealer[]): DealerCategoryId[] {
 export type DealerSignInResult = { ok: true; dealer: Dealer } | { ok: false; error: string };
 
 /**
- * Ask the database which dealer a typed identity belongs to, and get its hash.
+ * What a sign-in lookup found: the profile, plus what is needed to verify the
+ * password (salt + iterations, or - on a database without the new functions -
+ * the credential with its hash), plus any active lockout.
+ */
+type SignInLookup = {
+  dealer: Dealer;
+  salt: string | null;
+  iterations: number | null;
+  lockedSeconds: number;
+};
+
+/**
+ * Ask the database which dealer a typed identity belongs to.
  * Accepts `MW-DLR-1001`, `DLR-1001`, `mwdlr1001`, the registered email or the
  * registered mobile number — `public.dealer_signin()` owns the matching rules.
  */
-async function lookupDealerForSignIn(identity: string): Promise<Dealer | null> {
+async function lookupDealerForSignIn(identity: string): Promise<SignInLookup | null> {
   const client = supabaseClient();
   if (!client) return null;
   const { data, error } = await client
@@ -498,9 +522,63 @@ async function lookupDealerForSignIn(identity: string): Promise<Dealer | null> {
       .select(PROFILE_COLUMNS)
       .eq("dealer_code", identity.trim().toUpperCase())
       .maybeSingle();
-    return row ? rowToDealer(row as unknown as DealerRow) : null;
+    const dealer = row ? rowToDealer(row as unknown as DealerRow) : null;
+    return dealer ? { dealer, salt: null, iterations: null, lockedSeconds: 0 } : null;
   }
-  return data ? rowToDealer(data as unknown as DealerRow) : null;
+  if (!data) return null;
+  const row = data as unknown as DealerRow;
+  const dealer = rowToDealer(row);
+  if (!dealer) return null;
+  const salt = typeof row.salt === "string" && row.salt ? row.salt : null;
+  const iterations = Number(row.iterations);
+  return {
+    dealer,
+    salt,
+    iterations: Number.isInteger(iterations) && iterations >= 1_000 ? iterations : null,
+    lockedSeconds: Math.max(0, Number(row.locked_seconds) || 0),
+  };
+}
+
+/**
+ * Verify a typed password against the stored hash.
+ *
+ * Preferred path: derive the PBKDF2 candidate here and let
+ * `dealer_check_password()` compare it in the database (the hash never arrives
+ * in the browser, and failures are counted server-side). Legacy path, used only
+ * while an older database is still deployed: the function returns the hash, so
+ * it is compared on the device as before.
+ */
+async function checkDealerPassword(
+  found: SignInLookup,
+  identity: string,
+  password: string,
+): Promise<{ valid: boolean; remaining: number; lockedSeconds: number }> {
+  const { dealer, salt, iterations } = found;
+
+  if (!salt || !iterations) {
+    if (!dealer.credential) return { valid: false, remaining: 0, lockedSeconds: 0 };
+    const valid = await verifyPasswordCredential(password, dealer.credential);
+    return { valid, remaining: 0, lockedSeconds: 0 };
+  }
+
+  const client = supabaseClient();
+  if (!client) return { valid: false, remaining: 0, lockedSeconds: 0 };
+
+  const candidate = await pbkdf2(password, fromBase64(salt), iterations);
+  const { data, error } = await client
+    .rpc("dealer_check_password", {
+      p_identity: identity.trim(),
+      p_candidate: candidate,
+    })
+    .maybeSingle();
+  if (error || !data) return { valid: false, remaining: 0, lockedSeconds: 0 };
+
+  const row = data as { matched?: boolean; remaining?: number; locked_seconds?: number };
+  return {
+    valid: row.matched === true,
+    remaining: Math.max(0, Number(row.remaining) || 0),
+    lockedSeconds: Math.max(0, Number(row.locked_seconds) || 0),
+  };
 }
 
 /** Resolve a typed partner ID (or the registered email / mobile). */
@@ -515,7 +593,8 @@ export async function findDealerByIdentity(identity: string): Promise<Dealer | n
       (dealer) => value.includes("@") && dealer.email.toLowerCase() === value.toLowerCase(),
     );
   if (local) return local;
-  return lookupDealerForSignIn(value);
+  const found = await lookupDealerForSignIn(value);
+  return found?.dealer ?? null;
 }
 
 /** The partner account registered against a mobile number, for password resets. */
@@ -543,11 +622,30 @@ export async function verifyDealerSignIn(
 
   // The table is authoritative: a dealer created in Master Admin on another
   // device must be able to sign in here even though this browser never saw them.
-  const dealer = await lookupDealerForSignIn(identity);
-  if (!dealer || !dealer.credential) return { ok: false, error: generic };
+  const found = await lookupDealerForSignIn(identity);
+  if (!found) return { ok: false, error: generic };
+  if (found.lockedSeconds > 0) {
+    return {
+      ok: false,
+      error: `Too many failed attempts. Try again in ${found.lockedSeconds}s.`,
+    };
+  }
 
-  const valid = await verifyPasswordCredential(password, dealer.credential);
-  if (!valid) return { ok: false, error: generic };
+  const dealer = found.dealer;
+  const check = await checkDealerPassword(found, identity, password);
+  if (check.lockedSeconds > 0) {
+    return {
+      ok: false,
+      error: `Too many failed attempts. Locked for ${Math.ceil(check.lockedSeconds / 60)} minute(s).`,
+    };
+  }
+  if (!check.valid) {
+    const suffix =
+      check.remaining > 0
+        ? ` ${check.remaining} attempt${check.remaining === 1 ? "" : "s"} left.`
+        : "";
+    return { ok: false, error: `${generic}${suffix}` };
+  }
 
   if (dealer.status === "Disabled") {
     return {
@@ -670,12 +768,13 @@ export async function changeDealerPassword(
       error: "This browser cannot hash passwords, so the password was not changed.",
     };
   }
-  const dealer = await lookupDealerForSignIn(id);
-  if (!dealer || !dealer.credential) {
+  const found = await lookupDealerForSignIn(id);
+  if (!found) {
     return { ok: false, error: "That partner account no longer exists." };
   }
-  const valid = await verifyPasswordCredential(currentPassword, dealer.credential);
-  if (!valid) return { ok: false, error: "Your current password is not correct." };
+  const { dealer } = found;
+  const check = await checkDealerPassword(found, id, currentPassword);
+  if (!check.valid) return { ok: false, error: "Your current password is not correct." };
 
   const weak = validatePasswordStrength(password);
   if (weak) return { ok: false, error: weak };

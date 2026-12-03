@@ -135,7 +135,7 @@ const createOrderInput = z.object({
   /** Our own order reference, shown in the Razorpay dashboard. */
   receipt: z.string().min(3).max(40),
   description: z.string().max(200).optional(),
-  notes: z.record(z.string().max(500)).optional(),
+  notes: z.record(z.string(), z.string().max(500)).optional(),
 });
 
 export const createRazorpayOrder = createServerFn({ method: "POST" })

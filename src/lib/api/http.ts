@@ -39,13 +39,75 @@ const STATUS: Record<ApiErrorCode, number> = {
 };
 
 /**
- * Mobile clients are native apps, so there is no cookie to protect: the caller
- * always authenticates with `Authorization: Bearer <supabase access token>`.
- * That makes a wildcard origin safe (nothing is sent automatically) and keeps
- * the API callable from a web dashboard on any domain.
+ * Origins allowed to read `/api/*` from a browser.
+ *
+ * The caller always authenticates with `Authorization: Bearer <token>`, so a
+ * wildcard origin did not leak credentials — but it did let any site read the
+ * JSON a signed-in visitor's browser was authorised to fetch. The list is an
+ * allow-list instead: the production domains, plus the preview hosts the
+ * project is developed and reviewed on.
+ *
+ * Requests with no `Origin` header (native mobile apps, server-to-server) get
+ * no CORS headers at all, which is exactly what they need — CORS is a browser
+ * rule, not an authorisation check.
+ */
+const ALLOWED_ORIGINS = new Set([
+  "https://motorwallahindia.com",
+  "https://www.motorwallahindia.com",
+]);
+
+/** Preview hosts used while the site is reviewed before a production deploy. */
+const PREVIEW_ORIGIN_SUFFIXES = [
+  ".lovable.app",
+  ".lovableproject.com",
+  ".style.dev",
+  ".agent37.app",
+];
+
+/** The request's origin when it may read the response, otherwise null. */
+export function allowedOrigin(request: Request): string | null {
+  const origin = request.headers.get("origin");
+  if (!origin) return null;
+  if (ALLOWED_ORIGINS.has(origin)) return origin;
+  try {
+    const url = new URL(origin);
+    if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+    if (url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "[::1]") {
+      return origin;
+    }
+    if (
+      url.protocol === "https:" &&
+      PREVIEW_ORIGIN_SUFFIXES.some((s) => url.hostname.endsWith(s))
+    ) {
+      return origin;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+/**
+ * Narrow the `access-control-allow-origin` header of an API response to the
+ * request's origin when that origin is allowed, and remove it otherwise.
+ * Responses without the header (pages, assets) are returned untouched.
+ */
+export function applyCorsPolicy(request: Request, response: Response): Response {
+  if (!response.headers.has("access-control-allow-origin")) return response;
+  response.headers.set("vary", "origin");
+  const origin = allowedOrigin(request);
+  if (origin) response.headers.set("access-control-allow-origin", origin);
+  else response.headers.delete("access-control-allow-origin");
+  return response;
+}
+
+/**
+ * Base CORS headers. The origin is a placeholder here and is replaced with the
+ * request's own origin (or removed) by `applyCorsPolicy` in src/server.ts, which
+ * sees every response and therefore the request too.
  */
 const CORS_HEADERS: Record<string, string> = {
-  "access-control-allow-origin": "*",
+  "access-control-allow-origin": "https://motorwallahindia.com",
   "access-control-allow-methods": "GET, POST, OPTIONS",
   "access-control-allow-headers": "authorization, content-type",
   "access-control-max-age": "86400",

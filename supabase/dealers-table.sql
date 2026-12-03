@@ -135,6 +135,26 @@ grant select (
 grant insert, update, delete on public.dealers to authenticated;
 
 -- ---------------------------------------------------------------------------
+-- 3b. Sign-in throttle.
+--
+-- One row per identity that has been typed into the partner login. Five wrong
+-- passwords lock that identity for 15 minutes. The browser used to be the only
+-- place counting failures, which protected nothing: the four line ghost script
+-- could simply ask again from a fresh browser. The counters live here instead,
+-- and no browser can read or write them (row level security is on and no policy
+-- is granted; only the SECURITY DEFINER functions below touch this table).
+-- ---------------------------------------------------------------------------
+create table if not exists public.dealer_signin_attempts (
+  identity_key text        primary key,
+  failed       integer     not null default 0,
+  locked_until timestamptz,
+  updated_at   timestamptz not null default now()
+);
+
+alter table public.dealer_signin_attempts enable row level security;
+revoke all on public.dealer_signin_attempts from anon, authenticated;
+
+-- ---------------------------------------------------------------------------
 -- 4. Identity matching + credential lookup for sign-in.
 -- ---------------------------------------------------------------------------
 create or replace function public.dealer_identity_key(value text)
@@ -147,12 +167,19 @@ $$;
 
 /**
  * Resolve the dealer a typed identity belongs to (ID, DLR-1001, MW-DLR-1001,
- * registered email or mobile) and return its row INCLUDING the password hash.
+ * registered email or mobile) and return its row WITHOUT the password hash.
  *
- * SECURITY DEFINER so the hash can be verified in the browser without granting
- * `select password_hash` to every visitor. It returns at most one row, for a
- * value the caller already supplied.
+ * The salt and iteration count are returned so the browser can derive a
+ * PBKDF2-SHA256 candidate from the typed password; the stored hash itself never
+ * leaves the database. `dealer_check_password()` below compares the candidate
+ * and only answers true or false, so a leaked response cannot be brute-forced
+ * offline — guessing has to go through the (throttled) function.
+ *
+ * `locked_seconds` is > 0 while this identity is locked out after repeated
+ * failures. The row is still returned so the login page can say why.
  */
+drop function if exists public.dealer_signin(text);
+
 create or replace function public.dealer_signin(p_identity text)
 returns table (
   id                 text,
@@ -164,8 +191,10 @@ returns table (
   city               text,
   category           text,
   status             text,
-  password_hash      text,
   temporary_password boolean,
+  salt               text,
+  iterations         integer,
+  locked_seconds     integer,
   created_at         timestamptz,
   last_login_at      timestamptz
 )
@@ -178,10 +207,25 @@ declare
   raw_identity text := coalesce(p_identity, '');
   key text := public.dealer_identity_key(p_identity);
   digits text := regexp_replace(raw_identity, '\D', '', 'g');
+  attempt public.dealer_signin_attempts%rowtype;
+  locked integer := 0;
 begin
+  select * into attempt
+  from public.dealer_signin_attempts a
+  where a.identity_key = key;
+
+  if found and attempt.locked_until is not null and attempt.locked_until > now() then
+    locked := ceil(extract(epoch from (attempt.locked_until - now())))::integer;
+  end if;
+
   return query
   select d.id, d.dealer_code, d.name, d.showroom, d.email, d.mobile, d.city,
-         d.category, d.status, d.password_hash, d.temporary_password,
+         d.category, d.status, d.temporary_password,
+         case when d.password_hash like 'pbkdf2-sha256$%'
+              then split_part(d.password_hash, '$', 3) end as salt,
+         case when d.password_hash like 'pbkdf2-sha256$%'
+              then nullif(split_part(d.password_hash, '$', 2), '')::integer end as iterations,
+         locked,
          d.created_at, d.last_login_at
   from public.dealers d
   where (
@@ -195,6 +239,95 @@ begin
   limit 1;
 end $$;
 
+/**
+ * Check a PBKDF2 candidate against the stored hash and throttle failures.
+ *
+ * Returns at most one row: `matched`, the attempts left before the lock, and
+ * the remaining lock time when the identity is (or just became) locked. Five
+ * failures lock the identity for 15 minutes; a success clears the counter.
+ */
+create or replace function public.dealer_check_password(p_identity text, p_candidate text)
+returns table (matched boolean, remaining integer, locked_seconds integer)
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  raw_identity text := coalesce(p_identity, '');
+  key text := public.dealer_identity_key(p_identity);
+  digits text := regexp_replace(raw_identity, '\D', '', 'g');
+  stored text;
+  candidate text := coalesce(p_candidate, '');
+  attempt public.dealer_signin_attempts%rowtype;
+  has_attempt boolean := false;
+  failures integer := 0;
+  lock_until timestamptz := null;
+begin
+  if key = '' then
+    return query select false, 0, 0;
+    return;
+  end if;
+
+  select * into attempt
+  from public.dealer_signin_attempts a
+  where a.identity_key = key;
+  has_attempt := found;
+
+  if has_attempt and attempt.locked_until is not null and attempt.locked_until > now() then
+    return query
+      select false, 0, ceil(extract(epoch from (attempt.locked_until - now())))::integer;
+    return;
+  end if;
+
+  select d.password_hash into stored
+  from public.dealers d
+  where (
+      public.dealer_identity_key(d.id) = key
+      or public.dealer_identity_key(d.dealer_code) = key
+      or (length(key) >= 6 and public.dealer_identity_key(d.id) like '%' || key)
+      or lower(d.email) = lower(trim(raw_identity))
+      or (length(digits) = 10 and regexp_replace(d.mobile, '\D', '', 'g') = digits)
+    )
+  limit 1;
+
+  -- Unknown identity, or one whose hash is not in this format: no match, and
+  -- the failure is still counted so the shape of the answer does not reveal
+  -- whether the account exists.
+  if stored is not null
+     and split_part(stored, '$', 1) = 'pbkdf2-sha256'
+     and length(candidate) > 0
+     and split_part(stored, '$', 4) = candidate then
+    delete from public.dealer_signin_attempts a where a.identity_key = key;
+    return query select true, 5, 0;
+    return;
+  end if;
+
+  failures := case
+    when has_attempt and (attempt.locked_until is null or attempt.locked_until <= now())
+      then coalesce(attempt.failed, 0) + 1
+    else 1
+  end;
+
+  if failures >= 5 then
+    failures := 0;
+    lock_until := now() + interval '15 minutes';
+  end if;
+
+  insert into public.dealer_signin_attempts as a (identity_key, failed, locked_until, updated_at)
+  values (key, failures, lock_until, now())
+  on conflict (identity_key) do update
+    set failed = excluded.failed,
+        locked_until = excluded.locked_until,
+        updated_at = now();
+
+  if lock_until is not null then
+    return query
+      select false, 0, ceil(extract(epoch from (lock_until - now())))::integer;
+  else
+    return query select false, greatest(0, 5 - failures), 0;
+  end if;
+end $$;
+
 /** Stamp the last successful sign-in. Harmless for anyone to call. */
 create or replace function public.dealer_touch_login(p_id text)
 returns void
@@ -205,9 +338,10 @@ as $$
   update public.dealers set last_login_at = now() where id = p_id;
 $$;
 
-grant execute on function public.dealer_identity_key(text) to anon, authenticated;
-grant execute on function public.dealer_signin(text)         to anon, authenticated;
-grant execute on function public.dealer_touch_login(text)    to anon, authenticated;
+grant execute on function public.dealer_identity_key(text)                to anon, authenticated;
+grant execute on function public.dealer_signin(text)                      to anon, authenticated;
+grant execute on function public.dealer_check_password(text, text)        to anon, authenticated;
+grant execute on function public.dealer_touch_login(text)                 to anon, authenticated;
 
 notify pgrst, 'reload schema';
 

@@ -34,6 +34,26 @@ export const MIN_EXTERIOR_PHOTOS = 4;
 
 export const MAX_FILE_MB = 8;
 
+/**
+ * What an enquiry may attach. The pickers only offer these, but a file can also
+ * be dragged in, and the type is what decides whether the stored data URL is
+ * rendered as an image or opened as a document.
+ */
+export const ACCEPTED_UPLOAD_TYPES: readonly string[] = [
+  "image/jpeg",
+  "image/jpg",
+  "image/png",
+  "image/webp",
+  "image/gif",
+  "image/heic",
+  "image/heif",
+  "image/avif",
+  "application/pdf",
+];
+
+export const isAcceptedUpload = (type: string): boolean =>
+  ACCEPTED_UPLOAD_TYPES.includes(type.toLowerCase());
+
 export function readFileAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -44,6 +64,9 @@ export function readFileAsDataUrl(file: File): Promise<string> {
 }
 
 export async function toUploadedFile(file: File, label: string): Promise<UploadedFile> {
+  if (!isAcceptedUpload(file.type)) {
+    throw new Error(`${file.name} is not a photo or a PDF.`);
+  }
   if (file.size > MAX_FILE_MB * 1024 * 1024) {
     throw new Error(`${file.name} is larger than ${MAX_FILE_MB} MB.`);
   }
@@ -59,4 +82,6 @@ export async function toUploadedFile(file: File, label: string): Promise<Uploade
 
 export const isImage = (f: UploadedFile) => f.type.startsWith("image/");
 export const formatSize = (bytes: number) =>
-  bytes > 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  bytes > 1024 * 1024
+    ? `${(bytes / 1024 / 1024).toFixed(1)} MB`
+    : `${Math.max(1, Math.round(bytes / 1024))} KB`;

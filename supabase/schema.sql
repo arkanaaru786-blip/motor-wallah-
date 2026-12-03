@@ -265,6 +265,52 @@ grant select on public.vehicles      to authenticated;
 grant select on public.legacy_orders to authenticated;
 
 -- ---------------------------------------------------------------------------
+-- Validation constraints
+--
+-- Row level security decides WHO may write; these constraints decide WHAT a
+-- row may contain, so a browser talking to PostgREST directly cannot store an
+-- unbounded string or a jsonb blob that was never meant to be there.
+--
+-- Every constraint is added NOT VALID: it applies to every new insert and
+-- update immediately, but existing rows are not scanned, so re-running this
+-- file never fails on data that was written before the rule existed. Validate
+-- them later with `alter table ... validate constraint ...` once the old rows
+-- have been checked.
+-- ---------------------------------------------------------------------------
+do $$
+declare
+  rule record;
+begin
+  for rule in
+    select * from (values
+      ('profiles', 'profiles_name_len',    'char_length(name) between 1 and 120'),
+      ('profiles', 'profiles_mobile_len',  'char_length(mobile) between 6 and 20'),
+      ('profiles', 'profiles_email_len',   'char_length(email) between 3 and 254'),
+      ('profiles', 'profiles_city_len',    'char_length(city) between 1 and 80'),
+      ('leads',    'leads_type_len',       'char_length(type) between 1 and 60'),
+      ('leads',    'leads_source_len',     'char_length(coalesce(source, '''')) <= 80'),
+      ('leads',    'leads_vehicle_id_len', 'char_length(coalesce(vehicle_id, '''')) <= 120'),
+      ('leads',    'leads_vehicle_name_len', 'char_length(coalesce(vehicle_name, '''')) <= 200'),
+      ('leads',    'leads_location_len',   'char_length(coalesce(location, '''')) <= 120'),
+      ('leads',    'leads_name_len',       'char_length(coalesce(name, '''')) <= 120'),
+      ('leads',    'leads_mobile_len',     'char_length(coalesce(mobile, '''')) <= 20'),
+      ('leads',    'leads_fields_size',    'pg_column_size(fields) <= 262144'),
+      ('leads',    'leads_payload_size',   'pg_column_size(payload) <= 262144')
+    ) as t(tbl, con, expr)
+  loop
+    if not exists (
+      select 1 from pg_constraint
+      where conname = rule.con and conrelid = format('public.%I', rule.tbl)::regclass
+    ) then
+      execute format(
+        'alter table public.%I add constraint %I check (%s) not valid',
+        rule.tbl, rule.con, rule.expr
+      );
+    end if;
+  end loop;
+end $$;
+
+-- ---------------------------------------------------------------------------
 -- Make yourself (or a teammate) staff
 --   1. Dashboard → Authentication → Users → Add user (email + password).
 --   2. Copy that user's UUID and run:

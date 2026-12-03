@@ -43,7 +43,7 @@ const formAlertSchema = z.object({
   vehicleName: optionalText(160),
   reference: optionalText(60),
   /** A handful of labelled details for the internal alert only. */
-  details: z.record(z.string().trim().max(60), z.string().trim().max(300)).optional(),
+  details: z.record(z.string().max(60), z.string().trim().max(300)).optional(),
 });
 
 /**
