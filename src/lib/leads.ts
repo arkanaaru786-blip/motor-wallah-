@@ -16,6 +16,7 @@ export type LeadType =
   | "warranty_enquiry"
   | "sell_car"
   | "sell_vehicle"
+  | "vehicle_valuation"
   | "exchange_car"
   | "exchange_vehicle"
   | "scrap_vehicle"

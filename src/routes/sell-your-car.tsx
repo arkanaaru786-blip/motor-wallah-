@@ -1,7 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { ArrowLeft, ArrowRight, CheckCircle2, ImagePlus, MessageCircle, Phone, Trash2 } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  CheckCircle2,
+  ImagePlus,
+  MessageCircle,
+  Phone,
+  Trash2,
+} from "lucide-react";
 import { SiteHeader } from "@/components/site/SiteHeader";
+import { RequireLogin } from "@/components/site/RequireLogin";
 import { SiteFooter } from "@/components/site/SiteFooter";
 import { StickyActions } from "@/components/site/StickyActions";
 import {
@@ -92,7 +101,16 @@ type Submission = {
   expectedPrice: string;
 };
 
+/** The sell flow is customer-only: sign-in first, then the form. */
 function Page() {
+  return (
+    <RequireLogin>
+      <SellFlow />
+    </RequireLogin>
+  );
+}
+
+function SellFlow() {
   const navigate = useNavigate();
   const { view, cat } = Route.useSearch();
   const { containerRef: recaptchaRef, getToken } = useRecaptchaToken();
@@ -206,7 +224,10 @@ function Page() {
     if (!activeCategory) return;
 
     const data = new FormData(event.currentTarget);
-    const value = (key: string) => String(data.get(key) ?? "").trim().slice(0, 200);
+    const value = (key: string) =>
+      String(data.get(key) ?? "")
+        .trim()
+        .slice(0, 200);
     const values = {
       brand: value("brand"),
       model: value("model"),
@@ -278,8 +299,8 @@ function Page() {
               Sell Your Vehicle <em>at the Right Price</em>
             </h1>
             <p className="mw-sell-hero-text">
-              Choose what you are selling — the form adapts to your category with the right
-              brands, models and fields. Every vehicle type, one simple flow.
+              Choose what you are selling — the form adapts to your category with the right brands,
+              models and fields. Every vehicle type, one simple flow.
             </p>
             <div className="mw-sell-hero-actions">
               <a
@@ -322,8 +343,8 @@ function Page() {
                 What are you <span>selling?</span>
               </h2>
               <p className="mw-sell-text">
-                Explore 8 categories — each card opens its own form with the correct brands,
-                models and fields for that vehicle type.
+                Explore 8 categories — each card opens its own form with the correct brands, models
+                and fields for that vehicle type.
               </p>
 
               <div className="mw-sell-grid">
@@ -361,7 +382,11 @@ function Page() {
 
         {/* ---------------- Step B: dynamic glass form ---------------- */}
         {step === "form" && category && (
-          <section id="sell-form" className="mw-sell-form-section" aria-labelledby="sell-form-title">
+          <section
+            id="sell-form"
+            className="mw-sell-form-section"
+            aria-labelledby="sell-form-title"
+          >
             <div className="home-container">
               <div className="mw-sell-form-head">
                 <button type="button" className="mw-sell-back" onClick={backToCategories}>
@@ -380,8 +405,8 @@ function Page() {
                   Tell us about your <span>{category.singular}</span>
                 </h2>
                 <p className="mw-sell-form-sub">
-                  Brands and models come straight from our {category.label} catalogue — active
-                  and discontinued models included. Fields marked * are required.
+                  Brands and models come straight from our {category.label} catalogue — active and
+                  discontinued models included. Fields marked * are required.
                 </p>
 
                 <div className="mw-sell-fields">
@@ -416,7 +441,9 @@ function Page() {
                       disabled={!safeBrand}
                       onChange={(event) => setModel(event.target.value)}
                     >
-                      <option value="">{safeBrand ? "Select model" : "Select a brand first"}</option>
+                      <option value="">
+                        {safeBrand ? "Select model" : "Select a brand first"}
+                      </option>
                       {models.map((m) => (
                         <option key={m} value={m}>
                           {m}
@@ -427,7 +454,11 @@ function Page() {
 
                   <label className="mw-sell-field">
                     <span className="mw-sell-field-label">
-                      Year <small>({BUY_YEAR_MIN}–{BUY_YEAR_MAX})</small> *
+                      Year{" "}
+                      <small>
+                        ({BUY_YEAR_MIN}–{BUY_YEAR_MAX})
+                      </small>{" "}
+                      *
                     </span>
                     <select name="year" required defaultValue="" className="mw-sell-input">
                       <option value="">Select year</option>
@@ -595,9 +626,9 @@ function Page() {
                     Submit Listing
                   </button>
                   <p className="mw-sell-form-note">
-                    Your submission is saved to Motor Wallah's lead queue so the sell team
-                    can follow up — connect your CRM endpoint (VITE_LEAD_ENDPOINT) and it is
-                    also delivered there automatically.
+                    Your submission is saved to Motor Wallah's lead queue so the sell team can
+                    follow up — connect your CRM endpoint (VITE_LEAD_ENDPOINT) and it is also
+                    delivered there automatically.
                   </p>
                 </div>
               </form>
@@ -609,12 +640,17 @@ function Page() {
         {step === "done" && category && submission && (
           <section id="sell-done" className="home-container">
             <div className="mw-sell-done">
-              <CheckCircle2 className="mw-sell-done-icon" size={44} strokeWidth={1.6} aria-hidden="true" />
+              <CheckCircle2
+                className="mw-sell-done-icon"
+                size={44}
+                strokeWidth={1.6}
+                aria-hidden="true"
+              />
               <h2 className="mw-sell-done-title">Listing Submitted Successfully</h2>
               <p className="mw-sell-done-text">
-                Thanks {submission.name} — your {submission.categoryLabel} details are saved
-                with the Motor Wallah sell team. Our team will contact you on{" "}
-                {submission.mobile} to verify the vehicle and share the next steps.
+                Thanks {submission.name} — your {submission.categoryLabel} details are saved with
+                the Motor Wallah sell team. Our team will contact you on {submission.mobile} to
+                verify the vehicle and share the next steps.
               </p>
               <div className="mw-sell-done-summary">
                 <span>{submission.categoryLabel}</span>
@@ -622,9 +658,9 @@ function Page() {
                 <span>₹{Number(submission.expectedPrice).toLocaleString("en-IN")}</span>
               </div>
               <p className="mw-sell-done-note">
-                Saved to this project's lead queue — when your CRM endpoint
-                (VITE_LEAD_ENDPOINT) is connected, every submission is delivered to your team
-                automatically. Want a faster reply now? Use WhatsApp or call us directly.
+                Saved to this project's lead queue — when your CRM endpoint (VITE_LEAD_ENDPOINT) is
+                connected, every submission is delivered to your team automatically. Want a faster
+                reply now? Use WhatsApp or call us directly.
               </p>
               <div className="mw-sell-done-actions">
                 <button type="button" className="mw-sell-submit" onClick={restart}>

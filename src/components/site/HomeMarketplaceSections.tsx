@@ -58,7 +58,7 @@ const ACTIONS = [
   { label: "Buy", to: "/buy", icon: ShoppingBag, text: "Find your next ride" },
   { label: "Sell", to: "/sell-your-car", icon: Store, text: "Get the best value" },
   { label: "Exchange", to: "/exchange", icon: ArrowLeftRight, text: "Upgrade easily" },
-  { label: "Value", to: "/sell-your-car", icon: Calculator, text: "Know your worth" },
+  { label: "Value", to: "/value", icon: Calculator, text: "Know your worth" },
   { label: "Compare", to: "/compare", icon: GitCompareArrows, text: "Make the right choice" },
   { label: "New Spare Parts", to: "/accessories", icon: Package, text: "Genuine new parts" },
   { label: "Used Spare Parts", to: "/accessories", icon: Recycle, text: "Verified used parts" },

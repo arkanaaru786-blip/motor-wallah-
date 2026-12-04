@@ -49,6 +49,7 @@ import { Route as SellerRouteImport } from './routes/seller'
 import { Route as ServicesRouteImport } from './routes/services'
 import { Route as TermsRouteImport } from './routes/terms'
 import { Route as TrackRouteImport } from './routes/track'
+import { Route as ValueRouteImport } from './routes/value'
 import { Route as WarrantyRouteImport } from './routes/warranty'
 import { Route as WarrantyRsaRouteImport } from './routes/warranty-rsa'
 import { Route as WorkshopRouteImport } from './routes/workshop'
@@ -290,6 +291,11 @@ const TermsRoute = TermsRouteImport.update({
 const TrackRoute = TrackRouteImport.update({
   id: '/track',
   path: '/track',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ValueRoute = ValueRouteImport.update({
+  id: '/value',
+  path: '/value',
   getParentRoute: () => rootRouteImport,
 } as any)
 const WarrantyRoute = WarrantyRouteImport.update({
@@ -545,6 +551,7 @@ export interface FileRoutesByFullPath {
   '/services': typeof ServicesRoute
   '/terms': typeof TermsRoute
   '/track': typeof TrackRoute
+  '/value': typeof ValueRoute
   '/warranty': typeof WarrantyRoute
   '/warranty-rsa': typeof WarrantyRsaRoute
   '/workshop': typeof WorkshopRoute
@@ -628,6 +635,7 @@ export interface FileRoutesByTo {
   '/services': typeof ServicesRoute
   '/terms': typeof TermsRoute
   '/track': typeof TrackRoute
+  '/value': typeof ValueRoute
   '/warranty': typeof WarrantyRoute
   '/warranty-rsa': typeof WarrantyRsaRoute
   '/workshop': typeof WorkshopRoute
@@ -713,6 +721,7 @@ export interface FileRoutesById {
   '/services': typeof ServicesRoute
   '/terms': typeof TermsRoute
   '/track': typeof TrackRoute
+  '/value': typeof ValueRoute
   '/warranty': typeof WarrantyRoute
   '/warranty-rsa': typeof WarrantyRsaRoute
   '/workshop': typeof WorkshopRoute
@@ -799,6 +808,7 @@ export interface FileRouteTypes {
     | '/services'
     | '/terms'
     | '/track'
+    | '/value'
     | '/warranty'
     | '/warranty-rsa'
     | '/workshop'
@@ -882,6 +892,7 @@ export interface FileRouteTypes {
     | '/services'
     | '/terms'
     | '/track'
+    | '/value'
     | '/warranty'
     | '/warranty-rsa'
     | '/workshop'
@@ -966,6 +977,7 @@ export interface FileRouteTypes {
     | '/services'
     | '/terms'
     | '/track'
+    | '/value'
     | '/warranty'
     | '/warranty-rsa'
     | '/workshop'
@@ -1051,6 +1063,7 @@ export interface RootRouteChildren {
   ServicesRoute: typeof ServicesRoute
   TermsRoute: typeof TermsRoute
   TrackRoute: typeof TrackRoute
+  ValueRoute: typeof ValueRoute
   WarrantyRoute: typeof WarrantyRoute
   WarrantyRsaRoute: typeof WarrantyRsaRoute
   WorkshopRoute: typeof WorkshopRoute
@@ -1358,6 +1371,13 @@ declare module '@tanstack/react-router' {
       path: '/track'
       fullPath: '/track'
       preLoaderRoute: typeof TrackRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/value': {
+      id: '/value'
+      path: '/value'
+      fullPath: '/value'
+      preLoaderRoute: typeof ValueRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/warranty': {
@@ -1752,6 +1772,7 @@ const rootRouteChildren: RootRouteChildren = {
   ServicesRoute: ServicesRoute,
   TermsRoute: TermsRoute,
   TrackRoute: TrackRoute,
+  ValueRoute: ValueRoute,
   WarrantyRoute: WarrantyRoute,
   WarrantyRsaRoute: WarrantyRsaRoute,
   WorkshopRoute: WorkshopRoute,

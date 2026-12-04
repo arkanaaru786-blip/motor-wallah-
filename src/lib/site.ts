@@ -77,7 +77,7 @@ export const MAIN_NAV = [
   { label: "Buy", to: "/buy" },
   { label: "Sell", to: "/sell-your-car" },
   { label: "Exchange", to: "/exchange" },
-  { label: "Value", to: "/sell-your-car" },
+  { label: "Value", to: "/value" },
   { label: "Compare", to: "/compare" },
   { label: "New Spare Parts", to: "/accessories" },
   { label: "Used Spare Parts", to: "/accessories" },

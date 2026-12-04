@@ -749,6 +749,7 @@ const LEAD_TYPE_MAP: Record<LeadType, CaseType> = {
   franchise_enquiry: "Franchise",
   sell_car: "Sell",
   sell_vehicle: "Sell",
+  vehicle_valuation: "Sell",
   exchange_car: "Exchange",
   exchange_vehicle: "Exchange",
   scrap_vehicle: "Scrap",

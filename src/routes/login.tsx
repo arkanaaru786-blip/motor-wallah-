@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowRight, BadgeCheck, LogOut, ShieldCheck, Smartphone } from "lucide-react";
 import { SiteHeader } from "@/components/site/SiteHeader";
@@ -22,7 +22,24 @@ const TITLE = "Login or Create Your Account | Motor Wallah";
 const DESCRIPTION =
   "Sign in to Motor Wallah with your mobile number to track saved vehicles, offers, listings and every application you have submitted.";
 
+/**
+ * Only same-origin paths come back from `?redirect=`: anything else (a full
+ * URL, a protocol-relative `//host`, or the login page itself) is dropped so
+ * the parameter cannot be used as an open redirect.
+ */
+const internalPath = (value: unknown): string | undefined => {
+  if (typeof value !== "string") return undefined;
+  if (!value.startsWith("/") || value.startsWith("//")) return undefined;
+  if (value.startsWith("/login")) return undefined;
+  return value.slice(0, 500);
+};
+
+type LoginSearch = { redirect?: string | undefined };
+
 export const Route = createFileRoute("/login")({
+  validateSearch: (search: Record<string, unknown>): LoginSearch => ({
+    redirect: internalPath(search["redirect"]),
+  }),
   head: () => ({
     meta: [
       { title: TITLE },
@@ -47,6 +64,16 @@ const STEP_LABELS: { id: Step; label: string }[] = [
 function LoginPage() {
   const { ready, customer } = useCustomerSession();
   const navigate = Route.useNavigate();
+  const { redirect } = Route.useSearch();
+
+  /* Back to the form the visitor was blocked from, or the dashboard. */
+  const afterLogin = useCallback(() => {
+    if (redirect) {
+      window.location.assign(redirect);
+      return;
+    }
+    navigate({ to: "/account" });
+  }, [redirect, navigate]);
 
   const [step, setStep] = useState<Step>("mobile");
   const [mobileInput, setMobileInput] = useState("");
@@ -78,7 +105,7 @@ function LoginPage() {
           return;
         }
         handled = true;
-        navigate({ to: "/account" });
+        afterLogin();
       });
     };
 
@@ -105,7 +132,7 @@ function LoginPage() {
       active = false;
       subscription.subscription.unsubscribe();
     };
-  }, [navigate]);
+  }, [afterLogin, navigate]);
 
   const handleGoogle = async () => {
     const client = supabaseClient();
@@ -157,7 +184,7 @@ function LoginPage() {
         setError(signed.error ?? "Could not sign in on this device.");
         return;
       }
-      navigate({ to: "/account" });
+      afterLogin();
       return;
     }
     setNotice(null);
@@ -172,7 +199,7 @@ function LoginPage() {
       return;
     }
     setError(null);
-    navigate({ to: "/account" });
+    afterLogin();
   };
 
   return (
