@@ -1,18 +1,22 @@
-import { useEffect, useRef, useState } from "react";
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { createFileRoute } from "@tanstack/react-router";
 import {
   ArrowLeft,
   ArrowRight,
+  Check,
   CheckCircle2,
   ImagePlus,
+  Loader2,
   MessageCircle,
   Phone,
+  ShieldCheck,
   Trash2,
 } from "lucide-react";
 import { SiteHeader } from "@/components/site/SiteHeader";
 import { RequireLogin } from "@/components/site/RequireLogin";
 import { SiteFooter } from "@/components/site/SiteFooter";
 import { StickyActions } from "@/components/site/StickyActions";
+import { BrandArt } from "@/components/buy/BrandArt";
 import {
   BUY_CATEGORY_LIST,
   BUY_YEAR_MAX,
@@ -20,42 +24,24 @@ import {
   brandTilesFor,
   catalogModelsFor,
   citiesInCategory,
-  fuelOptionsFor,
-  getBuyCategory,
   type BuyCategoryId,
 } from "@/lib/buy-catalog";
-import { submitLead } from "@/lib/leads";
-import { toUploadedFile, type UploadedFile } from "@/lib/uploads";
 import { LOCATIONS } from "@/lib/cars-data";
 import { FUEL_TYPES } from "@/lib/vehicle-catalog";
+import { useCustomerSession } from "@/lib/account-store";
+import {
+  MAX_SELL_PHOTOS,
+  sellPhotoProblem,
+  submitSellListing,
+  type SellListingResult,
+} from "@/lib/sell-listings";
 import { PHONE_DISPLAY, PHONE_HREF, whatsappLink } from "@/lib/site";
-import { clearFormStart, evaluateBotSignals, markFormStart } from "@/lib/analytics";
-import { FormShield, useRecaptchaToken } from "@/components/site/FormShield";
 
-const TITLE = "Sell Your Vehicle — Car, Bike, Truck & Tractor | Motor Wallah";
+const TITLE = "Sell Your Vehicle — Post a Free Listing | Motor Wallah";
 const DESCRIPTION =
-  "Pick your vehicle category, share brand, model, year, fuel, price, location and photos, and submit your listing to the Motor Wallah sell team.";
-
-type SellSearch = {
-  /** URL-driven steps: /sell-your-car = category grid, ?view=form = form,
-   *  ?view=done = success. The header SELL link (no search) therefore always
-   *  lands back on the category grid, even mid-flow. */
-  view?: "form" | "done" | undefined;
-  cat?: BuyCategoryId | undefined;
-};
-
-const isCategoryId = (value: unknown): value is BuyCategoryId =>
-  typeof value === "string" && BUY_CATEGORY_LIST.some((c) => c.id === value);
+  "Post your car, bike, truck, 3-wheeler or tractor as a Motor Wallah listing in four simple steps — brand, model and year, details with photos, then your contact number.";
 
 export const Route = createFileRoute("/sell-your-car")({
-  validateSearch: (search: Record<string, unknown>): SellSearch => {
-    const view = search["view"];
-    const cat = search["cat"];
-    return {
-      view: view === "form" || view === "done" ? view : undefined,
-      cat: isCategoryId(cat) ? cat : undefined,
-    };
-  },
   head: () => ({
     meta: [
       { title: TITLE },
@@ -69,11 +55,10 @@ export const Route = createFileRoute("/sell-your-car")({
   component: Page,
 });
 
-/**
- * Dynamic per-category configuration — every one of the 8 vehicle categories
- * declares its own transmission options, so nothing on this page is hardcoded
- * for cars. TypeScript fails the build if a category is ever missing here.
- */
+const YEARS = Array.from({ length: BUY_YEAR_MAX - BUY_YEAR_MIN + 1 }, (_, i) =>
+  String(BUY_YEAR_MAX - i),
+);
+
 const TRANSMISSION_OPTIONS: Record<BuyCategoryId, readonly string[]> = {
   cars: ["Manual", "Automatic"],
   bikes: ["Manual", "Automatic"],
@@ -85,222 +70,247 @@ const TRANSMISSION_OPTIONS: Record<BuyCategoryId, readonly string[]> = {
   taxi: ["Manual", "Automatic"],
 };
 
-const STEPS = ["Choose Category", "Vehicle Details", "Submitted"] as const;
+const STEP_LABELS = ["Type & Brand", "Model & Year", "Details & Photos", "Contact"] as const;
 
-const YEARS = Array.from({ length: BUY_YEAR_MAX - BUY_YEAR_MIN + 1 }, (_, i) =>
-  String(BUY_YEAR_MAX - i),
-);
+type Photo = { id: string; file: File; preview: string };
 
-type Step = "category" | "form" | "done";
-
-type Submission = {
-  categoryLabel: string;
-  vehicle: string;
-  name: string;
+type Posted = {
+  vehicleName: string;
+  count: number;
+  price: number;
   mobile: string;
-  expectedPrice: string;
 };
 
-/** The sell flow is customer-only: sign-in first, then the form. */
+/** The sell wizard is customer-only: sign in first, then post the vehicle. */
 function Page() {
   return (
     <RequireLogin>
-      <SellFlow />
+      <SellWizard />
     </RequireLogin>
   );
 }
 
-function SellFlow() {
-  const navigate = useNavigate();
-  const { view, cat } = Route.useSearch();
-  const { containerRef: recaptchaRef, getToken } = useRecaptchaToken();
+function SellWizard() {
+  const { customer } = useCustomerSession();
+
+  const [step, setStep] = useState(1);
+  const [categoryId, setCategoryId] = useState<BuyCategoryId | null>(null);
   const [brand, setBrand] = useState("");
   const [model, setModel] = useState("");
+  const [year, setYear] = useState("");
+  const [km, setKm] = useState("");
   const [fuel, setFuel] = useState("");
-  const [photos, setPhotos] = useState<UploadedFile[]>([]);
+  const [transmission, setTransmission] = useState("");
+  const [price, setPrice] = useState("");
+  const [city, setCity] = useState("");
+  const [caption, setCaption] = useState("");
+  const [name, setName] = useState("");
+  const [mobile, setMobile] = useState("");
+  const [photos, setPhotos] = useState<Photo[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [submission, setSubmission] = useState<Submission | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [posted, setPosted] = useState<(Posted & { photoWarning?: string }) | null>(null);
+
   const photoRef = useRef<HTMLInputElement>(null);
-  const pendingScroll = useRef<string | null>(null);
+  const topRef = useRef<HTMLDivElement>(null);
+  const photosRef = useRef<Photo[]>([]);
+  photosRef.current = photos;
 
-  const category = getBuyCategory(cat) ?? null;
-  const step: Step =
-    view === "form" && category ? "form" : view === "done" && category ? "done" : "category";
-  const stepIndex = step === "category" ? 0 : step === "form" ? 1 : 2;
+  const category = useMemo(
+    () => BUY_CATEGORY_LIST.find((entry) => entry.id === categoryId) ?? null,
+    [categoryId],
+  );
+  const brands = useMemo(() => (category ? brandTilesFor(category.id) : []), [category]);
+  const models = useMemo(
+    () => (category && brand ? catalogModelsFor(category.id, brand) : []),
+    [category, brand],
+  );
+  const cities = useMemo(() => {
+    if (!category) return [...LOCATIONS];
+    const inCategory = citiesInCategory(category.id);
+    return inCategory.length ? inCategory : [...LOCATIONS];
+  }, [category]);
+  const transmissions = category ? TRANSMISSION_OPTIONS[category.id] : ["Manual", "Automatic"];
 
-  // Deferred scroll: runs only after the step change has actually rendered.
+  // A signed-in customer should not have to retype their own name and number.
   useEffect(() => {
-    const id = pendingScroll.current;
-    if (!id) return;
-    pendingScroll.current = null;
-    document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
-  }, [step]);
+    if (!customer) return;
+    setName((current) => current || customer.name);
+    setMobile((current) => current || customer.mobile);
+  }, [customer]);
 
-  // Defensive fallback: a URL pointing at form/done without the state behind
-  // it (stale bookmark, cleared storage) returns to the category grid after a
-  // short grace period — cancelled if the real submission state arrives first.
-  useEffect(() => {
-    const invalid = (view === "form" && !category) || (view === "done" && !submission);
-    if (!invalid) return;
-    const timer = window.setTimeout(() => {
-      navigate({ to: "/sell-your-car", search: {}, replace: true });
-    }, 400);
-    return () => window.clearTimeout(timer);
-  }, [view, category, submission, navigate]);
+  // Object URLs are released when the wizard unmounts.
+  useEffect(
+    () => () => {
+      photosRef.current.forEach((photo) => URL.revokeObjectURL(photo.preview));
+    },
+    [],
+  );
 
-  useEffect(() => {
-    if (step === "form" && category) {
-      markFormStart("sell_form");
-    }
-  }, [step, category]);
-
-  /* Derived, always-valid selections — the Brand -> Model -> Fuel chain can
-     never hold a value that does not belong to the chosen category. */
-  const brands = category ? brandTilesFor(category.id) : [];
-  const safeBrand = brands.some((b) => b.brand === brand) ? brand : "";
-  const models = safeBrand && category ? catalogModelsFor(category.id, safeBrand) : [];
-  const safeModel = models.includes(model) ? model : "";
-  /* The standard fuel list is always offered, for every category: the live
-     -listing query only knows fuels that already have stock, which left the
-     dropdown empty for categories/brands/models without matching listings.
-     Any extra fuel present in the catalogue (e.g. LPG) is appended after. */
-  const fuels = category
-    ? Array.from(
-        new Set([
-          ...FUEL_TYPES,
-          ...fuelOptionsFor(category.id, safeBrand || undefined, safeModel || undefined),
-        ]),
-      )
-    : [];
-  const safeFuel = fuels.includes(fuel) ? fuel : "";
-  const locations = category
-    ? (() => {
-        const cities = citiesInCategory(category.id);
-        return cities.length ? cities : [...LOCATIONS];
-      })()
-    : [];
-
-  const resetFormState = () => {
-    setBrand("");
-    setModel("");
-    setFuel("");
-    setPhotos([]);
+  const goTo = (next: number) => {
     setError(null);
+    setStep(next);
+    window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
   const pickCategory = (id: BuyCategoryId) => {
-    resetFormState();
-    pendingScroll.current = "sell-form";
-    navigate({ to: "/sell-your-car", search: { view: "form", cat: id } });
-  };
-
-  const backToCategories = () => {
-    resetFormState();
-    pendingScroll.current = "sell-categories";
-    navigate({ to: "/sell-your-car", search: {} });
-  };
-
-  const addPhotos = async (files: FileList | null) => {
-    if (!files?.length) return;
+    if (id === categoryId) return;
+    setCategoryId(id);
+    setBrand("");
+    setModel("");
+    setFuel("");
+    setTransmission("");
+    setCity("");
     setError(null);
-    const added: UploadedFile[] = [];
-    for (const file of Array.from(files).slice(0, 20)) {
-      if (!file.type.startsWith("image/")) {
-        setError("Only image files can be uploaded as vehicle photos.");
+  };
+
+  const pickBrand = (value: string) => {
+    setBrand(value);
+    setModel("");
+    setError(null);
+  };
+
+  const next = () => {
+    if (step === 1) {
+      if (!category) return setError("Choose what you are selling first.");
+      if (!brand) return setError("Pick the brand of your vehicle.");
+    }
+    if (step === 2) {
+      if (!model) return setError("Choose the model of your vehicle.");
+      if (!year) return setError("Choose the manufacturing year.");
+    }
+    if (step === 3) {
+      if (km.trim() === "") return setError("Enter how many kilometres the vehicle has driven.");
+      if (!fuel) return setError("Choose the fuel type.");
+      if (!transmission) return setError("Choose the transmission.");
+      if (price.trim() === "" || Number(price) <= 0)
+        return setError("Enter the price you expect for your vehicle.");
+      if (!city) return setError("Choose your city.");
+    }
+    if (step < 4) goTo(step + 1);
+  };
+
+  const addPhotos = (files: FileList | null) => {
+    if (!files?.length) return;
+    const room = MAX_SELL_PHOTOS - photos.length;
+    if (room <= 0) {
+      setError(`You can add up to ${MAX_SELL_PHOTOS} photos.`);
+      return;
+    }
+    const added: Photo[] = [];
+    for (const file of Array.from(files)) {
+      if (added.length >= room) break;
+      const problem = sellPhotoProblem(file);
+      if (problem) {
+        setError(problem);
         continue;
       }
-      try {
-        added.push(await toUploadedFile(file, "Vehicle photo"));
-      } catch (e) {
-        setError(e instanceof Error ? e.message : "Upload failed.");
-      }
+      added.push({
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        file,
+        preview: URL.createObjectURL(file),
+      });
     }
-    if (added.length) setPhotos((prev) => [...prev, ...added].slice(0, 20));
+    if (added.length) {
+      setError(null);
+      setPhotos((current) => [...current, ...added]);
+    }
   };
 
-  const onSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const activeCategory = category;
-    if (!activeCategory) return;
+  const removePhoto = (id: string) => {
+    setPhotos((current) => {
+      const target = current.find((photo) => photo.id === id);
+      if (target) URL.revokeObjectURL(target.preview);
+      return current.filter((photo) => photo.id !== id);
+    });
+  };
 
-    const data = new FormData(event.currentTarget);
-    const value = (key: string) =>
-      String(data.get(key) ?? "")
-        .trim()
-        .slice(0, 200);
-    const values = {
-      brand: value("brand"),
-      model: value("model"),
-      year: value("year"),
-      fuel: value("fuel"),
-      transmission: value("transmission"),
-      kilometres: value("kilometres"),
-      expectedPrice: value("expectedPrice"),
-      location: value("location"),
-      name: value("name"),
-      mobile: value("mobile"),
-    };
+  const post = async () => {
+    if (!category) return;
+    if (!name.trim()) return setError("Enter your name so buyers know who they are talking to.");
+    if (!/^[6-9]\d{9}$/.test(mobile.replace(/\D/g, "").slice(-10))) {
+      return setError("Enter a valid 10-digit mobile number starting with 6, 7, 8 or 9.");
+    }
 
-    const missing = Object.entries(values).filter(([, v]) => !v);
-    if (missing.length) {
-      setError("Please fill in every required field before submitting.");
-      return;
-    }
-    if (!/^[0-9+ ]{10,15}$/.test(values.mobile)) {
-      setError("Please enter a valid 10-digit mobile number.");
-      return;
-    }
+    setBusy(true);
     setError(null);
 
-    // Persist the submission through the project's lead capture — the local
-    // lead queue first, then the CRM endpoint when VITE_LEAD_ENDPOINT is set.
-    await submitLead({
-      type: "sell_vehicle",
-      source: "sell-your-car",
-      vehicleName: `${values.year} ${values.brand} ${values.model}`.trim(),
-      location: values.location,
-      name: values.name,
-      mobile: values.mobile,
-      fields: { category: activeCategory.label, ...values },
-      photos,
-    });
+    let result: SellListingResult;
+    try {
+      result = await submitSellListing({
+        category: category.id,
+        categoryLabel: category.label,
+        brand,
+        model,
+        year: Number(year),
+        km: Number(km),
+        fuel,
+        transmission,
+        expectedPrice: Number(price),
+        city,
+        caption,
+        name: name.trim(),
+        mobile: mobile.replace(/\D/g, "").slice(-10),
+        photos: photos.map((photo) => photo.file),
+      });
+    } catch (thrown) {
+      result = {
+        ok: false,
+        error: thrown instanceof Error ? thrown.message : "Could not save your listing.",
+      };
+    }
 
-    setSubmission({
-      categoryLabel: activeCategory.label,
-      vehicle: `${values.brand} ${values.model}`.trim(),
-      name: values.name,
-      mobile: values.mobile,
-      expectedPrice: values.expectedPrice,
+    setBusy(false);
+    if (!result.ok) {
+      setError(result.error ?? "Could not save your listing. Please try again.");
+      return;
+    }
+
+    setPosted({
+      vehicleName: [year, brand, model].filter(Boolean).join(" "),
+      count: photos.length,
+      price: Number(price),
+      mobile: mobile.replace(/\D/g, "").slice(-10),
+      ...(result.photoWarning ? { photoWarning: result.photoWarning } : {}),
     });
-    pendingScroll.current = "sell-done";
-    navigate({ to: "/sell-your-car", search: { view: "done", cat: activeCategory.id } });
+    window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  const restart = () => {
-    resetFormState();
-    setSubmission(null);
-    pendingScroll.current = "sell-categories";
-    navigate({ to: "/sell-your-car", search: {} });
+  const postAnother = () => {
+    photos.forEach((photo) => URL.revokeObjectURL(photo.preview));
+    setPhotos([]);
+    setCategoryId(null);
+    setBrand("");
+    setModel("");
+    setYear("");
+    setKm("");
+    setFuel("");
+    setTransmission("");
+    setPrice("");
+    setCity("");
+    setCaption("");
+    setPosted(null);
+    setError(null);
+    goTo(1);
   };
 
-  const whatsapp = whatsappLink("Hi Motor Wallah, I want to sell my vehicle.");
+  const whatsapp = whatsappLink("Hi Motor Wallah, I need help posting my vehicle.");
 
   return (
     <div id="top" className="mw-sell min-h-screen pb-14 md:pb-0">
       <SiteHeader />
       <main>
-        {/* ---------------- Hero + step strip ---------------- */}
         <section className="mw-sell-hero">
           <div className="home-container">
             <p className="mw-sell-hero-kicker">
-              <span aria-hidden="true" /> Sell · Motor Wallah marketplace
+              <span aria-hidden="true" /> Sell · Post your vehicle
             </p>
             <h1 className="mw-sell-hero-title">
-              Sell Your Vehicle <em>at the Right Price</em>
+              Post Your Vehicle <em>in 4 Easy Steps</em>
             </h1>
             <p className="mw-sell-hero-text">
-              Choose what you are selling — the form adapts to your category with the right brands,
-              models and fields. Every vehicle type, one simple flow.
+              Pick the brand, add the model and photos, and your vehicle goes to our team for a
+              quick review. Free, no hidden charges.
             </p>
             <div className="mw-sell-hero-actions">
               <a
@@ -315,372 +325,451 @@ function SellFlow() {
                 <Phone size={14} /> Call {PHONE_DISPLAY}
               </a>
             </div>
-            <div className="mw-sell-steps" aria-label="Sell flow steps">
-              {STEPS.map((label, i) => (
-                <span
-                  key={label}
-                  className={`mw-sell-step${i === stepIndex ? " mw-sell-step--active" : ""}`}
-                >
-                  {i + 1}. {label}
-                </span>
-              ))}
-            </div>
           </div>
         </section>
 
-        {/* ---------------- Step A: category bento grid ---------------- */}
-        {step === "category" && (
-          <section
-            id="sell-categories"
-            className="mw-sell-section"
-            aria-labelledby="sell-cats-title"
-          >
-            <div className="home-container">
-              <p className="mw-sell-kicker">
-                <span aria-hidden="true" /> Choose vehicle category
-              </p>
-              <h2 id="sell-cats-title" className="mw-sell-title">
-                What are you <span>selling?</span>
-              </h2>
-              <p className="mw-sell-text">
-                Explore 8 categories — each card opens its own form with the correct brands, models
-                and fields for that vehicle type.
-              </p>
-
-              <div className="mw-sell-grid">
-                {BUY_CATEGORY_LIST.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    data-category={item.id}
-                    className="mw-sell-cat"
-                    onClick={() => pickCategory(item.id)}
-                    aria-label={`Sell ${item.singular}`}
-                  >
-                    <span className="mw-sell-cat-media">
-                      <img
-                        src={item.image}
-                        alt={`${item.label} illustrative vehicle photograph`}
-                        width={720}
-                        height={450}
-                        loading="lazy"
-                      />
-                    </span>
-                    <span className="mw-sell-cat-body">
-                      <span className="mw-sell-cat-name">{item.label}</span>
-                      <span className="mw-sell-cat-blurb">{item.blurb}</span>
-                    </span>
-                    <span className="mw-sell-cat-arrow" aria-hidden="true">
-                      <ArrowRight size={15} />
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          </section>
-        )}
-
-        {/* ---------------- Step B: dynamic glass form ---------------- */}
-        {step === "form" && category && (
-          <section
-            id="sell-form"
-            className="mw-sell-form-section"
-            aria-labelledby="sell-form-title"
-          >
-            <div className="home-container">
-              <div className="mw-sell-form-head">
-                <button type="button" className="mw-sell-back" onClick={backToCategories}>
-                  <ArrowLeft size={14} /> Change category
-                </button>
-                <span className="mw-sell-chip">
-                  <img src={category.image} alt="" aria-hidden="true" width={34} height={24} />
-                  <span>
-                    Selling <small>{category.label}</small>
-                  </span>
-                </span>
-              </div>
-
-              <form className="mw-sell-form" onSubmit={onSubmit}>
-                <h2 id="sell-form-title" className="mw-sell-form-title">
-                  Tell us about your <span>{category.singular}</span>
-                </h2>
-                <p className="mw-sell-form-sub">
-                  Brands and models come straight from our {category.label} catalogue — active and
-                  discontinued models included. Fields marked * are required.
+        <section className="mw-sell-section" ref={topRef}>
+          <div className="home-container">
+            {posted ? (
+              <div className="mw-sell-done" id="sell-done">
+                <CheckCircle2
+                  className="mw-sell-done-icon"
+                  size={46}
+                  strokeWidth={1.6}
+                  aria-hidden="true"
+                />
+                <h2 className="mw-sell-done-title">Listing Submitted</h2>
+                <p className="mw-sell-done-text">
+                  Thanks {name.trim().split(" ")[0] || "there"} — your {posted.vehicleName} is saved
+                  with the Motor Wallah team. It is marked <strong>“Pending Approval”</strong> and
+                  appears on the BUY marketplace as soon as we approve it. We will call you on{" "}
+                  {posted.mobile} if we need anything.
                 </p>
+                <div className="mw-sell-done-summary">
+                  <span>{posted.vehicleName}</span>
+                  <span>₹{posted.price.toLocaleString("en-IN")}</span>
+                  <span>
+                    {posted.count} photo{posted.count === 1 ? "" : "s"}
+                  </span>
+                  <span className="mw-sell-pending-chip">
+                    <ShieldCheck size={11} /> Pending Approval
+                  </span>
+                </div>
+                {posted.photoWarning ? (
+                  <p className="mw-sell-done-note" role="status">
+                    {posted.photoWarning}
+                  </p>
+                ) : null}
+                <div className="mw-sell-done-actions">
+                  <button type="button" className="mw-sell-submit" onClick={postAnother}>
+                    Post Another Vehicle
+                  </button>
+                  <a
+                    className="mw-sell-ghost-btn"
+                    href={whatsapp}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    <MessageCircle size={14} /> WhatsApp
+                  </a>
+                </div>
+              </div>
+            ) : (
+              <div className="mw-sell-wizard">
+                <ol className="mw-sell-progress" aria-label="Listing steps">
+                  {STEP_LABELS.map((label, index) => {
+                    const number = index + 1;
+                    const state =
+                      number === step ? "is-active" : number < step ? "is-done" : "is-todo";
+                    return (
+                      <li key={label} className={`mw-sell-progress-item ${state}`}>
+                        <span className="mw-sell-progress-dot" aria-hidden="true">
+                          {number < step ? <Check size={12} /> : number}
+                        </span>
+                        <span className="mw-sell-progress-label">{label}</span>
+                      </li>
+                    );
+                  })}
+                </ol>
 
-                <div className="mw-sell-fields">
-                  <label className="mw-sell-field">
-                    <span className="mw-sell-field-label">Brand *</span>
-                    <select
-                      name="brand"
-                      required
-                      className="mw-sell-input"
-                      value={safeBrand}
-                      onChange={(event) => {
-                        setBrand(event.target.value);
-                        setModel("");
-                      }}
-                    >
-                      <option value="">Select brand</option>
-                      {brands.map((b) => (
-                        <option key={b.brand} value={b.brand}>
-                          {b.brand}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                <div className="mw-sell-step-panel">
+                  <p className="mw-sell-step-count">Step {step} of 4</p>
 
-                  <label className="mw-sell-field">
-                    <span className="mw-sell-field-label">Model *</span>
-                    <select
-                      name="model"
-                      required
-                      className="mw-sell-input"
-                      value={safeModel}
-                      disabled={!safeBrand}
-                      onChange={(event) => setModel(event.target.value)}
-                    >
-                      <option value="">
-                        {safeBrand ? "Select model" : "Select a brand first"}
-                      </option>
-                      {models.map((m) => (
-                        <option key={m} value={m}>
-                          {m}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                  {/* -------------------- Step 1: type + brand -------------------- */}
+                  {step === 1 && (
+                    <div id="sell-step-1">
+                      <h2 className="mw-sell-form-title">
+                        What are you <span>selling?</span>
+                      </h2>
+                      <p className="mw-sell-form-sub">Choose the vehicle type, then the brand.</p>
 
-                  <label className="mw-sell-field">
-                    <span className="mw-sell-field-label">
-                      Year{" "}
-                      <small>
-                        ({BUY_YEAR_MIN}–{BUY_YEAR_MAX})
-                      </small>{" "}
-                      *
-                    </span>
-                    <select name="year" required defaultValue="" className="mw-sell-input">
-                      <option value="">Select year</option>
-                      {YEARS.map((y) => (
-                        <option key={y} value={y}>
-                          {y}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-
-                  <label className="mw-sell-field">
-                    <span className="mw-sell-field-label">Fuel Type *</span>
-                    <select
-                      name="fuel"
-                      required
-                      className="mw-sell-input"
-                      value={safeFuel}
-                      onChange={(event) => setFuel(event.target.value)}
-                    >
-                      <option value="">Select fuel</option>
-                      {fuels.map((f) => (
-                        <option key={f} value={f}>
-                          {f}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-
-                  <label className="mw-sell-field">
-                    <span className="mw-sell-field-label">Transmission *</span>
-                    <select name="transmission" required defaultValue="" className="mw-sell-input">
-                      <option value="">Select transmission</option>
-                      {TRANSMISSION_OPTIONS[category.id].map((t) => (
-                        <option key={t} value={t}>
-                          {t}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-
-                  <label className="mw-sell-field">
-                    <span className="mw-sell-field-label">Kilometres Driven *</span>
-                    <input
-                      className="mw-sell-input"
-                      type="number"
-                      name="kilometres"
-                      min={0}
-                      max={2000000}
-                      required
-                      inputMode="numeric"
-                      placeholder="e.g. 18500"
-                    />
-                  </label>
-
-                  <label className="mw-sell-field">
-                    <span className="mw-sell-field-label">Expected Price (₹) *</span>
-                    <input
-                      className="mw-sell-input"
-                      type="number"
-                      name="expectedPrice"
-                      min={1}
-                      required
-                      inputMode="numeric"
-                      placeholder="e.g. 650000"
-                    />
-                  </label>
-
-                  <label className="mw-sell-field">
-                    <span className="mw-sell-field-label">Location *</span>
-                    <select name="location" required defaultValue="" className="mw-sell-input">
-                      <option value="">Select location</option>
-                      {locations.map((city) => (
-                        <option key={city} value={city}>
-                          {city}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-
-                  <div className="mw-sell-photos">
-                    <span className="mw-sell-field-label">
-                      Photo Upload <small>— multiple images, up to 8 MB each</small>
-                    </span>
-                    <div className="mw-sell-photo-actions">
-                      <button
-                        type="button"
-                        className="mw-sell-photo-add"
-                        onClick={() => photoRef.current?.click()}
-                      >
-                        <ImagePlus size={15} /> Add Photos
-                      </button>
-                      <span className="mw-sell-photo-hint">
-                        {photos.length > 0
-                          ? `${photos.length} photo${photos.length === 1 ? "" : "s"} attached`
-                          : "No photos yet — clear photos help your listing sell faster."}
-                      </span>
-                    </div>
-                    <input
-                      ref={photoRef}
-                      type="file"
-                      accept="image/*"
-                      multiple
-                      hidden
-                      onChange={(event) => {
-                        void addPhotos(event.target.files);
-                        event.target.value = "";
-                      }}
-                    />
-                    {photos.length > 0 && (
-                      <div className="mw-sell-photo-list">
-                        {photos.map((photo) => (
-                          <figure key={photo.id} className="mw-sell-photo">
-                            <img src={photo.dataUrl} alt={photo.label} />
-                            <button
-                              type="button"
-                              className="mw-sell-photo-remove"
-                              aria-label={`Remove photo ${photo.name}`}
-                              onClick={() =>
-                                setPhotos((prev) => prev.filter((x) => x.id !== photo.id))
-                              }
-                            >
-                              <Trash2 size={13} />
-                            </button>
-                          </figure>
+                      <div className="mw-sell-type-grid">
+                        {BUY_CATEGORY_LIST.map((entry) => (
+                          <button
+                            key={entry.id}
+                            type="button"
+                            className={`mw-sell-type${
+                              categoryId === entry.id ? " is-selected" : ""
+                            }`}
+                            onClick={() => pickCategory(entry.id)}
+                            aria-pressed={categoryId === entry.id}
+                          >
+                            <span className="mw-sell-type-media">
+                              <img
+                                src={entry.image}
+                                alt={`${entry.label} illustrative photograph`}
+                                width={720}
+                                height={450}
+                                loading="lazy"
+                              />
+                            </span>
+                            <span className="mw-sell-type-name">{entry.label}</span>
+                          </button>
                         ))}
                       </div>
+
+                      {category ? (
+                        <div className="mw-sell-brand-block">
+                          <h3 className="mw-sell-sub-title">
+                            Select <span>{category.singular}</span> brand
+                          </h3>
+                          <div className="mw-sell-brand-grid">
+                            {brands.map((entry) => (
+                              <button
+                                key={entry.brand}
+                                type="button"
+                                className={`mw-sell-brand${
+                                  brand === entry.brand ? " is-selected" : ""
+                                }`}
+                                onClick={() => pickBrand(entry.brand)}
+                                aria-pressed={brand === entry.brand}
+                              >
+                                <span className="mw-sell-brand-logo-wrap">
+                                  <BrandArt brand={entry.brand} className="mw-sell-brand-logo" />
+                                </span>
+                                <span className="mw-sell-brand-name">{entry.brand}</span>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      ) : (
+                        <p className="mw-sell-hint">Pick a vehicle type above to see its brands.</p>
+                      )}
+                    </div>
+                  )}
+
+                  {/* -------------------- Step 2: model + year ------------------- */}
+                  {step === 2 && category && (
+                    <div id="sell-step-2">
+                      <h2 className="mw-sell-form-title">
+                        Model & <span>Year</span>
+                      </h2>
+                      <p className="mw-sell-form-sub">
+                        {brand} · {category.label} — discontinued models are listed too.
+                      </p>
+
+                      <div className="mw-sell-fields">
+                        <label className="mw-sell-field">
+                          <span className="mw-sell-field-label">Model *</span>
+                          <select
+                            className="mw-sell-input"
+                            value={model}
+                            onChange={(event) => setModel(event.target.value)}
+                          >
+                            <option value="">Select model</option>
+                            {models.map((entry) => (
+                              <option key={entry} value={entry}>
+                                {entry}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+
+                        <label className="mw-sell-field">
+                          <span className="mw-sell-field-label">
+                            Year{" "}
+                            <small>
+                              ({BUY_YEAR_MIN}–{BUY_YEAR_MAX})
+                            </small>{" "}
+                            *
+                          </span>
+                          <select
+                            className="mw-sell-input"
+                            value={year}
+                            onChange={(event) => setYear(event.target.value)}
+                          >
+                            <option value="">Select year</option>
+                            {YEARS.map((entry) => (
+                              <option key={entry} value={entry}>
+                                {entry}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* ---------------- Step 3: details + photos ------------------ */}
+                  {step === 3 && category && (
+                    <div id="sell-step-3">
+                      <h2 className="mw-sell-form-title">
+                        Details & <span>Photos</span>
+                      </h2>
+                      <p className="mw-sell-form-sub">
+                        {year} {brand} {model}
+                      </p>
+
+                      <div className="mw-sell-fields">
+                        <label className="mw-sell-field">
+                          <span className="mw-sell-field-label">Km Driven *</span>
+                          <input
+                            className="mw-sell-input"
+                            type="number"
+                            min={0}
+                            max={2000000}
+                            inputMode="numeric"
+                            placeholder="e.g. 18500"
+                            value={km}
+                            onChange={(event) => setKm(event.target.value)}
+                          />
+                        </label>
+
+                        <label className="mw-sell-field">
+                          <span className="mw-sell-field-label">Fuel Type *</span>
+                          <select
+                            className="mw-sell-input"
+                            value={fuel}
+                            onChange={(event) => setFuel(event.target.value)}
+                          >
+                            <option value="">Select fuel</option>
+                            {FUEL_TYPES.map((entry) => (
+                              <option key={entry} value={entry}>
+                                {entry === "Electric" ? "Electric (EV)" : entry}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+
+                        <label className="mw-sell-field">
+                          <span className="mw-sell-field-label">Transmission *</span>
+                          <select
+                            className="mw-sell-input"
+                            value={transmission}
+                            onChange={(event) => setTransmission(event.target.value)}
+                          >
+                            <option value="">Select transmission</option>
+                            {transmissions.map((entry) => (
+                              <option key={entry} value={entry}>
+                                {entry}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+
+                        <label className="mw-sell-field">
+                          <span className="mw-sell-field-label">Expected Price (₹) *</span>
+                          <input
+                            className="mw-sell-input"
+                            type="number"
+                            min={1}
+                            inputMode="numeric"
+                            placeholder="e.g. 650000"
+                            value={price}
+                            onChange={(event) => setPrice(event.target.value)}
+                          />
+                        </label>
+
+                        <label className="mw-sell-field">
+                          <span className="mw-sell-field-label">City *</span>
+                          <select
+                            className="mw-sell-input"
+                            value={city}
+                            onChange={(event) => setCity(event.target.value)}
+                          >
+                            <option value="">Select city</option>
+                            {cities.map((entry) => (
+                              <option key={entry} value={entry}>
+                                {entry}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+
+                        <label className="mw-sell-field mw-sell-field--full">
+                          <span className="mw-sell-field-label">
+                            Description <small>— a few lines in your own words</small>
+                          </span>
+                          <textarea
+                            className="mw-sell-input mw-sell-caption"
+                            rows={3}
+                            maxLength={600}
+                            placeholder="Single owner, good condition, new tyres, all papers clear…"
+                            value={caption}
+                            onChange={(event) => setCaption(event.target.value)}
+                          />
+                        </label>
+
+                        <div className="mw-sell-photos">
+                          <span className="mw-sell-field-label">
+                            Photos <small>— up to {MAX_SELL_PHOTOS}, JPG/PNG/WebP</small>
+                          </span>
+                          <div className="mw-sell-photo-actions">
+                            <button
+                              type="button"
+                              className="mw-sell-photo-add"
+                              onClick={() => photoRef.current?.click()}
+                              disabled={photos.length >= MAX_SELL_PHOTOS}
+                            >
+                              <ImagePlus size={15} /> Add Photos
+                            </button>
+                            <span className="mw-sell-photo-hint">
+                              {photos.length}/{MAX_SELL_PHOTOS} added — clear photos sell faster.
+                            </span>
+                          </div>
+                          <input
+                            ref={photoRef}
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp"
+                            multiple
+                            hidden
+                            onChange={(event) => {
+                              addPhotos(event.target.files);
+                              event.target.value = "";
+                            }}
+                          />
+                          {photos.length > 0 && (
+                            <div className="mw-sell-photo-list">
+                              {photos.map((photo) => (
+                                <figure key={photo.id} className="mw-sell-photo">
+                                  <img src={photo.preview} alt={photo.file.name} />
+                                  <button
+                                    type="button"
+                                    className="mw-sell-photo-remove"
+                                    aria-label={`Remove photo ${photo.file.name}`}
+                                    onClick={() => removePhoto(photo.id)}
+                                  >
+                                    <Trash2 size={13} />
+                                  </button>
+                                </figure>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* ------------------- Step 4: contact + post ------------------ */}
+                  {step === 4 && category && (
+                    <div id="sell-step-4">
+                      <h2 className="mw-sell-form-title">
+                        Your <span>Contact</span>
+                      </h2>
+                      <p className="mw-sell-form-sub">
+                        Buyers and our team reach you on this number.
+                      </p>
+
+                      <div className="mw-sell-fields">
+                        <label className="mw-sell-field">
+                          <span className="mw-sell-field-label">Name *</span>
+                          <input
+                            className="mw-sell-input"
+                            type="text"
+                            maxLength={80}
+                            placeholder="Your full name"
+                            value={name}
+                            onChange={(event) => setName(event.target.value)}
+                          />
+                        </label>
+
+                        <label className="mw-sell-field">
+                          <span className="mw-sell-field-label">Mobile Number *</span>
+                          <input
+                            className="mw-sell-input"
+                            type="tel"
+                            inputMode="numeric"
+                            maxLength={10}
+                            placeholder="10-digit mobile"
+                            value={mobile}
+                            onChange={(event) => setMobile(event.target.value)}
+                          />
+                        </label>
+                      </div>
+
+                      <div className="mw-sell-review">
+                        <h3 className="mw-sell-sub-title">Your listing</h3>
+                        <p className="mw-sell-review-name">
+                          {[year, brand, model].filter(Boolean).join(" ")}
+                        </p>
+                        <div className="mw-sell-review-tags">
+                          <span>{category.label}</span>
+                          <span>{Number(km || 0).toLocaleString("en-IN")} km</span>
+                          <span>{fuel}</span>
+                          <span>{transmission}</span>
+                          <span>{city}</span>
+                          <span>₹{Number(price || 0).toLocaleString("en-IN")}</span>
+                          <span>
+                            {photos.length} photo{photos.length === 1 ? "" : "s"}
+                          </span>
+                        </div>
+                        {caption.trim() ? (
+                          <p className="mw-sell-review-caption">{caption.trim()}</p>
+                        ) : null}
+                      </div>
+
+                      <p className="mw-sell-pending-note">
+                        <ShieldCheck size={14} /> Your listing is saved as{" "}
+                        <strong>Pending Approval</strong>. Our team checks it and publishes it on
+                        the BUY marketplace.
+                      </p>
+                    </div>
+                  )}
+
+                  {error && (
+                    <p className="mw-sell-error" role="alert">
+                      {error}
+                    </p>
+                  )}
+
+                  <div className="mw-sell-nav">
+                    {step > 1 ? (
+                      <button
+                        type="button"
+                        className="mw-sell-nav-back"
+                        onClick={() => goTo(step - 1)}
+                      >
+                        <ArrowLeft size={16} /> Back
+                      </button>
+                    ) : (
+                      <span />
+                    )}
+                    {step < 4 ? (
+                      <button type="button" className="mw-sell-nav-next" onClick={next}>
+                        Next <ArrowRight size={16} />
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="mw-sell-nav-next"
+                        onClick={() => void post()}
+                        disabled={busy}
+                      >
+                        {busy ? (
+                          <>
+                            <Loader2 size={16} className="mw-sell-spin" /> Posting…
+                          </>
+                        ) : (
+                          "Post My Vehicle"
+                        )}
+                      </button>
                     )}
                   </div>
-
-                  <label className="mw-sell-field">
-                    <span className="mw-sell-field-label">Seller Name *</span>
-                    <input
-                      className="mw-sell-input"
-                      type="text"
-                      name="name"
-                      required
-                      maxLength={80}
-                      placeholder="Your full name"
-                    />
-                  </label>
-
-                  <label className="mw-sell-field">
-                    <span className="mw-sell-field-label">Mobile Number *</span>
-                    <input
-                      className="mw-sell-input"
-                      type="tel"
-                      name="mobile"
-                      required
-                      maxLength={15}
-                      pattern="[0-9+ ]{10,15}"
-                      placeholder="10-digit mobile"
-                    />
-                  </label>
                 </div>
-
-                {error && (
-                  <p className="mw-sell-error" role="alert">
-                    {error}
-                  </p>
-                )}
-
-                <div className="mw-sell-form-foot">
-                  <button type="submit" className="mw-sell-submit">
-                    Submit Listing
-                  </button>
-                  <p className="mw-sell-form-note">
-                    Your submission is saved to Motor Wallah's lead queue so the sell team can
-                    follow up — connect your CRM endpoint (VITE_LEAD_ENDPOINT) and it is also
-                    delivered there automatically.
-                  </p>
-                </div>
-              </form>
-            </div>
-          </section>
-        )}
-
-        {/* ---------------- Step C: success ---------------- */}
-        {step === "done" && category && submission && (
-          <section id="sell-done" className="home-container">
-            <div className="mw-sell-done">
-              <CheckCircle2
-                className="mw-sell-done-icon"
-                size={44}
-                strokeWidth={1.6}
-                aria-hidden="true"
-              />
-              <h2 className="mw-sell-done-title">Listing Submitted Successfully</h2>
-              <p className="mw-sell-done-text">
-                Thanks {submission.name} — your {submission.categoryLabel} details are saved with
-                the Motor Wallah sell team. Our team will contact you on {submission.mobile} to
-                verify the vehicle and share the next steps.
-              </p>
-              <div className="mw-sell-done-summary">
-                <span>{submission.categoryLabel}</span>
-                <span>{submission.vehicle}</span>
-                <span>₹{Number(submission.expectedPrice).toLocaleString("en-IN")}</span>
               </div>
-              <p className="mw-sell-done-note">
-                Saved to this project's lead queue — when your CRM endpoint (VITE_LEAD_ENDPOINT) is
-                connected, every submission is delivered to your team automatically. Want a faster
-                reply now? Use WhatsApp or call us directly.
-              </p>
-              <div className="mw-sell-done-actions">
-                <button type="button" className="mw-sell-submit" onClick={restart}>
-                  Sell Another Vehicle
-                </button>
-                <a
-                  className="mw-sell-ghost-btn"
-                  href={whatsapp}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  <MessageCircle size={14} /> WhatsApp
-                </a>
-                <a className="mw-sell-ghost-btn" href={PHONE_HREF}>
-                  <Phone size={14} /> Call {PHONE_DISPLAY}
-                </a>
-              </div>
-            </div>
-          </section>
-        )}
+            )}
+          </div>
+        </section>
       </main>
       <SiteFooter />
       <StickyActions />

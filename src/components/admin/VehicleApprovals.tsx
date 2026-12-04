@@ -34,11 +34,12 @@ const CHIP: Record<ApprovalStatus, string> = {
 };
 
 /**
- * Vehicle Approvals — dealer listings that are waiting for review.
+ * Vehicle Approvals — customer and dealer listings waiting for review.
  *
- * A dealer's new vehicle is submitted to `vehicle_approvals` as Pending. An
- * approval makes it readable by the public site (the BUY catalogue merges
- * approved rows); a rejection keeps it off the site and records the reason.
+ * A customer's Sell-wizard listing (and a dealer's new vehicle) is written to
+ * `vehicle_approvals` as Pending. An approval makes it readable by the public
+ * site (the BUY catalogue merges approved rows); a rejection keeps it off the
+ * site and records the reason.
  */
 export function VehicleApprovalsPanel({ session }: { session: AdminSession }) {
   const allowed = isSuperAdmin(actorFromSession(session));
@@ -132,7 +133,10 @@ export function VehicleApprovalsPanel({ session }: { session: AdminSession }) {
         <div>
           <p className="mw-admin-eyebrow">Listings</p>
           <h2>Vehicle Approvals</h2>
-          <p>Dealer submissions wait here until you approve them for the public marketplace.</p>
+          <p>
+            Customer and dealer submissions wait here until you approve them for the public
+            marketplace.
+          </p>
         </div>
         <div className="mw-admin-inline">
           <button
@@ -231,7 +235,7 @@ export function VehicleApprovalsPanel({ session }: { session: AdminSession }) {
         <div className="mw-admin-panel-head">
           <div>
             <h2>
-              <ShieldCheck size={15} /> Dealer submissions
+              <ShieldCheck size={15} /> Submissions
             </h2>
             <p>
               {counts.pending} waiting · {counts.approved} approved · {counts.rejected} rejected
@@ -258,7 +262,7 @@ export function VehicleApprovalsPanel({ session }: { session: AdminSession }) {
           </p>
         ) : visible.length === 0 ? (
           <p className="mw-admin-empty" data-testid="approvals-empty">
-            No {filter === "All" ? "" : `${filter.toLowerCase()} `}dealer listings. New dealer
+            No {filter === "All" ? "" : `${filter.toLowerCase()} `}listings. New customer and dealer
             submissions appear here.
           </p>
         ) : (
@@ -267,7 +271,7 @@ export function VehicleApprovalsPanel({ session }: { session: AdminSession }) {
               <thead>
                 <tr>
                   <th>Vehicle</th>
-                  <th>Dealer</th>
+                  <th>Seller</th>
                   <th>Category</th>
                   <th>Price</th>
                   <th>Status</th>
@@ -281,12 +285,37 @@ export function VehicleApprovalsPanel({ session }: { session: AdminSession }) {
                       <strong>{row.vehicleName}</strong>
                       <div className="is-muted">
                         {row.year} · {row.km.toLocaleString("en-IN")} km · {row.fuel}
+                        {row.transmission ? ` · ${row.transmission}` : ""}
                       </div>
                       <div className="is-muted">{approvalDate(row.createdAt)}</div>
+                      {row.description ? (
+                        <div className="is-muted">“{row.description.slice(0, 120)}”</div>
+                      ) : null}
+                      {row.images.length > 0 ? (
+                        <div className="mw-approval-photos">
+                          {row.images.slice(0, 5).map((url, index) => (
+                            <a
+                              key={`${row.id}-${index}`}
+                              href={url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                            >
+                              <img src={url} alt={`${row.vehicleName} photo ${index + 1}`} />
+                            </a>
+                          ))}
+                        </div>
+                      ) : null}
                     </td>
                     <td>
                       <strong>{row.dealerName || row.dealerId}</strong>
-                      <div className="is-muted">{row.dealerId}</div>
+                      <div className="is-muted">
+                        <span className="mw-dealer-chip is-featured">
+                          {row.sellerType === "customer" ? "Customer" : "Dealer"}
+                        </span>
+                      </div>
+                      <div className="is-muted">
+                        {row.contactMobile || row.dealerId.replace(/^customer-/, "")}
+                      </div>
                     </td>
                     <td>{row.category}</td>
                     <td>{approvalPrice(row.price)}</td>
@@ -363,8 +392,9 @@ export function VehicleApprovalsPanel({ session }: { session: AdminSession }) {
         )}
 
         <p className="mw-admin-setup-hint">
-          Dealer listings are submitted automatically when a dealer adds a vehicle. Run{" "}
-          <code>supabase/admin-features.sql</code> to create the approval queue.
+          Customer listings arrive automatically from the Sell wizard, dealer listings when a dealer
+          adds a vehicle. Run <code>supabase/admin-features.sql</code> to create the queue and{" "}
+          <code>supabase/sell-listings.sql</code> for customer contact details and listing photos.
         </p>
       </section>
     </div>

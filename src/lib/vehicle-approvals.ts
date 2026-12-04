@@ -31,6 +31,12 @@ export type VehicleApproval = {
   featured: boolean;
   description: string;
   images: string[];
+  /** Gearbox chosen by the seller ("" on rows saved before the wizard). */
+  transmission: string;
+  /** Customer's mobile, from a Sell wizard submission. */
+  contactMobile: string;
+  /** Who submitted the row: a customer through the wizard, or a dealer. */
+  sellerType: "customer" | "dealer";
   rejectionReason: string;
   createdAt: string;
   decidedAt: string | null;
@@ -40,6 +46,10 @@ export const APPROVALS_SETUP_HINT =
   "The vehicle_approvals table is not in this database yet. Run supabase/admin-features.sql in the Supabase SQL editor, then reload this page.";
 
 const COLUMNS =
+  "id, dealer_id, dealer_name, category, brand, model, vehicle_name, year, price, km, fuel, city, status, featured, description, image_urls, rejection_reason, created_at, decided_at, transmission, contact_mobile, seller_type";
+
+/** Columns that exist before supabase/sell-listings.sql is run. */
+const LEGACY_COLUMNS =
   "id, dealer_id, dealer_name, category, brand, model, vehicle_name, year, price, km, fuel, city, status, featured, description, image_urls, rejection_reason, created_at, decided_at";
 
 type Row = {
@@ -62,6 +72,9 @@ type Row = {
   rejection_reason: string | null;
   created_at: string;
   decided_at: string | null;
+  transmission?: string | null;
+  contact_mobile?: string | null;
+  seller_type?: string | null;
 };
 
 const isBuyCategory = (value: string): value is BuyCategoryId =>
@@ -87,6 +100,9 @@ const rowToApproval = (row: Row): VehicleApproval => ({
     ? row.image_urls.filter((url) => typeof url === "string" && url.trim().length > 0)
     : [],
   rejectionReason: row.rejection_reason ?? "",
+  transmission: row.transmission ?? "",
+  contactMobile: row.contact_mobile ?? "",
+  sellerType: row.seller_type === "customer" ? "customer" : "dealer",
   createdAt: row.created_at,
   decidedAt: row.decided_at,
 });
@@ -138,11 +154,26 @@ export async function loadApprovals(): Promise<{
   if (!client) return { approvals: [], missing: false, error: "The database is not configured." };
   await staffSession();
 
-  const { data, error } = await client
+  const full = await client
     .from("vehicle_approvals")
     .select(COLUMNS)
     .order("created_at", { ascending: false })
     .limit(300);
+
+  let data: Row[] | null = (full.data ?? null) as unknown as Row[] | null;
+  let error = full.error;
+
+  // Before supabase/sell-listings.sql the customer columns are missing; the
+  // queue still has to open, so retry with the original column set.
+  if (error && isMissingTable(error)) {
+    const legacy = await client
+      .from("vehicle_approvals")
+      .select(LEGACY_COLUMNS)
+      .order("created_at", { ascending: false })
+      .limit(300);
+    data = (legacy.data ?? null) as unknown as Row[] | null;
+    error = legacy.error;
+  }
 
   if (error) {
     return {
@@ -254,7 +285,7 @@ export async function loadApprovedListings(): Promise<BuyListing[]> {
       priceLakh: approval.price / 100000,
       kilometres: approval.km,
       fuel: approval.fuel,
-      transmission: null,
+      transmission: approval.transmission || null,
       bodyType: null,
       city: approval.city || "Indore",
       locality: null,

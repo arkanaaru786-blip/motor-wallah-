@@ -623,3 +623,403 @@ select.mw-sell-input {
     padding: 24px 16px;
   }
 }
+
+/* ==========================================================================
+   STEP-BY-STEP LISTING WIZARD (.mw-sell-wizard)
+   Four pages — type & brand, model & year, details & photos, contact — with
+   large tappable Next / Back buttons. Same light glass language as the rest
+   of the SELL flow.
+   ========================================================================== */
+.mw-sell-wizard {
+  max-width: 1000px;
+  margin: 8px auto 0;
+}
+
+/* --- Progress rail ------------------------------------------------------- */
+.mw-sell-progress {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0 0 18px;
+  padding: 0;
+  list-style: none;
+}
+.mw-sell-progress-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 9px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--home-line);
+  background: var(--glass-strong);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  font-size: 0.64rem;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+}
+.mw-sell-progress-dot {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #eef0f3;
+  font-size: 0.62rem;
+  color: var(--muted-foreground);
+}
+.mw-sell-progress-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mw-sell-progress-item.is-active {
+  border-color: color-mix(in srgb, var(--primary) 45%, transparent);
+  background: color-mix(in srgb, var(--primary) 8%, #fff);
+  color: var(--primary);
+}
+.mw-sell-progress-item.is-active .mw-sell-progress-dot {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+.mw-sell-progress-item.is-done {
+  color: var(--ink);
+}
+.mw-sell-progress-item.is-done .mw-sell-progress-dot {
+  background: color-mix(in srgb, var(--primary) 14%, #fff);
+  color: var(--primary);
+}
+
+/* --- Glass panel for one step ------------------------------------------- */
+.mw-sell-step-panel {
+  padding: 22px;
+  border-radius: 18px;
+  border: 1px solid rgb(255 255 255 / 0.8);
+  background: rgb(255 255 255 / 0.72);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  box-shadow:
+    0 2px 4px oklch(0 0 0 / 0.05),
+    0 20px 42px -22px oklch(0 0 0 / 0.4);
+}
+.mw-sell-step-count {
+  margin-bottom: 4px;
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--primary);
+}
+.mw-sell-sub-title {
+  margin-top: 20px;
+  font-family: var(--font-display);
+  font-size: 0.95rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--ink);
+}
+.mw-sell-sub-title span {
+  color: var(--primary);
+}
+.mw-sell-hint {
+  margin-top: 18px;
+  font-size: 0.78rem;
+  color: var(--muted-foreground);
+}
+
+/* --- Vehicle type cards -------------------------------------------------- */
+.mw-sell-type-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 16px;
+}
+.mw-sell-type {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  text-align: left;
+  border-radius: 14px;
+  border: 1px solid var(--color-border);
+  background: #fff;
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    transform 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.mw-sell-type:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--primary) 28%, var(--color-border));
+}
+.mw-sell-type.is-selected {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 18%, transparent);
+}
+.mw-sell-type-media {
+  display: block;
+  aspect-ratio: 4 / 3;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #eef0f3;
+}
+.mw-sell-type-media img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.mw-sell-type-name {
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink);
+}
+.mw-sell-type.is-selected .mw-sell-type-name {
+  color: var(--primary);
+}
+
+/* --- Brand logo tiles ---------------------------------------------------- */
+.mw-sell-brand-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+.mw-sell-brand {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 7px;
+  padding: 12px 8px 10px;
+  border-radius: 14px;
+  border: 1px solid var(--color-border);
+  background: #fff;
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    transform 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.mw-sell-brand:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--primary) 28%, var(--color-border));
+}
+.mw-sell-brand.is-selected {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 18%, transparent);
+}
+.mw-sell-brand-logo-wrap {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 44px;
+}
+.mw-sell-brand-logo {
+  max-width: 100%;
+  max-height: 40px;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+}
+.mw-sell-brand .buy-brand-wordmark {
+  font-family: var(--font-display);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--ink);
+  text-align: center;
+}
+.mw-sell-brand-name {
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  text-align: center;
+  color: var(--muted-foreground);
+}
+.mw-sell-brand.is-selected .mw-sell-brand-name {
+  color: var(--primary);
+}
+
+/* --- Fields, caption, review -------------------------------------------- */
+.mw-sell-caption {
+  min-height: 92px;
+  line-height: 1.55;
+  font-weight: 500;
+  resize: vertical;
+}
+.mw-sell-review {
+  margin-top: 18px;
+  padding: 14px;
+  border-radius: 14px;
+  border: 1px solid var(--home-line);
+  background: rgb(255 255 255 / 0.6);
+}
+.mw-sell-review .mw-sell-sub-title {
+  margin-top: 0;
+}
+.mw-sell-review-name {
+  margin-top: 6px;
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--ink);
+}
+.mw-sell-review-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+.mw-sell-review-tags span {
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--home-line);
+  background: #fff;
+  font-size: 0.63rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--foreground);
+}
+.mw-sell-review-caption {
+  margin-top: 10px;
+  font-size: 0.8rem;
+  line-height: 1.55;
+  color: var(--muted-foreground);
+}
+.mw-sell-pending-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 16px;
+  padding: 11px 13px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--primary) 22%, var(--home-line));
+  background: color-mix(in srgb, var(--primary) 6%, #fff);
+  font-size: 0.76rem;
+  line-height: 1.5;
+  color: var(--foreground);
+}
+.mw-sell-pending-note svg {
+  flex: 0 0 auto;
+  margin-top: 1px;
+  color: var(--primary);
+}
+.mw-sell-pending-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--primary) !important;
+  border-color: color-mix(in srgb, var(--primary) 30%, #fff) !important;
+  background: color-mix(in srgb, var(--primary) 7%, #fff) !important;
+}
+
+/* --- Big Next / Back buttons -------------------------------------------- */
+.mw-sell-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 22px;
+}
+.mw-sell-nav-next {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 190px;
+  padding: 15px 30px;
+  border-radius: 12px;
+  border: 1px solid var(--primary);
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  cursor: pointer;
+  box-shadow: 0 14px 26px -16px oklch(0.55 0.223 27 / 0.9);
+  transition:
+    transform 0.15s ease,
+    opacity 0.15s ease;
+}
+.mw-sell-nav-next:hover {
+  transform: translateY(-1px);
+}
+.mw-sell-nav-next:disabled {
+  opacity: 0.65;
+  cursor: progress;
+  transform: none;
+}
+.mw-sell-nav-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 14px 22px;
+  border-radius: 12px;
+  border: 1px solid var(--home-line);
+  background: #fff;
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--foreground);
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+.mw-sell-nav-back:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+.mw-sell-spin {
+  animation: mw-sell-spin 0.9s linear infinite;
+}
+@keyframes mw-sell-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 900px) {
+  .mw-sell-brand-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .mw-sell-progress-label {
+    display: none;
+  }
+  .mw-sell-progress-item {
+    justify-content: center;
+    padding: 8px;
+  }
+}
+@media (max-width: 640px) {
+  .mw-sell-step-panel {
+    padding: 16px;
+  }
+  .mw-sell-type-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .mw-sell-brand-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .mw-sell-nav {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+  .mw-sell-nav-next,
+  .mw-sell-nav-back {
+    width: 100%;
+  }
+}
