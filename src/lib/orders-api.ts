@@ -9,6 +9,7 @@
  * can read.
  */
 import { startCloudSync } from "@/lib/cloud-store";
+import { readShopOrders, totalOf, type ShopOrder } from "@/lib/shop-orders";
 import { supabaseClient } from "@/lib/supabase";
 
 /**
@@ -61,6 +62,15 @@ export type Order = {
   delivery: { name: string | null; mobile: string | null; city: string | null };
   items: OrderItem[];
   tickets: OrderTicket[];
+  /** Porter / Rapido consignment number, or the shared "Self Delivery" value. */
+  tracking?: string | null;
+  /** The decor fitter booked at checkout, with their fitting charge. */
+  fitter?: {
+    name: string;
+    business: string;
+    charge: number;
+    status: "Assigned" | "Confirmed";
+  } | null;
 };
 
 export type OrderLine = {
@@ -222,17 +232,71 @@ export async function placeOrder(input: {
   return { ok: true, order: result.data };
 }
 
+/**
+ * The storefront order book, shaped like an API order.
+ *
+ * Parts and decor checkout writes these rows so the partner portal can enter a
+ * tracking ID and the fitter's desk can confirm a job; the customer's dashboard
+ * reads them back here beside the server orders.
+ */
+const fromShopOrder = (order: ShopOrder): Order => ({
+  id: order.id,
+  order_ref: order.id,
+  item_type: order.itemType,
+  status: order.status,
+  total_amount: totalOf(order),
+  currency: "INR",
+  created_at: order.placedAt,
+  shop: null,
+  delivery: {
+    name: order.customerName,
+    mobile: order.mobile,
+    city: order.city,
+  },
+  items: order.items.map((item, index) => ({
+    id: `${order.id}-${index + 1}`,
+    product_id: item.productId,
+    name: item.name,
+    quantity: item.quantity,
+    price: item.price,
+  })),
+  tickets: [],
+  tracking: order.trackingId,
+  fitter: order.fitter
+    ? {
+        name: order.fitter.name,
+        business: order.fitter.business,
+        charge: order.fitter.charge,
+        status: order.fitter.status,
+      }
+    : null,
+});
+
+const byNewest = (orders: Order[]) =>
+  [...orders].sort((a, b) => (b.created_at ?? "").localeCompare(a.created_at ?? ""));
+
 /** This visitor's order history, newest first. */
 export async function listMyOrders(): Promise<ApiResult<Order[]>> {
+  const local = readShopOrders().map(fromShopOrder);
   const customerId = await currentCustomerId();
   if (!customerId) {
+    if (local.length > 0) return { ok: true, data: byNewest(local) };
     return {
       ok: false,
       message: "Sign in on this browser to see your orders.",
       status: 401,
     };
   }
-  return call<Order[]>(`/api/users/${customerId}/orders?limit=50`);
+
+  const remote = await call<Order[]>(`/api/users/${customerId}/orders?limit=50`);
+  // A failed API read must not hide the orders this browser already placed.
+  if (!remote.ok) return local.length > 0 ? { ok: true, data: byNewest(local) } : remote;
+
+  const known = new Set(remote.data.map((order) => order.id));
+  return {
+    ok: true,
+    data: byNewest([...remote.data, ...local.filter((order) => !known.has(order.id))]),
+  };
 }
 
 /** What `POST /api/orders/{id}/report-issue` returns: the created ticket. */

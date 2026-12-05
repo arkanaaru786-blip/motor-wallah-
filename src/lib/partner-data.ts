@@ -723,15 +723,24 @@ export function ensureWorkshopPartsOrder(input: WorkshopPartsOrderInput): Worksh
   return { ok: true, order };
 }
 
-/** Parts shop adds (or replaces) the tracking ID the workshop will read. */
+/**
+ * Manual delivery tracking: a Porter / Rapido consignment number, or the
+ * shared "Self Delivery" value when the partner's own rider drops the parcel.
+ */
 export function setOrderTracking(
   partnerId: string,
   orderId: string,
   trackingId: string,
 ): PartnerDataResult {
-  const clean = trackingId.trim().toUpperCase().replace(/\s+/g, "").slice(0, 32);
-  if (clean.length < 4) {
-    return { ok: false, error: "Enter the courier tracking ID (at least 4 characters)." };
+  const raw = trackingId.trim();
+  const selfDelivery = /^self\s*delivery$/i.test(raw);
+  const clean = selfDelivery ? "Self Delivery" : raw.toUpperCase().replace(/\s+/g, "").slice(0, 32);
+  if (!selfDelivery && clean.length < 4) {
+    return {
+      ok: false,
+      error:
+        "Enter the Porter / Rapido consignment number (at least 4 characters), or choose Self Delivery.",
+    };
   }
   const orders = readOrders();
   const order = orders.find((item) => item.id === orderId);

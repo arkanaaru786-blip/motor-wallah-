@@ -1097,6 +1097,30 @@ function OrdersTab() {
                   ))}
                 </ul>
 
+                {order.tracking || order.fitter ? (
+                  <div className="mw-order-delivery" data-testid="order-delivery">
+                    <span className="mw-order-delivery-label">Delivery</span>
+                    {order.tracking ? (
+                      <span data-testid="order-tracking">
+                        Tracking ID <strong>{order.tracking}</strong>
+                        {order.tracking === "Self Delivery" ? " · partner rider" : ""}
+                      </span>
+                    ) : (
+                      <span>Tracking ID is added by the shop when it dispatches.</span>
+                    )}
+                    {order.fitter ? (
+                      <span data-testid="order-fitter">
+                        Fitter assigned: <strong>{order.fitter.name}</strong>
+                        {order.fitter.business ? ` (${order.fitter.business})` : ""} · fitting{" "}
+                        {rupeesFrom(order.fitter.charge)} ·{" "}
+                        {order.fitter.status === "Confirmed"
+                          ? "job confirmed"
+                          : "awaiting confirmation"}
+                      </span>
+                    ) : null}
+                  </div>
+                ) : null}
+
                 {order.tickets.length > 0 && (
                   <ul className="mw-order-tickets" data-testid="order-tickets">
                     {order.tickets.map((ticket) => (

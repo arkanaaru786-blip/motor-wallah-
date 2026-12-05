@@ -1371,3 +1371,30 @@
 .mw-order-cancel:hover {
   color: var(--foreground);
 }
+
+/* --------------------------------------------- order delivery + fitter block */
+.mw-order-delivery {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(37, 99, 235, 0.06);
+  border: 1px solid rgba(37, 99, 235, 0.14);
+  font-size: 12.5px;
+  color: #1f2937;
+}
+
+.mw-order-delivery-label {
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #1d4ed8;
+}
+
+.mw-order-delivery strong {
+  font-weight: 800;
+}

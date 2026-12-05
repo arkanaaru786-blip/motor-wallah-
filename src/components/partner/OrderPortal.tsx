@@ -5,6 +5,7 @@ import {
   ClipboardList,
   FileText,
   Gauge,
+  Hammer,
   Package,
   Pencil,
   Plus,
@@ -16,7 +17,10 @@ import {
   X,
 } from "lucide-react";
 
+import { FitterJobs } from "@/components/partner/FitterJobs";
 import { PartnerShell, type PartnerTab } from "@/components/partner/PartnerShell";
+import { QuickAddListings } from "@/components/partner/QuickAddListings";
+import { StorefrontOrders } from "@/components/partner/StorefrontOrders";
 import { relativeTime, rupees, shortDate } from "@/lib/dealer-format";
 import { DECOR_CATEGORY_LIST } from "@/lib/decor-store";
 import { PART_CATEGORY_LIST } from "@/lib/parts-store";
@@ -49,6 +53,7 @@ const ORDER_CHIP: Record<OrderStatus, string> = {
 const TABS: PartnerTab[] = [
   { id: "overview", label: "Overview", icon: Gauge },
   { id: "orders", label: "Orders", icon: ClipboardList },
+  { id: "storefront", label: "Storefront orders", icon: ShoppingBag },
   { id: "inventory", label: "Inventory", icon: Boxes },
 ];
 
@@ -79,6 +84,15 @@ export function OrderPortal({ session }: { session: PartnerSession }) {
       })),
     [kind],
   );
+
+  // Quick Add is the parts desk; the decor desk confirms fitting jobs.
+  const tabs = useMemo<PartnerTab[]>(() => {
+    const extra: PartnerTab =
+      kind === "decor"
+        ? { id: "fitter", label: "Fitter jobs", icon: Hammer }
+        : { id: "quickadd", label: "Quick Add", icon: Plus };
+    return [...TABS.slice(0, 3), extra, ...TABS.slice(3)];
+  }, [kind]);
 
   const [tab, setTab] = useState("overview");
   const [version, setVersion] = useState(0);
@@ -165,7 +179,7 @@ export function OrderPortal({ session }: { session: PartnerSession }) {
   };
 
   return (
-    <PartnerShell session={session} tabs={TABS} active={tab} onTab={setTab}>
+    <PartnerShell session={session} tabs={tabs} active={tab} onTab={setTab}>
       {flash ? (
         <p className="mw-dealer-flash" role="status" data-testid="partner-orders-flash">
           <CheckCircle2 size={15} /> {flash}
@@ -461,6 +475,12 @@ export function OrderPortal({ session }: { session: PartnerSession }) {
           )}
         </>
       ) : null}
+
+      {tab === "quickadd" ? <QuickAddListings session={session} /> : null}
+
+      {tab === "storefront" ? <StorefrontOrders session={session} /> : null}
+
+      {tab === "fitter" ? <FitterJobs session={session} /> : null}
 
       {tab === "inventory" ? (
         <>
@@ -769,46 +789,63 @@ function OrderDetail({
 
       <div className="mw-partner-detail-grid">
         <div className="mw-partner-block">
-          {workshopOrder ? (
-            <>
-              <h3>Courier tracking ID</h3>
-              <div className="mw-partner-tracking-form">
-                <input
-                  value={trackingId}
-                  onChange={(event) => setTrackingId(event.target.value.toUpperCase())}
-                  placeholder="MW-TRK-48219"
-                  aria-label="Courier tracking ID"
-                  data-testid="partner-order-tracking-input"
-                />
-                <button
-                  type="button"
-                  className="mw-dealer-btn is-small"
-                  onClick={() => {
-                    const result = setOrderTracking(order.partnerId, order.id, trackingId);
-                    if (!result.ok) {
-                      setError(result.error);
-                      onError(result.error);
-                      return;
-                    }
-                    setError(null);
-                    onChanged(`Tracking ID saved for order ${order.id}.`);
-                  }}
-                  data-testid="partner-order-tracking-save"
-                >
-                  <Truck size={13} /> Save tracking
-                </button>
-              </div>
-              {order.trackingId ? (
-                <p className="mw-partner-tracking-current" data-testid="partner-order-tracking">
-                  Current tracking ID <strong>{order.trackingId}</strong>
-                </p>
-              ) : (
-                <p className="mw-dealer-field-hint">
-                  Add this before marking the order Packed, Shipped or Delivered.
-                </p>
-              )}
-            </>
-          ) : null}
+          <>
+            <h3>Delivery tracking ID</h3>
+            <div className="mw-partner-tracking-form">
+              <input
+                value={trackingId}
+                onChange={(event) => setTrackingId(event.target.value.toUpperCase())}
+                placeholder="PORTER-48219 / RAPIDO-88213"
+                aria-label="Delivery tracking ID"
+                data-testid="partner-order-tracking-input"
+              />
+              <button
+                type="button"
+                className="mw-dealer-btn is-small"
+                onClick={() => {
+                  const result = setOrderTracking(order.partnerId, order.id, trackingId);
+                  if (!result.ok) {
+                    setError(result.error);
+                    onError(result.error);
+                    return;
+                  }
+                  setError(null);
+                  onChanged(`Tracking ID saved for order ${order.id}.`);
+                }}
+                data-testid="partner-order-tracking-save"
+              >
+                <Truck size={13} /> Save tracking
+              </button>
+              <button
+                type="button"
+                className="mw-dealer-btn is-small is-quiet"
+                onClick={() => {
+                  const result = setOrderTracking(order.partnerId, order.id, "Self Delivery");
+                  if (!result.ok) {
+                    setError(result.error);
+                    onError(result.error);
+                    return;
+                  }
+                  setTrackingId("Self Delivery");
+                  setError(null);
+                  onChanged(`Order ${order.id} marked Self Delivery.`);
+                }}
+                data-testid="partner-order-self-delivery"
+              >
+                Self Delivery
+              </button>
+            </div>
+            {order.trackingId ? (
+              <p className="mw-partner-tracking-current" data-testid="partner-order-tracking">
+                Current tracking ID <strong>{order.trackingId}</strong>
+              </p>
+            ) : (
+              <p className="mw-dealer-field-hint">
+                Enter the Porter / Rapido number, or choose Self Delivery. The customer sees it on
+                their order straight away.
+              </p>
+            )}
+          </>
 
           <h3>Update status</h3>
           <div className="mw-partner-inline">

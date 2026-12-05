@@ -22,8 +22,10 @@ import { SiteHeader } from "@/components/site/SiteHeader";
 import { SiteFooter } from "@/components/site/SiteFooter";
 import { StickyActions } from "@/components/site/StickyActions";
 import { BUY_CATEGORY_LIST, getBuyCategory, type BuyCategoryId } from "@/lib/buy-catalog";
+import { registeredFitters, fitterOptionLabel, type Fitter } from "@/lib/fitters";
 import { submitLead } from "@/lib/leads";
 import { placeOrder as saveOrderToApi } from "@/lib/orders-api";
+import { placeShopOrder } from "@/lib/shop-orders";
 import { payPrepaid } from "@/lib/razorpay-checkout";
 import {
   buildDecorProducts,
@@ -97,6 +99,9 @@ type Order = {
   orderRef?: string | undefined;
   /** Why the order row could not be saved, when that happened. */
   syncNote?: string | undefined;
+  /** The fitter the customer booked for the installation. */
+  fitterName?: string | undefined;
+  fitterCharge?: number | undefined;
 };
 
 type PriceBand = "all" | "u1000" | "1000-5000" | "o5000";
@@ -129,6 +134,13 @@ function Page() {
   const [error, setError] = useState<string | null>(null);
   const [order, setOrder] = useState<Order | null>(null);
   const [paying, setPaying] = useState(false);
+
+  // Decor must be fitted: checkout collects a registered fitter and shows the
+  // fitting charge that fitter quoted.
+  const [fitters, setFitters] = useState<Fitter[]>([]);
+  const [fitterId, setFitterId] = useState("");
+  useEffect(() => setFitters(registeredFitters()), []);
+  const chosenFitter = fitters.find((fitter) => fitter.id === fitterId) ?? null;
 
   // Contact Fitter modal (exclusive to Vehicle Decor).
   const [fitterOpen, setFitterOpen] = useState(false);
@@ -362,6 +374,9 @@ function Page() {
     if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))
       return setError("That email address does not look right — fix it or leave it blank.");
     if (cart.length === 0) return setError("Your cart is empty.");
+    if (fitters.length > 0 && !chosenFitter) {
+      return setError("Choose the fitter who will install your decor before paying.");
+    }
 
     const total = cartTotal(cart);
     const id = newDecorOrderId();
@@ -398,6 +413,33 @@ function Page() {
       notes: `Prepaid · Razorpay ${payment.paymentId}`,
     });
 
+    // The order book the decor partner fulfils from, with the booked fitter so
+    // the fitter's desk can confirm the job and the customer can track it.
+    placeShopOrder({
+      id: placed.ok ? placed.order.order_ref : id,
+      itemType: "decor",
+      items: cart.map((line) => ({
+        productId: line.productId,
+        name: line.name,
+        quantity: line.qty,
+        price: line.price,
+      })),
+      total,
+      customerName: name,
+      mobile,
+      city,
+      fitter: chosenFitter
+        ? {
+            id: chosenFitter.id,
+            name: chosenFitter.name,
+            business: chosenFitter.business,
+            mobile: chosenFitter.mobile,
+            city: chosenFitter.city,
+            charge: chosenFitter.charge,
+          }
+        : null,
+    });
+
     await submitLead({
       type: "decor_order",
       source: "decor_checkout",
@@ -416,6 +458,12 @@ function Page() {
         paymentStatus: "Paid",
         paymentId: payment.paymentId,
         razorpayOrderId: payment.orderId,
+        ...(chosenFitter
+          ? {
+              fitter: `${chosenFitter.name} (${chosenFitter.id})`,
+              fittingCharge: String(chosenFitter.charge),
+            }
+          : {}),
       },
     });
 
@@ -428,6 +476,7 @@ function Page() {
       paymentId: payment.paymentId,
       orderRef: placed.ok ? placed.order.order_ref : undefined,
       syncNote: placed.ok ? undefined : placed.message,
+      ...(chosenFitter ? { fitterName: chosenFitter.name, fitterCharge: chosenFitter.charge } : {}),
     });
     updateCart([]);
     pendingScroll.current = "decor-step";
@@ -899,6 +948,43 @@ function Page() {
                   </p>
                 </div>
 
+                {/* Decor is fitted — the customer must book a registered fitter. */}
+                <div className="mw-decor-fitter-pick" data-testid="decor-fitter-pick">
+                  <h3>
+                    <Hammer size={15} aria-hidden="true" /> Choose your fitter *
+                  </h3>
+                  {fitters.length === 0 ? (
+                    <p data-testid="decor-fitter-empty">
+                      No decor fitter is registered in the network yet. Place the order and our team
+                      will assign the nearest fitter — the name and fitting charge appear on this
+                      order once assigned.
+                    </p>
+                  ) : (
+                    <>
+                      <select
+                        value={fitterId}
+                        onChange={(event) => setFitterId(event.target.value)}
+                        aria-label="Choose your fitter"
+                        data-testid="decor-fitter-select"
+                      >
+                        <option value="">Select a registered fitter…</option>
+                        {fitters.map((fitter) => (
+                          <option key={fitter.id} value={fitter.id}>
+                            {fitterOptionLabel(fitter)}
+                          </option>
+                        ))}
+                      </select>
+                      <p data-testid="decor-fitter-charge">
+                        {chosenFitter
+                          ? `${chosenFitter.speciality} · Fitting charge ${rupees(
+                              chosenFitter.charge,
+                            )}, paid directly to the fitter. They receive the order details and confirm the job — your order then shows “Fitter Assigned”.`
+                          : "Your fitter receives the order details and their fitting charge, then confirms the job."}
+                      </p>
+                    </>
+                  )}
+                </div>
+
                 <div className="mw-sell-fields">
                   <label className="mw-sell-field">
                     <span className="mw-sell-field-label">Customer Name *</span>
@@ -1009,6 +1095,14 @@ function Page() {
                 <p className="mw-order-sync-note" data-testid="order-sync-note">
                   {order.syncNote} Quote your payment id when you contact us.
                 </p>
+              )}
+              {order.fitterName && (
+                <div className="mw-parts-orderid" data-testid="order-fitter">
+                  <span>Fitter assigned</span>
+                  <strong>
+                    {order.fitterName} · fitting {rupees(order.fitterCharge ?? 0)}
+                  </strong>
+                </div>
               )}
               <div className="mw-sell-done-actions">
                 <Link to="/account" search={{ tab: "orders" }} className="mw-sell-submit">

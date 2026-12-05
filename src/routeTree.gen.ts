@@ -83,6 +83,7 @@ import { Route as MasterAdminEmployeesRouteImport } from './routes/master-admin.
 import { Route as MasterAdminJobVacanciesRouteImport } from './routes/master-admin.job-vacancies'
 import { Route as MasterAdminOrdersRouteImport } from './routes/master-admin.orders'
 import { Route as MasterAdminPartnersRouteImport } from './routes/master-admin.partners'
+import { Route as MasterAdminPartsRouteImport } from './routes/master-admin.parts'
 import { Route as MasterAdminSettingsRouteImport } from './routes/master-admin.settings'
 import { Route as MasterAdminTrackerRouteImport } from './routes/master-admin.tracker'
 import { Route as MasterAdminVehicleApprovalsRouteImport } from './routes/master-admin.vehicle-approvals'
@@ -463,6 +464,11 @@ const MasterAdminPartnersRoute = MasterAdminPartnersRouteImport.update({
   path: '/partners',
   getParentRoute: () => MasterAdminRoute,
 } as any)
+const MasterAdminPartsRoute = MasterAdminPartsRouteImport.update({
+  id: '/parts',
+  path: '/parts',
+  getParentRoute: () => MasterAdminRoute,
+} as any)
 const MasterAdminSettingsRoute = MasterAdminSettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
@@ -582,6 +588,7 @@ export interface FileRoutesByFullPath {
   '/master-admin/job-vacancies': typeof MasterAdminJobVacanciesRoute
   '/master-admin/orders': typeof MasterAdminOrdersRoute
   '/master-admin/partners': typeof MasterAdminPartnersRoute
+  '/master-admin/parts': typeof MasterAdminPartsRoute
   '/master-admin/settings': typeof MasterAdminSettingsRoute
   '/master-admin/tracker': typeof MasterAdminTrackerRoute
   '/master-admin/vehicle-approvals': typeof MasterAdminVehicleApprovalsRoute
@@ -666,6 +673,7 @@ export interface FileRoutesByTo {
   '/master-admin/job-vacancies': typeof MasterAdminJobVacanciesRoute
   '/master-admin/orders': typeof MasterAdminOrdersRoute
   '/master-admin/partners': typeof MasterAdminPartnersRoute
+  '/master-admin/parts': typeof MasterAdminPartsRoute
   '/master-admin/settings': typeof MasterAdminSettingsRoute
   '/master-admin/tracker': typeof MasterAdminTrackerRoute
   '/master-admin/vehicle-approvals': typeof MasterAdminVehicleApprovalsRoute
@@ -752,6 +760,7 @@ export interface FileRoutesById {
   '/master-admin/job-vacancies': typeof MasterAdminJobVacanciesRoute
   '/master-admin/orders': typeof MasterAdminOrdersRoute
   '/master-admin/partners': typeof MasterAdminPartnersRoute
+  '/master-admin/parts': typeof MasterAdminPartsRoute
   '/master-admin/settings': typeof MasterAdminSettingsRoute
   '/master-admin/tracker': typeof MasterAdminTrackerRoute
   '/master-admin/vehicle-approvals': typeof MasterAdminVehicleApprovalsRoute
@@ -839,6 +848,7 @@ export interface FileRouteTypes {
     | '/master-admin/job-vacancies'
     | '/master-admin/orders'
     | '/master-admin/partners'
+    | '/master-admin/parts'
     | '/master-admin/settings'
     | '/master-admin/tracker'
     | '/master-admin/vehicle-approvals'
@@ -923,6 +933,7 @@ export interface FileRouteTypes {
     | '/master-admin/job-vacancies'
     | '/master-admin/orders'
     | '/master-admin/partners'
+    | '/master-admin/parts'
     | '/master-admin/settings'
     | '/master-admin/tracker'
     | '/master-admin/vehicle-approvals'
@@ -1008,6 +1019,7 @@ export interface FileRouteTypes {
     | '/master-admin/job-vacancies'
     | '/master-admin/orders'
     | '/master-admin/partners'
+    | '/master-admin/parts'
     | '/master-admin/settings'
     | '/master-admin/tracker'
     | '/master-admin/vehicle-approvals'
@@ -1611,6 +1623,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof MasterAdminPartnersRouteImport
       parentRoute: typeof MasterAdminRoute
     }
+    '/master-admin/parts': {
+      id: '/master-admin/parts'
+      path: '/parts'
+      fullPath: '/master-admin/parts'
+      preLoaderRoute: typeof MasterAdminPartsRouteImport
+      parentRoute: typeof MasterAdminRoute
+    }
     '/master-admin/settings': {
       id: '/master-admin/settings'
       path: '/settings'
@@ -1702,6 +1721,7 @@ interface MasterAdminRouteChildren {
   MasterAdminJobVacanciesRoute: typeof MasterAdminJobVacanciesRoute
   MasterAdminOrdersRoute: typeof MasterAdminOrdersRoute
   MasterAdminPartnersRoute: typeof MasterAdminPartnersRoute
+  MasterAdminPartsRoute: typeof MasterAdminPartsRoute
   MasterAdminSettingsRoute: typeof MasterAdminSettingsRoute
   MasterAdminTrackerRoute: typeof MasterAdminTrackerRoute
   MasterAdminVehicleApprovalsRoute: typeof MasterAdminVehicleApprovalsRoute
@@ -1721,6 +1741,7 @@ const MasterAdminRouteChildren: MasterAdminRouteChildren = {
   MasterAdminJobVacanciesRoute: MasterAdminJobVacanciesRoute,
   MasterAdminOrdersRoute: MasterAdminOrdersRoute,
   MasterAdminPartnersRoute: MasterAdminPartnersRoute,
+  MasterAdminPartsRoute: MasterAdminPartsRoute,
   MasterAdminSettingsRoute: MasterAdminSettingsRoute,
   MasterAdminTrackerRoute: MasterAdminTrackerRoute,
   MasterAdminVehicleApprovalsRoute: MasterAdminVehicleApprovalsRoute,

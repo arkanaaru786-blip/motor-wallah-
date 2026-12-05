@@ -84,6 +84,10 @@ const HEADINGS: Record<string, { title: string; subtitle: string }> = {
     title: "Customers",
     subtitle: "Every registered customer account — name, mobile, email, city and sign-up date.",
   },
+  parts: {
+    title: "Parts Inventory",
+    subtitle: "Add new and second-hand parts in seconds — photo, name, brand, price and category.",
+  },
   orders: {
     title: "Orders",
     subtitle: "Every auto parts and decor order, with payment and fulfilment in one table.",
@@ -119,6 +123,7 @@ function headingFor(pathname: string) {
   if (pathname.startsWith("/master-admin/audit")) return HEADINGS["audit"]!;
   if (pathname.startsWith("/master-admin/automation")) return HEADINGS["automation"]!;
   if (pathname.startsWith("/master-admin/customers")) return HEADINGS["customers"]!;
+  if (pathname.startsWith("/master-admin/parts")) return HEADINGS["parts"]!;
   if (pathname.startsWith("/master-admin/orders")) return HEADINGS["orders"]!;
   if (pathname.startsWith("/master-admin/vehicle-approvals")) return HEADINGS["vehicle-approvals"]!;
   if (pathname.startsWith("/master-admin/job-vacancies")) return HEADINGS["job-vacancies"]!;

@@ -12,6 +12,7 @@ import {
   ListChecks,
   LogOut,
   Megaphone,
+  Package,
   ShieldAlert,
   ShieldCheck,
   ScrollText,
@@ -132,6 +133,7 @@ export function AdminShell({
   }
   if (isSuperAdmin(actor)) {
     nav.push({ to: "/master-admin/customers", label: "Customers", icon: UserRound });
+    nav.push({ to: "/master-admin/parts", label: "Parts Inventory", icon: Package });
     nav.push({ to: "/master-admin/orders", label: "Orders", icon: ShoppingBag });
     nav.push({
       to: "/master-admin/vehicle-approvals",

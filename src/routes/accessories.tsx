@@ -5,8 +5,10 @@ import {
   ArrowRight,
   CheckCircle2,
   ChevronRight,
+  ImageOff,
   MessageCircle,
   Minus,
+  Package,
   Phone,
   Plus,
   ShoppingBag,
@@ -27,7 +29,22 @@ import {
 } from "@/lib/buy-catalog";
 import { submitLead } from "@/lib/leads";
 import { placeOrder as saveOrderToApi } from "@/lib/orders-api";
+import {
+  conditionLabel,
+  consumeListingStock,
+  readPartnerListings,
+  stockLabel,
+  visiblePartnerListings,
+  type PartnerListing,
+} from "@/lib/partner-listings";
+import { placeShopOrder } from "@/lib/shop-orders";
 import { payPrepaid } from "@/lib/razorpay-checkout";
+import {
+  partCategoryLabel,
+  useShopParts,
+  visibleShopParts,
+  type ShopPart,
+} from "@/lib/parts-listings";
 import {
   PART_CATEGORY_LIST,
   buildProducts,
@@ -122,6 +139,18 @@ function Page() {
   const [paying, setPaying] = useState(false);
   const pendingScroll = useRef<string | null>(null);
 
+  // Parts that real shops have listed from the control room.
+  const { parts: shopParts } = useShopParts();
+
+  // Quick listings a partner shop added without a photo (and new-part stock).
+  const [listings, setListings] = useState<PartnerListing[]>([]);
+  useEffect(() => {
+    const load = () => setListings(readPartnerListings());
+    load();
+    window.addEventListener("storage", load);
+    return () => window.removeEventListener("storage", load);
+  }, []);
+
   // Cart survives step navigation (per device).
   useEffect(() => setCart(readCart()), []);
   const updateCart = (lines: CartLine[]) => {
@@ -144,6 +173,23 @@ function Page() {
         ? buildProducts(partCat.id, brand!, model!)
         : [],
     [activeStep, partCat, brandOk, modelOk, brand, model],
+  );
+
+  // Shop-listed parts for this category, filtered by the New Parts / Used Parts
+  // switch, shown above the illustrative catalogue.
+  const shownShopParts = useMemo(
+    () =>
+      activeStep === "shop" && partCat ? visibleShopParts(shopParts, partCat.id, condition) : [],
+    [activeStep, partCat, shopParts, condition],
+  );
+
+  // Partner quick listings for this category, with their live stock counts.
+  const shownListings = useMemo(
+    () =>
+      activeStep === "shop" && partCat
+        ? visiblePartnerListings(listings, partCat.id, condition)
+        : [],
+    [activeStep, partCat, listings, condition],
   );
 
   // Step strip index for the hero progress bar.
@@ -229,12 +275,76 @@ function Page() {
     setError(null);
   };
 
-  const setQty = (key: string, delta: number) =>
+  const addShopPartLine = (shopPart: ShopPart) => {
+    const key = `shop:${shopPart.id}`;
+    const existing = cart.find((line) => line.key === key);
+    const lines = existing
+      ? cart.map((line) => (line.key === key ? { ...line, qty: Math.min(9, line.qty + 1) } : line))
+      : [
+          ...cart,
+          {
+            key,
+            productId: `shop-${shopPart.id}`,
+            name: shopPart.brand ? `${shopPart.brand} ${shopPart.name}` : shopPart.name,
+            price: shopPart.price,
+            qty: 1,
+            partLabel: `${partCategoryLabel(shopPart.category)} · ${shopPart.condition}`,
+          },
+        ];
+    updateCart(lines);
+    setError(null);
+  };
+
+  const buyShopPart = (shopPart: ShopPart) => {
+    addShopPartLine(shopPart);
+    pendingScroll.current = "parts-step";
+    go({ step: "checkout", cat: cat!, brand: brand!, model: model!, part: part! });
+  };
+
+  /** Quick listing → cart, never past the units actually on the shelf. */
+  const addListingLine = (listing: PartnerListing) => {
+    if (listing.soldOut || listing.stock <= 0 || !partCat) {
+      setError("That part is sold out — it was the only unit the shop had.");
+      return;
+    }
+    const key = `listing:${listing.id}`;
+    const existing = cart.find((line) => line.key === key);
+    const qty = Math.min(listing.stock, (existing?.qty ?? 0) + 1);
+    const lines = existing
+      ? cart.map((line) => (line.key === key ? { ...line, qty } : line))
+      : [
+          ...cart,
+          {
+            key,
+            productId: `listing:${listing.id}`,
+            name: listing.name,
+            price: listing.price,
+            qty: 1,
+            partLabel: `${partCat.label} · ${conditionLabel(listing)}`,
+          },
+        ];
+    updateCart(lines);
+    setError(null);
+  };
+
+  const buyListing = (listing: PartnerListing) => {
+    addListingLine(listing);
+    pendingScroll.current = "parts-step";
+    go({ step: "checkout", cat: cat!, brand: brand!, model: model!, part: part! });
+  };
+
+  const setQty = (key: string, delta: number) => {
+    const listing = key.startsWith("listing:")
+      ? listings.find((item) => key === `listing:${item.id}`)
+      : undefined;
+    // A quick listing cannot sell more units than the shop has on the shelf.
+    const max = listing ? Math.max(1, listing.stock) : 9;
     updateCart(
       cart
-        .map((l) => (l.key === key ? { ...l, qty: Math.max(0, Math.min(9, l.qty + delta)) } : l))
+        .map((l) => (l.key === key ? { ...l, qty: Math.max(0, Math.min(max, l.qty + delta)) } : l))
         .filter((l) => l.qty > 0),
     );
+  };
 
   const buyNow = (productId: string) => {
     addLine(productId);
@@ -300,6 +410,26 @@ function Page() {
       delivery: { name, mobile, city, ...(email ? { email } : {}) },
       notes: `Prepaid · Razorpay ${payment.paymentId}`,
     });
+
+    // The order book the partner portal fulfils from and the customer's
+    // dashboard tracks: delivery starts with no tracking ID, and the shop adds
+    // one (or marks it Self Delivery) when it dispatches.
+    placeShopOrder({
+      id: placed.ok ? placed.order.order_ref : id,
+      itemType: "parts",
+      items: cart.map((line) => ({
+        productId: line.productId,
+        name: line.name,
+        quantity: line.qty,
+        price: line.price,
+      })),
+      total,
+      customerName: name,
+      mobile,
+      city,
+    });
+    // New parts lose the units sold; a used part is marked Sold Out.
+    consumeListingStock(cart.map((line) => ({ productId: line.productId, quantity: line.qty })));
 
     // Saved to the project's lead queue (and CRM endpoint when configured).
     await submitLead({
@@ -644,16 +774,18 @@ function Page() {
 
               {/* Glass filter bar */}
               <div className="mw-parts-filters">
-                <div className="mw-parts-filter-group" role="group" aria-label="Condition">
-                  <span>Condition</span>
+                <div className="mw-parts-filter-group" role="group" aria-label="New or used parts">
+                  <span>Parts</span>
                   {(["all", "New", "Used"] as const).map((c) => (
                     <button
                       key={c}
                       type="button"
+                      data-testid={`condition-${c.toLowerCase()}`}
                       className={condition === c ? "is-active" : ""}
+                      aria-pressed={condition === c}
                       onClick={() => setCondition(c)}
                     >
-                      {c === "all" ? "All" : c}
+                      {c === "all" ? "All Parts" : c === "New" ? "New Parts" : "Used Parts"}
                     </button>
                   ))}
                 </div>
@@ -675,15 +807,193 @@ function Page() {
                   </button>
                 </div>
                 <span className="mw-parts-filter-count">
-                  {shownProducts.length} part{shownProducts.length === 1 ? "" : "s"}
+                  {shownListings.length + shownShopParts.length + shownProducts.length} part
+                  {shownListings.length + shownShopParts.length + shownProducts.length === 1
+                    ? ""
+                    : "s"}
                 </span>
               </div>
 
-              {shownProducts.length === 0 ? (
+              {/* Quick listings from partner shops — a photo is optional. */}
+              {shownListings.length > 0 && (
+                <div data-testid="quick-listings">
+                  <p className="mw-sell-kicker">
+                    <span aria-hidden="true" /> Quick-listed by partner shops
+                  </p>
+                  <div className="mw-parts-products">
+                    {shownListings.map((listing) => (
+                      <article
+                        key={listing.id}
+                        className="mw-parts-product"
+                        data-testid="quick-listing-card"
+                        data-stock={listing.soldOut ? "sold-out" : "available"}
+                      >
+                        <div className="mw-parts-product-media">
+                          {listing.photoUrl ? (
+                            <img
+                              src={listing.photoUrl}
+                              alt={listing.name}
+                              width={480}
+                              height={320}
+                              loading="lazy"
+                              style={{
+                                width: "100%",
+                                height: 170,
+                                objectFit: "cover",
+                                display: "block",
+                              }}
+                            />
+                          ) : (
+                            <span className="mw-part-photo-missing">
+                              <Package size={46} strokeWidth={1.2} aria-hidden="true" />
+                              <span className="mw-part-photo-missing-label">
+                                <ImageOff size={11} aria-hidden="true" /> Photo not available
+                              </span>
+                            </span>
+                          )}
+                          <span
+                            className={`mw-parts-badge${listing.condition === "New" ? "" : " is-used"}`}
+                            data-testid="quick-listing-condition"
+                          >
+                            {conditionLabel(listing)}
+                          </span>
+                        </div>
+                        <div className="mw-parts-product-body">
+                          <h3 className="mw-parts-product-name">{listing.name}</h3>
+                          <p className="mw-parts-product-meta">
+                            <span className="mw-parts-assured">
+                              {listing.shopName || "Partner parts shop"}
+                            </span>
+                          </p>
+                          {listing.fits ? (
+                            <p className="mw-parts-product-eta">Fits {listing.fits}</p>
+                          ) : null}
+                          <p className="mw-parts-product-price">
+                            <strong>{rupees(listing.price)}</strong>
+                            {listing.mrp && listing.mrp > listing.price ? (
+                              <del>{rupees(listing.mrp)}</del>
+                            ) : null}
+                          </p>
+                          <p
+                            className={`mw-parts-stock${listing.soldOut ? " is-sold-out" : ""}`}
+                            data-testid="quick-listing-stock"
+                          >
+                            {stockLabel(listing)}
+                          </p>
+                          <div className="mw-parts-product-actions">
+                            <button
+                              type="button"
+                              className="mw-parts-addcart"
+                              onClick={() => addListingLine(listing)}
+                              disabled={listing.soldOut}
+                              data-testid="quick-listing-add"
+                            >
+                              <ShoppingCart size={14} /> Add to Cart
+                            </button>
+                            <button
+                              type="button"
+                              className="mw-parts-buynow"
+                              onClick={() => buyListing(listing)}
+                              disabled={listing.soldOut}
+                              data-testid="quick-listing-buy"
+                            >
+                              {listing.soldOut ? "Sold Out" : "Buy Now"}
+                            </button>
+                          </div>
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Parts published by real shops from the control room. */}
+              {shownShopParts.length > 0 && (
+                <div data-testid="shop-parts">
+                  <p className="mw-sell-kicker">
+                    <span aria-hidden="true" /> From shops on Motor Wallah
+                  </p>
+                  <div className="mw-parts-products">
+                    {shownShopParts.map((part) => (
+                      <article
+                        key={part.id}
+                        className="mw-parts-product"
+                        data-testid="shop-part-card"
+                      >
+                        <div className="mw-parts-product-media">
+                          {part.photoUrl ? (
+                            <img
+                              src={part.photoUrl}
+                              alt={`${part.brand} ${part.name}`.trim()}
+                              width={480}
+                              height={320}
+                              loading="lazy"
+                              style={{
+                                width: "100%",
+                                height: 170,
+                                objectFit: "cover",
+                                display: "block",
+                              }}
+                            />
+                          ) : (
+                            <ShoppingBag size={54} strokeWidth={1.2} aria-hidden="true" />
+                          )}
+                          <span
+                            className={`mw-parts-badge${part.condition === "Used" ? " is-used" : ""}`}
+                            data-testid="shop-part-condition"
+                          >
+                            {part.condition === "Used" ? "Used Parts" : "New Parts"}
+                          </span>
+                        </div>
+                        <div className="mw-parts-product-body">
+                          <h3 className="mw-parts-product-name">
+                            {part.brand} {part.name}
+                          </h3>
+                          <p className="mw-parts-product-meta">
+                            <span className="mw-parts-assured">
+                              {part.shopName || "Motor Wallah partner shop"}
+                            </span>
+                          </p>
+                          {part.fits ? (
+                            <p className="mw-parts-product-eta">Fits {part.fits}</p>
+                          ) : null}
+                          <p className="mw-parts-product-price">
+                            <strong>{rupees(part.price)}</strong>
+                            {part.mrp && part.mrp > part.price ? (
+                              <del>{rupees(part.mrp)}</del>
+                            ) : null}
+                          </p>
+                          <div className="mw-parts-product-actions">
+                            <button
+                              type="button"
+                              className="mw-parts-addcart"
+                              onClick={() => addShopPartLine(part)}
+                              data-testid="shop-part-add"
+                            >
+                              <ShoppingCart size={14} /> Add to Cart
+                            </button>
+                            <button
+                              type="button"
+                              className="mw-parts-buynow"
+                              onClick={() => buyShopPart(part)}
+                              data-testid="shop-part-buy"
+                            >
+                              Buy Now
+                            </button>
+                          </div>
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {shownProducts.length + shownShopParts.length + shownListings.length === 0 ? (
                 <p className="mw-parts-empty">
-                  No {condition.toLowerCase()} parts in this category — try "All".
+                  No {condition === "New" ? "new" : condition === "Used" ? "used" : ""} parts in
+                  this category yet — try "All Parts".
                 </p>
-              ) : (
+              ) : shownProducts.length === 0 ? null : (
                 <div className="mw-parts-products">
                   {shownProducts.map((product) => {
                     const Icon = partCat.icon;

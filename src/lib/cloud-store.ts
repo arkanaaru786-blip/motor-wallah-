@@ -85,6 +85,10 @@ export const CLOUD_COLLECTIONS = [
   "mw_partner_jobs_v1",
   "mw_partner_orders_v1",
   "mw_partner_inventory_v1",
+  /** Quick listings a partner shop publishes (photo optional) and their stock. */
+  "mw_partner_listings_v1",
+  /** Storefront orders with delivery tracking and the booked decor fitter. */
+  "mw_shop_orders_v1",
   // Advanced workshop flow (customer enquiry → checklist → estimate)
   "mw_workshop_enquiries_v1",
   "mw_workshop_disputes_v1",
