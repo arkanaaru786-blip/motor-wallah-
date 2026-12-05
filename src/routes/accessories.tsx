@@ -86,7 +86,7 @@ export const Route = createFileRoute("/accessories")({
       model: typeof search["model"] === "string" ? search["model"] : undefined,
       part: typeof search["part"] === "string" ? search["part"] : undefined,
       year: /^(19|20)\d{2}$/.test(String(search["year"] ?? ""))
-        ? String(search["year"])
+        ? Number(search["year"])
         : undefined,
     };
   },
@@ -112,7 +112,7 @@ type PartsSearch = {
   model?: string | undefined;
   part?: string | undefined;
   /** Model year of the customer's vehicle — parts outside it are hidden. */
-  year?: string | undefined;
+  year?: number | undefined;
 };
 
 const isCategoryId = (value: unknown): value is BuyCategoryId =>
@@ -141,7 +141,7 @@ type Order = {
 function Page() {
   const navigate = useNavigate();
   const { step, cat, brand, model, part, year } = Route.useSearch();
-  const yearNumber = year ? Number(year) : null;
+  const yearNumber = year ?? null;
 
   const [cart, setCart] = useState<CartLine[]>([]);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -754,7 +754,7 @@ function Page() {
                         cat: cat!,
                         brand: brand!,
                         model: model!,
-                        ...(event.target.value ? { year: event.target.value } : {}),
+                        ...(event.target.value ? { year: Number(event.target.value) } : {}),
                       })
                     }
                     data-testid="parts-year-select"
