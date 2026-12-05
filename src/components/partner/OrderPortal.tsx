@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   Boxes,
+  Camera,
   CheckCircle2,
   ClipboardList,
   FileText,
@@ -10,6 +11,7 @@ import {
   Pencil,
   Plus,
   Printer,
+  RotateCcw,
   Search,
   ShoppingBag,
   Trash2,
@@ -18,6 +20,8 @@ import {
 } from "lucide-react";
 
 import { FitterJobs } from "@/components/partner/FitterJobs";
+import { PhotoRequests } from "@/components/partner/PhotoRequests";
+import { ReturnsDesk } from "@/components/partner/ReturnsDesk";
 import { PartnerShell, type PartnerTab } from "@/components/partner/PartnerShell";
 import { QuickAddListings } from "@/components/partner/QuickAddListings";
 import { StorefrontOrders } from "@/components/partner/StorefrontOrders";
@@ -85,13 +89,18 @@ export function OrderPortal({ session }: { session: PartnerSession }) {
     [kind],
   );
 
-  // Quick Add is the parts desk; the decor desk confirms fitting jobs.
+  // Quick Add, returns/exchanges and photo requests are the parts desk; the
+  // decor desk confirms fitting jobs instead.
   const tabs = useMemo<PartnerTab[]>(() => {
-    const extra: PartnerTab =
+    const extras: PartnerTab[] =
       kind === "decor"
-        ? { id: "fitter", label: "Fitter jobs", icon: Hammer }
-        : { id: "quickadd", label: "Quick Add", icon: Plus };
-    return [...TABS.slice(0, 3), extra, ...TABS.slice(3)];
+        ? [{ id: "fitter", label: "Fitter jobs", icon: Hammer }]
+        : [
+            { id: "quickadd", label: "Quick Add", icon: Plus },
+            { id: "returns", label: "Returns & exchanges", icon: RotateCcw },
+            { id: "photos", label: "Photo requests", icon: Camera },
+          ];
+    return [...TABS.slice(0, 3), ...extras, ...TABS.slice(3)];
   }, [kind]);
 
   const [tab, setTab] = useState("overview");
@@ -479,6 +488,10 @@ export function OrderPortal({ session }: { session: PartnerSession }) {
       {tab === "quickadd" ? <QuickAddListings session={session} /> : null}
 
       {tab === "storefront" ? <StorefrontOrders session={session} /> : null}
+
+      {tab === "returns" ? <ReturnsDesk /> : null}
+
+      {tab === "photos" ? <PhotoRequests session={session} /> : null}
 
       {tab === "fitter" ? <FitterJobs session={session} /> : null}
 

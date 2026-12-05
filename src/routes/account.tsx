@@ -32,8 +32,10 @@ import {
 import { supabaseClient } from "@/lib/supabase";
 import type { CustomerProfile } from "@/lib/account-store";
 import { ChatThreadView, BUYER_QUICK_REPLIES } from "@/components/chat/ChatThreadView";
+import { OrderPolicyBlock } from "@/components/account/OrderPolicyBlock";
 import { NotificationPermissionButton } from "@/components/notify/NotificationPermissionButton";
 import { useChatInbox, useUnreadChats } from "@/lib/live-chat";
+import { EXCHANGE_SHIPPING_FEE, requestExchange, type ExchangeReason } from "@/lib/returns";
 import {
   dashboardCounts,
   deleteOwnListing,
@@ -977,6 +979,26 @@ function OrdersTab() {
     };
   }, [reloadKey]);
 
+  /** Re-read the order book after a policy action (return, exchange, accept). */
+  const refreshOrders = async () => {
+    const result = await listMyOrders();
+    if (result.ok) setOrders(result.data);
+  };
+
+  const submitExchange = async (input: { orderId: string; reason: string; note: string }) => {
+    const result = requestExchange({
+      orderId: input.orderId,
+      reason: input.reason as ExchangeReason,
+      note: input.note,
+    });
+    if (!result.ok) return result.error;
+    await refreshOrders();
+    setNotice(
+      `Exchange requested for ${input.orderId} — you pay ₹${EXCHANGE_SHIPPING_FEE} return shipping once the shop approves.`,
+    );
+    return null;
+  };
+
   const openReport = (orderId: string) => {
     setReportFor(orderId);
     setIssueType("wrong_item");
@@ -1120,6 +1142,15 @@ function OrdersTab() {
                     ) : null}
                   </div>
                 ) : null}
+
+                <OrderPolicyBlock
+                  order={order}
+                  onAction={(message) => {
+                    setNotice(message);
+                    void refreshOrders();
+                  }}
+                  onExchange={submitExchange}
+                />
 
                 {order.tickets.length > 0 && (
                   <ul className="mw-order-tickets" data-testid="order-tickets">

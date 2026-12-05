@@ -40,9 +40,9 @@ export type PartCategory = {
 export const PART_CATEGORY_LIST: PartCategory[] = [
   {
     id: "engine",
-    label: "Engine Parts",
+    label: "Engine & Gearbox",
     icon: Cog,
-    blurb: "Filters, plugs, belts & mounts",
+    blurb: "Engines, gearboxes, filters & belts",
     vendors: ["Bosch", "Mahle", "NGK", "Elring", "SKF"],
     items: [
       "Oil Filter",
@@ -93,13 +93,7 @@ export const PART_CATEGORY_LIST: PartCategory[] = [
     icon: Zap,
     blurb: "Batteries, alternators & coils",
     vendors: ["Bosch", "Amaron", "Exide", "Lucas-TVA", "Minda"],
-    items: [
-      "Battery 12V",
-      "Alternator",
-      "Starter Motor",
-      "Ignition Coil",
-      "Wiring Harness",
-    ],
+    items: ["Battery 12V", "Alternator", "Starter Motor", "Ignition Coil", "Wiring Harness"],
     min: 599,
     max: 12999,
   },
@@ -152,9 +146,9 @@ export const PART_CATEGORY_LIST: PartCategory[] = [
   },
   {
     id: "accessories",
-    label: "Accessories",
+    label: "Interior Parts",
     icon: Sparkles,
-    blurb: "Covers, mats & cabin add-ons",
+    blurb: "Seat covers, mats, dash trim & cabin",
     vendors: ["3M", "AutoEngineme", "WiZR", "Nitek", "Bosch"],
     items: [
       "Seat Cover Set",
@@ -194,11 +188,7 @@ const hash = (seed: string) => {
 };
 
 /** Generates the product shelf for a vehicle + parts-category selection. */
-export function buildProducts(
-  partId: string,
-  brand: string,
-  model: string,
-): Product[] {
+export function buildProducts(partId: string, brand: string, model: string): Product[] {
   const category = getPartCategory(partId);
   if (!category) return [];
 
@@ -211,7 +201,7 @@ export function buildProducts(
     const span = category.max - category.min;
     const price = Math.round((category.min + (span * (seed % 1000)) / 1000) / 10) * 10 - 1;
     const discount = 5 + (seed % 36); // 5% – 40%
-    const mrp = Math.round((price / (1 - discount / 100)) / 10) * 10;
+    const mrp = Math.round(price / (1 - discount / 100) / 10) * 10;
     const condition: Product["condition"] = seed % 7 === 0 ? "Used" : "New";
 
     products.push({
@@ -253,8 +243,7 @@ export const writeCart = (lines: CartLine[]): void => {
   replicaWrite(CART_KEY, lines.slice(0, 30));
 };
 
-export const cartCount = (lines: CartLine[]) =>
-  lines.reduce((sum, line) => sum + line.qty, 0);
+export const cartCount = (lines: CartLine[]) => lines.reduce((sum, line) => sum + line.qty, 0);
 
 export const cartTotal = (lines: CartLine[]) =>
   lines.reduce((sum, line) => sum + line.qty * line.price, 0);
@@ -262,5 +251,4 @@ export const cartTotal = (lines: CartLine[]) =>
 export const rupees = (n: number) => `₹${n.toLocaleString("en-IN")}`;
 
 /** Mock prepaid order id, e.g. MW-ORD-48219. */
-export const newOrderId = () =>
-  `MW-ORD-${String(Math.floor(10000 + Math.random() * 89999))}`;
+export const newOrderId = () => `MW-ORD-${String(Math.floor(10000 + Math.random() * 89999))}`;

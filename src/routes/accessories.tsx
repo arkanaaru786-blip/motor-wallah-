@@ -3,6 +3,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import {
   ArrowLeft,
   ArrowRight,
+  Camera,
   CheckCircle2,
   ChevronRight,
   ImageOff,
@@ -11,11 +12,13 @@ import {
   Package,
   Phone,
   Plus,
+  ShieldCheck,
   ShoppingBag,
   ShoppingCart,
   Trash2,
   X,
 } from "lucide-react";
+import { PartChatDialog } from "@/components/parts/PartChatDialog";
 import { SiteHeader } from "@/components/site/SiteHeader";
 import { SiteFooter } from "@/components/site/SiteFooter";
 import { StickyActions } from "@/components/site/StickyActions";
@@ -32,6 +35,7 @@ import { placeOrder as saveOrderToApi } from "@/lib/orders-api";
 import {
   conditionLabel,
   consumeListingStock,
+  listingCompatibility,
   readPartnerListings,
   stockLabel,
   visiblePartnerListings,
@@ -81,6 +85,9 @@ export const Route = createFileRoute("/accessories")({
       brand: typeof search["brand"] === "string" ? search["brand"] : undefined,
       model: typeof search["model"] === "string" ? search["model"] : undefined,
       part: typeof search["part"] === "string" ? search["part"] : undefined,
+      year: /^(19|20)\d{2}$/.test(String(search["year"] ?? ""))
+        ? String(search["year"])
+        : undefined,
     };
   },
   head: () => ({
@@ -104,12 +111,17 @@ type PartsSearch = {
   brand?: string | undefined;
   model?: string | undefined;
   part?: string | undefined;
+  /** Model year of the customer's vehicle — parts outside it are hidden. */
+  year?: string | undefined;
 };
 
 const isCategoryId = (value: unknown): value is BuyCategoryId =>
   typeof value === "string" && BUY_CATEGORY_LIST.some((c) => c.id === value);
 
 const STEP_STRIP = ["Vehicle", "Brand & Model", "Part Category", "Products", "Order"] as const;
+
+/** Model years offered in the vehicle filter, newest first. */
+const YEAR_OPTIONS = Array.from({ length: 37 }, (_, index) => 2026 - index);
 
 type Step = "vehicle" | "brand" | "model" | "parts" | "shop" | "checkout" | "done";
 
@@ -128,7 +140,8 @@ type Order = {
 
 function Page() {
   const navigate = useNavigate();
-  const { step, cat, brand, model, part } = Route.useSearch();
+  const { step, cat, brand, model, part, year } = Route.useSearch();
+  const yearNumber = year ? Number(year) : null;
 
   const [cart, setCart] = useState<CartLine[]>([]);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -137,6 +150,9 @@ function Page() {
   const [error, setError] = useState<string | null>(null);
   const [order, setOrder] = useState<Order | null>(null);
   const [paying, setPaying] = useState(false);
+  // Rule 1 of the return policy: the customer checks the part at the door.
+  const [inspectOk, setInspectOk] = useState(false);
+  const [chatListing, setChatListing] = useState<PartnerListing | null>(null);
   const pendingScroll = useRef<string | null>(null);
 
   // Parts that real shops have listed from the control room.
@@ -183,13 +199,19 @@ function Page() {
     [activeStep, partCat, shopParts, condition],
   );
 
-  // Partner quick listings for this category, with their live stock counts.
+  // Partner quick listings for this category, with their live stock counts, and
+  // only the ones filed for the vehicle (brand → model → year) being shopped.
   const shownListings = useMemo(
     () =>
       activeStep === "shop" && partCat
-        ? visiblePartnerListings(listings, partCat.id, condition)
+        ? visiblePartnerListings(listings, partCat.id, condition, {
+            categoryId: cat,
+            brand,
+            model,
+            year: yearNumber,
+          })
         : [],
-    [activeStep, partCat, listings, condition],
+    [activeStep, partCat, listings, condition, cat, brand, model, yearNumber],
   );
 
   // Step strip index for the hero progress bar.
@@ -250,7 +272,7 @@ function Page() {
     pendingScroll.current = "parts-step";
     setCondition("all");
     setSort("price");
-    go({ step: "shop", cat: cat!, brand: brand!, model: model!, part: id });
+    go({ step: "shop", cat: cat!, brand: brand!, model: model!, part: id, year });
   };
 
   const addLine = (productId: string) => {
@@ -376,6 +398,12 @@ function Page() {
       return setError("That email address does not look right — fix it or leave it blank.");
     if (cart.length === 0) return setError("Your cart is empty.");
 
+    if (!inspectOk) {
+      return setError(
+        "Please confirm you will open and check the part on delivery — that is what keeps the return open.",
+      );
+    }
+
     const total = cartTotal(cart);
     const id = newOrderId();
 
@@ -427,6 +455,7 @@ function Page() {
       customerName: name,
       mobile,
       city,
+      inspectOnDelivery: true,
     });
     // New parts lose the units sold; a used part is marked Sold Out.
     consumeListingStock(cart.map((line) => ({ productId: line.productId, quantity: line.qty })));
@@ -479,6 +508,9 @@ function Page() {
   return (
     <div id="top" className="mw-sell mw-parts min-h-screen pb-14 md:pb-0">
       <SiteHeader />
+      {chatListing ? (
+        <PartChatDialog listing={chatListing} onClose={() => setChatListing(null)} />
+      ) : null}
       <main>
         {/* ---------------- Hero + step strip ---------------- */}
         <section className="mw-sell-hero">
@@ -710,6 +742,38 @@ function Page() {
                 Every category opens a storefront of parts made for {brand} {model}.
               </p>
 
+              {/* Brand → Model → Year: the year narrows the parts to that build. */}
+              <div className="mw-parts-year" data-testid="parts-year">
+                <label>
+                  <span>Your {model} model year</span>
+                  <select
+                    value={year ?? ""}
+                    onChange={(event) =>
+                      go({
+                        step: "parts",
+                        cat: cat!,
+                        brand: brand!,
+                        model: model!,
+                        ...(event.target.value ? { year: event.target.value } : {}),
+                      })
+                    }
+                    data-testid="parts-year-select"
+                  >
+                    <option value="">Any year — show every compatible part</option>
+                    {YEAR_OPTIONS.map((option) => (
+                      <option key={option} value={option}>
+                        {option}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <p>
+                  Parts listed for {brand} {model}
+                  {year ? ` (${year})` : ""} only. Pick the year to hide parts that do not fit your
+                  build.
+                </p>
+              </div>
+
               <div className="mw-parts-cats">
                 {PART_CATEGORY_LIST.map((item) => {
                   const Icon = item.icon;
@@ -865,9 +929,20 @@ function Page() {
                               {listing.shopName || "Partner parts shop"}
                             </span>
                           </p>
+                          <p className="mw-parts-product-eta" data-testid="quick-listing-compat">
+                            Fits {listingCompatibility(listing) || "any vehicle"}
+                          </p>
                           {listing.fits ? (
-                            <p className="mw-parts-product-eta">Fits {listing.fits}</p>
+                            <p className="mw-parts-product-eta">Note: {listing.fits}</p>
                           ) : null}
+                          <button
+                            type="button"
+                            className="mw-parts-chatbtn"
+                            onClick={() => setChatListing(listing)}
+                            data-testid="quick-listing-chat"
+                          >
+                            <Camera size={13} aria-hidden="true" /> Ask for actual photos
+                          </button>
                           <p className="mw-parts-product-price">
                             <strong>{rupees(listing.price)}</strong>
                             {listing.mrp && listing.mrp > listing.price ? (
@@ -1149,6 +1224,38 @@ function Page() {
                     available for parts orders. Your parts are dispatched after payment is
                     confirmed.
                   </p>
+                </div>
+
+                {/* Rule 1: the only return is at the door, while the rider waits. */}
+                <div className="mw-parts-policy">
+                  <p className="mw-parts-policy-title">
+                    <ShieldCheck size={15} aria-hidden="true" /> Return &amp; exchange policy
+                  </p>
+                  <ul>
+                    <li>
+                      <strong>Check on delivery.</strong> Open and inspect the part in front of the
+                      delivery partner. Wrong or damaged? Hand it back right there — the order is
+                      marked <em>Returned on Delivery</em> and your refund starts.
+                    </li>
+                    <li>
+                      <strong>No return after delivery.</strong> Once you accept the delivery and
+                      the partner leaves, the return option closes.
+                    </li>
+                    <li>
+                      <strong>Exchange only.</strong> If the part does not fit or is defective you
+                      can request an exchange, at your shipping cost, subject to shop approval.
+                    </li>
+                  </ul>
+                  <label className="mw-parts-check">
+                    <input
+                      type="checkbox"
+                      checked={inspectOk}
+                      onChange={(event) => setInspectOk(event.target.checked)}
+                      required
+                      data-testid="inspect-checkbox"
+                    />
+                    <span>I will open and check the part on delivery *</span>
+                  </label>
                 </div>
 
                 <div className="mw-sell-fields">

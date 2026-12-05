@@ -5,10 +5,19 @@ import { replicaRead, replicaWrite } from "@/lib/cloud-store";
  *
  * The website writes one row here when a prepaid order is confirmed. The
  * partner portal reads the same rows to pack the order, enter a Porter / Rapido
- * tracking ID (or mark it "Self Delivery"), and update the status; the
- * customer's dashboard reads the row again to show that tracking ID and status.
- * Decor orders also carry the fitter the customer chose at checkout, and that
- * fitter's desk confirms the job.
+ * tracking ID (or mark it "Self Delivery"), update the status, and decide
+ * exchange requests; the customer's dashboard reads the row again to show that
+ * tracking ID, the delivery status and the return/exchange state.
+ *
+ * Return policy (strict, enforced on these rows):
+ *  • The customer must tick "I will open and check the part on delivery" at
+ *    checkout. If the part is wrong or damaged when it arrives, they hand it
+ *    back to the delivery partner and the order becomes "Returned on Delivery"
+ *    with a refund initiated.
+ *  • Once the delivery is accepted (the rider has left), returns are closed.
+ *  • After delivery the customer can only ask for an exchange — if the part does
+ *    not fit or is defective — subject to partner approval and at the customer's
+ *    shipping cost (see `lib/returns.ts`).
  *
  * Rows live in the on-device replica that every store in this project uses (and
  * behind it, the Supabase `app_records` copy), so a browser that clears its
@@ -23,6 +32,7 @@ export const SHOP_ORDER_STATUSES = [
   "packed",
   "shipped",
   "delivered",
+  "returned",
   "cancelled",
 ] as const;
 
@@ -51,6 +61,8 @@ export type ShopOrderFitter = {
   confirmedAt: string | null;
 };
 
+export type RefundStatus = "None" | "Initiated" | "Refunded";
+
 export type ShopOrder = {
   /** MW-ORD-… / MW-DCR-… shown to the customer and the partner. */
   id: string;
@@ -65,6 +77,13 @@ export type ShopOrder = {
   trackingId: string | null;
   deliveryMode: DeliveryMode | null;
   fitter: ShopOrderFitter | null;
+  /** The customer ticked the "check the part on delivery" box at checkout. */
+  inspectOnDelivery: boolean;
+  /** Set when the customer handed the parcel back to the rider. */
+  returnedOnDeliveryAt: string | null;
+  refundStatus: RefundStatus;
+  /** Set the moment the delivery is accepted — closes the return window. */
+  deliveryAcceptedAt: string | null;
   placedAt: string;
   updatedAt: string;
   history: { status: ShopOrderStatus; at: string }[];
@@ -86,6 +105,9 @@ const isOrder = (value: unknown): value is ShopOrder => {
   );
 };
 
+const refundOr = (value: unknown): RefundStatus =>
+  value === "Initiated" || value === "Refunded" ? value : "None";
+
 export function readShopOrders(): ShopOrder[] {
   const raw = replicaRead<unknown>(ORDERS_KEY, []);
   if (!Array.isArray(raw)) return [];
@@ -97,6 +119,10 @@ export function readShopOrders(): ShopOrder[] {
       trackingId: order.trackingId ?? null,
       deliveryMode: order.deliveryMode ?? null,
       fitter: order.fitter ?? null,
+      inspectOnDelivery: Boolean(order.inspectOnDelivery),
+      returnedOnDeliveryAt: order.returnedOnDeliveryAt ?? null,
+      refundStatus: refundOr(order.refundStatus),
+      deliveryAcceptedAt: order.deliveryAcceptedAt ?? null,
       history: Array.isArray(order.history) ? order.history : [],
     }))
     .sort((a, b) => b.placedAt.localeCompare(a.placedAt));
@@ -124,6 +150,8 @@ export function placeShopOrder(input: {
   mobile: string;
   city: string;
   fitter?: Omit<ShopOrderFitter, "status" | "confirmedAt"> | null;
+  /** Mandatory for parts: the customer agreed to check the part on delivery. */
+  inspectOnDelivery?: boolean;
 }): ShopOrderResult {
   const orders = readShopOrders();
   if (orders.some((order) => order.id === input.id)) return { ok: true };
@@ -146,6 +174,10 @@ export function placeShopOrder(input: {
     trackingId: null,
     deliveryMode: null,
     fitter: input.fitter ? { ...input.fitter, status: "Assigned", confirmedAt: null } : null,
+    inspectOnDelivery: Boolean(input.inspectOnDelivery),
+    returnedOnDeliveryAt: null,
+    refundStatus: "None",
+    deliveryAcceptedAt: null,
     placedAt: now,
     updatedAt: now,
     history: [{ status: "confirmed", at: now }],
@@ -169,6 +201,16 @@ function update(id: string, patch: (order: ShopOrder, now: string) => ShopOrder)
   return { ok: true };
 }
 
+/**
+ * True once the customer has accepted the delivery (or it was marked delivered),
+ * which is the point where Rule 2 takes over: no returns any more.
+ */
+export const isReturnClosed = (order: ShopOrder): boolean =>
+  Boolean(order.deliveryAcceptedAt) ||
+  order.status === "delivered" ||
+  order.status === "returned" ||
+  order.status === "cancelled";
+
 export function setShopOrderStatus(id: string, status: ShopOrderStatus): ShopOrderResult {
   if (!isShopOrderStatus(status)) return { ok: false, error: "Choose a valid order status." };
   return update(id, (order, now) => {
@@ -176,9 +218,53 @@ export function setShopOrderStatus(id: string, status: ShopOrderStatus): ShopOrd
     return {
       ...order,
       status,
+      // Marking an order delivered means the rider handed it over, so the
+      // return window closes then and there.
+      deliveryAcceptedAt:
+        status === "delivered" ? (order.deliveryAcceptedAt ?? now) : order.deliveryAcceptedAt,
       updatedAt: now,
       history: [...order.history, { status, at: now }],
     };
+  });
+}
+
+/**
+ * Rule 1 — the customer opened the part at the door and handed it back. The
+ * order becomes "Returned on Delivery" and a refund is initiated.
+ */
+export function returnOnDelivery(id: string): ShopOrderResult {
+  return update(id, (order, now) => {
+    if (order.status === "returned") return order;
+    if (isReturnClosed(order)) {
+      return order;
+    }
+    return {
+      ...order,
+      status: "returned",
+      returnedOnDeliveryAt: now,
+      refundStatus: "Initiated",
+      updatedAt: now,
+      history: [...order.history, { status: "returned", at: now }],
+    };
+  });
+}
+
+/** The customer keeps the part: the return window closes for good. */
+export function acceptDelivery(id: string): ShopOrderResult {
+  return update(id, (order, now) => ({
+    ...order,
+    status:
+      order.status === "returned" || order.status === "cancelled" ? order.status : "delivered",
+    deliveryAcceptedAt: order.deliveryAcceptedAt ?? now,
+    updatedAt: now,
+  }));
+}
+
+/** Partner desk: the refund for a returned-on-delivery order has been paid out. */
+export function settleRefund(id: string): ShopOrderResult {
+  return update(id, (order, now) => {
+    if (order.refundStatus === "None") return order;
+    return { ...order, refundStatus: "Refunded", updatedAt: now };
   });
 }
 
@@ -247,5 +333,6 @@ export const pendingFitterJobs = (): ShopOrder[] =>
     .filter((order) => order.fitter && order.fitter.status === "Assigned")
     .sort((a, b) => a.placedAt.localeCompare(b.placedAt));
 
+/** The status shown to people: "delivered" but "Returned on Delivery". */
 export const statusLabel = (status: ShopOrderStatus): string =>
-  status.charAt(0).toUpperCase() + status.slice(1);
+  status === "returned" ? "Returned on Delivery" : status.charAt(0).toUpperCase() + status.slice(1);

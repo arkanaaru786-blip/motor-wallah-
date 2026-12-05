@@ -10,6 +10,7 @@ import {
   readShopOrders,
   setShopOrderStatus,
   setShopOrderTracking,
+  statusLabel,
   totalOf,
   type DeliveryMode,
   type ShopOrder,
@@ -32,6 +33,7 @@ const CHIP: Record<ShopOrderStatus, string> = {
   packed: "is-packed",
   shipped: "is-shipped",
   delivered: "is-delivered",
+  returned: "is-cancelled",
   cancelled: "is-cancelled",
 };
 
@@ -235,6 +237,16 @@ function StorefrontOrderRow({
       <td>{order.items.map((item) => `${item.name} ×${item.quantity}`).join(", ")}</td>
       <td className="is-num">{rupees(totalOf(order))}</td>
       <td>
+        {order.refundStatus !== "None" ? (
+          <span
+            className={`mw-dealer-chip ${
+              order.refundStatus === "Refunded" ? "is-delivered" : "is-pending"
+            }`}
+            data-testid={`storefront-order-refund-${order.id}`}
+          >
+            Refund {order.refundStatus === "Refunded" ? "paid" : "initiated"}
+          </span>
+        ) : null}
         <select
           value={order.status}
           onChange={(event) => changeStatus(event.target.value as ShopOrderStatus)}
@@ -243,7 +255,7 @@ function StorefrontOrderRow({
         >
           {SHOP_ORDER_STATUSES.map((status) => (
             <option key={status} value={status}>
-              {status.charAt(0).toUpperCase() + status.slice(1)}
+              {statusLabel(status)}
             </option>
           ))}
         </select>

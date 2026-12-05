@@ -1,11 +1,17 @@
 import { replicaRead, replicaWrite } from "@/lib/cloud-store";
+import { BUY_CATEGORY_LIST } from "@/lib/buy-catalog";
 import { PART_CATEGORY_LIST } from "@/lib/parts-store";
 
 /**
  * Quick listings — the photo-optional parts desk for vendor shops.
  *
+ * A listing is always tied to a vehicle: **Vehicle category → Brand → Part
+ * category**, and it can cover several models at once (a Swift headlight also
+ * fits a Dzire). Shoppers pick their vehicle (brand → model → year) and only see
+ * the parts that fit it.
+ *
  * Most second-hand parts vendors cannot photograph every part before they list
- * it, so a listing here needs only four things: name, price, condition and
+ * it, so a listing here needs only the essentials: name, price, condition and
  * category. The photo is optional; the storefront shows a generic part icon and
  * a "Photo not available" label when there is none, instead of hiding the part.
  *
@@ -25,7 +31,27 @@ export const LISTING_CONDITIONS: ListingCondition[] = ["New", "Good", "Average"]
 /** New stock is sold by count; a used part is one unique unit. */
 export const isNewCondition = (condition: ListingCondition) => condition === "New";
 
-export type PartnerListing = {
+/** The vehicle categories the parts desk sells for (Cars, Bikes, Trucks, …). */
+export const VEHICLE_CATEGORIES = BUY_CATEGORY_LIST.map((category) => ({
+  id: category.id,
+  label: category.label,
+}));
+
+export const vehicleCategoryLabel = (id: string): string =>
+  BUY_CATEGORY_LIST.find((category) => category.id === id)?.label ?? "";
+
+export type VehicleFitment = {
+  /** BuyCategoryId — "cars", "bikes", "tractors", … Empty on older listings. */
+  vehicleCategoryId: string;
+  brand: string;
+  /** Every model this part fits, e.g. ["Swift", "Dzire"]. */
+  models: string[];
+  /** Model years the part suits; null means "any year". */
+  yearFrom: number | null;
+  yearTo: number | null;
+};
+
+export type PartnerListing = VehicleFitment & {
   id: string;
   name: string;
   /** PART_CATEGORY_LIST id, e.g. "brakes". */
@@ -39,7 +65,7 @@ export type PartnerListing = {
   soldOut: boolean;
   partnerId: string;
   shopName: string;
-  /** Optional fitment note, e.g. "Hyundai i20 (2015-2019)". */
+  /** Optional free-text fitment note, e.g. "Left side only". */
   fits: string;
   createdAt: string;
   updatedAt: string;
@@ -56,6 +82,11 @@ export type ListingInput = {
   partnerId: string;
   shopName?: string;
   fits?: string;
+  vehicleCategoryId: string;
+  brand: string;
+  models: string[];
+  yearFrom?: number | null;
+  yearTo?: number | null;
 };
 
 export type ListingResult = { ok: true } | { ok: false; error: string };
@@ -73,6 +104,12 @@ const isListing = (value: unknown): value is PartnerListing => {
   );
 };
 
+const stringList = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+
+const yearOrNull = (value: unknown): number | null =>
+  typeof value === "number" && Number.isFinite(value) && value > 1950 ? Math.round(value) : null;
+
 /** Every quick listing, newest first. */
 export function readPartnerListings(): PartnerListing[] {
   const raw = replicaRead<unknown>(LISTINGS_KEY, []);
@@ -84,6 +121,14 @@ export function readPartnerListings(): PartnerListing[] {
       condition: LISTING_CONDITIONS.includes(listing.condition) ? listing.condition : "Good",
       soldOut: Boolean(listing.soldOut) || listing.stock <= 0,
       stock: Math.max(0, Math.round(listing.stock ?? 0)),
+      // Listings created before vehicle fitment existed stay valid: they simply
+      // match every vehicle instead of being hidden from the storefront.
+      vehicleCategoryId:
+        typeof listing.vehicleCategoryId === "string" ? listing.vehicleCategoryId : "",
+      brand: typeof listing.brand === "string" ? listing.brand : "",
+      models: stringList(listing.models),
+      yearFrom: yearOrNull(listing.yearFrom),
+      yearTo: yearOrNull(listing.yearTo),
     }))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
@@ -91,11 +136,71 @@ export function readPartnerListings(): PartnerListing[] {
 const write = (listings: PartnerListing[]): boolean =>
   replicaWrite(LISTINGS_KEY, listings.slice(0, 400));
 
-/** Listings a shopper should see for one category + New/Used filter. */
+/** What the customer is shopping for, as chosen in the vehicle filter. */
+export type VehicleFilter = {
+  categoryId?: string | undefined;
+  brand?: string | undefined;
+  model?: string | undefined;
+  year?: number | null | undefined;
+};
+
+export const yearRangeLabel = (listing: VehicleFitment): string => {
+  if (!listing.yearFrom && !listing.yearTo) return "";
+  if (listing.yearFrom && listing.yearTo && listing.yearFrom !== listing.yearTo) {
+    return `${listing.yearFrom}–${listing.yearTo}`;
+  }
+  return String(listing.yearFrom ?? listing.yearTo);
+};
+
+/** "Cars · Maruti Suzuki · Swift, Dzire · 2018–2023" for the storefront card. */
+export function listingCompatibility(listing: PartnerListing): string {
+  const parts = [
+    vehicleCategoryLabel(listing.vehicleCategoryId),
+    listing.brand,
+    listing.models.slice(0, 3).join(", ") + (listing.models.length > 3 ? " +" : ""),
+    yearRangeLabel(listing),
+  ].filter(Boolean);
+  return parts.join(" · ");
+}
+
+/**
+ * Does this part fit the shopper's vehicle?
+ *
+ * A listing only shows the vehicles it was filed for — that is the whole point
+ * of the vehicle filter. Older listings without fitment data are still shown so
+ * a vendor's existing shelf does not vanish.
+ */
+export function listingFitsVehicle(listing: PartnerListing, filter: VehicleFilter): boolean {
+  const filedForVehicle = Boolean(
+    listing.vehicleCategoryId || listing.brand || listing.models.length,
+  );
+  if (!filedForVehicle) return true;
+  if (
+    filter.categoryId &&
+    listing.vehicleCategoryId &&
+    listing.vehicleCategoryId !== filter.categoryId
+  ) {
+    return false;
+  }
+  if (filter.brand && listing.brand && listing.brand !== filter.brand) return false;
+  if (filter.model && listing.models.length > 0 && !listing.models.includes(filter.model))
+    return false;
+  if (filter.year) {
+    if (listing.yearFrom && filter.year < listing.yearFrom) return false;
+    if (listing.yearTo && filter.year > listing.yearTo) return false;
+  }
+  return true;
+}
+
+/**
+ * Listings a shopper should see for one part category + New/Used filter,
+ * narrowed to the vehicle they selected.
+ */
 export function visiblePartnerListings(
   listings: PartnerListing[],
   categoryId: string | undefined,
   condition: "all" | "New" | "Used",
+  vehicle?: VehicleFilter,
 ): PartnerListing[] {
   if (!categoryId) return [];
   return listings
@@ -105,6 +210,7 @@ export function visiblePartnerListings(
       const used = !isNewCondition(listing.condition);
       return condition === "Used" ? used : !used;
     })
+    .filter((listing) => (vehicle ? listingFitsVehicle(listing, vehicle) : true))
     .sort((a, b) => a.price - b.price);
 }
 
@@ -127,6 +233,13 @@ const conditionFor = (value: unknown): ListingCondition =>
 function validate(input: ListingInput): string | null {
   const name = input.name.trim();
   if (name.length < 2) return "Enter the part name, e.g. “Swift Headlight Assembly”.";
+  if (!VEHICLE_CATEGORIES.some((category) => category.id === input.vehicleCategoryId)) {
+    return "Choose the vehicle category this part is for (Cars, Bikes, Trucks…).";
+  }
+  if (!input.brand.trim()) return "Choose the vehicle brand, e.g. Maruti Suzuki.";
+  if (input.models.filter((model) => model.trim()).length === 0) {
+    return "Pick at least one vehicle model this part fits.";
+  }
   if (!PART_CATEGORY_LIST.some((category) => category.id === input.categoryId)) {
     return "Choose a parts category.";
   }
@@ -137,6 +250,9 @@ function validate(input: ListingInput): string | null {
   }
   if (!Number.isFinite(input.stock ?? 0) || (input.stock ?? 0) < 0) {
     return "Enter a whole number of units in stock.";
+  }
+  if (input.yearFrom && input.yearTo && input.yearFrom > input.yearTo) {
+    return "The first model year must be earlier than the last one.";
   }
   return null;
 }
@@ -165,6 +281,14 @@ export function addPartnerListing(input: ListingInput): ListingResult {
     partnerId: input.partnerId,
     shopName: (input.shopName ?? "").trim().slice(0, 120),
     fits: (input.fits ?? "").trim().slice(0, 160),
+    vehicleCategoryId: input.vehicleCategoryId,
+    brand: input.brand.trim().slice(0, 60),
+    models: input.models
+      .map((model) => model.trim())
+      .filter(Boolean)
+      .slice(0, 24),
+    yearFrom: yearOrNull(input.yearFrom ?? null),
+    yearTo: yearOrNull(input.yearTo ?? null),
     createdAt: now,
     updatedAt: now,
   };
@@ -177,7 +301,15 @@ export function addPartnerListing(input: ListingInput): ListingResult {
 
 export function updatePartnerListing(
   id: string,
-  patch: { price?: number; stock?: number; soldOut?: boolean; photoUrl?: string },
+  patch: {
+    price?: number;
+    stock?: number;
+    soldOut?: boolean;
+    photoUrl?: string;
+    models?: string[];
+    yearFrom?: number | null;
+    yearTo?: number | null;
+  },
 ): ListingResult {
   const listings = readPartnerListings();
   const listing = listings.find((item) => item.id === id);
@@ -191,6 +323,9 @@ export function updatePartnerListing(
     soldOut,
     price: patch.price === undefined ? listing.price : Math.round(patch.price),
     photoUrl: patch.photoUrl === undefined ? listing.photoUrl : patch.photoUrl,
+    models: patch.models ?? listing.models,
+    yearFrom: patch.yearFrom === undefined ? listing.yearFrom : yearOrNull(patch.yearFrom),
+    yearTo: patch.yearTo === undefined ? listing.yearTo : yearOrNull(patch.yearTo),
     updatedAt: new Date().toISOString(),
   };
 

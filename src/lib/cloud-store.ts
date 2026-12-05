@@ -51,6 +51,11 @@ export const CLOUD_COLLECTIONS = [
   "mw_parts_cart",
   /** Prepaid orders confirmed by Razorpay (see lib/razorpay-checkout.ts). */
   "mw_payments",
+  /** Partner quick listings, storefront orders, exchanges and parts chat. */
+  "mw_partner_listings_v1",
+  "mw_shop_orders_v1",
+  "mw_exchange_requests_v1",
+  "mw_parts_chat_v1",
   // Admin console
   "mw_admin_accounts",
   "mw_admin_cases_v1",

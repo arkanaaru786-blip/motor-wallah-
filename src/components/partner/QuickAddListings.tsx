@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import {
+  Car,
   CheckCircle2,
   Image as ImageIcon,
   ImageOff,
@@ -11,15 +12,18 @@ import {
   X,
 } from "lucide-react";
 
+import { brandTilesFor, catalogModelsFor } from "@/lib/buy-catalog";
 import { rupees, relativeTime } from "@/lib/dealer-format";
 import { partCategoryLabel } from "@/lib/parts-listings";
 import { PART_CATEGORY_LIST } from "@/lib/parts-store";
 import {
   LISTING_CONDITIONS,
+  VEHICLE_CATEGORIES,
   addPartnerListing,
   conditionLabel,
   googleImageSearchUrl,
   isNewCondition,
+  listingCompatibility,
   listingPhotoFromFile,
   readPartnerListings,
   removePartnerListing,
@@ -33,12 +37,13 @@ import type { PartnerSession } from "@/lib/partner-session";
 /**
  * Quick Add — the photo-optional listing desk for parts shops.
  *
- * Four required fields (name, price, condition, category) and nothing else. A
- * used part is one unit and shows "1 Available" on the storefront until it is
- * sold; a new part carries a stock count that goes down with every sale. When
- * no photo is uploaded the storefront shows a generic part icon with a
- * "Photo not available" label, and the vendor can still look one up on Google
- * Images from here.
+ * The part is filed the way a customer shops for it: vehicle category → brand →
+ * part category, with every model the part fits ticked (a Swift headlight also
+ * fits a Dzire). A photo is optional. A used part is one unit and shows "1
+ * Available" on the storefront until it is sold; a new part carries a stock
+ * count that goes down with every sale. When no photo is uploaded the
+ * storefront shows a generic part icon with a "Photo not available" label, and
+ * the vendor can still look one up on Google Images from here.
  */
 
 type Draft = {
@@ -49,6 +54,11 @@ type Draft = {
   stock: string;
   mrp: string;
   fits: string;
+  vehicleCategoryId: string;
+  brand: string;
+  models: string[];
+  yearFrom: string;
+  yearTo: string;
 };
 
 const emptyDraft = (): Draft => ({
@@ -59,6 +69,11 @@ const emptyDraft = (): Draft => ({
   stock: "10",
   mrp: "",
   fits: "",
+  vehicleCategoryId: VEHICLE_CATEGORIES[0]?.id ?? "cars",
+  brand: "",
+  models: [],
+  yearFrom: "",
+  yearTo: "",
 });
 
 const SHORT_DATE = (iso: string) => {
@@ -67,6 +82,8 @@ const SHORT_DATE = (iso: string) => {
     ? new Date(at).toLocaleDateString("en-IN", { day: "numeric", month: "short" })
     : "—";
 };
+
+const cleanBrand = (brand: string) => brand.replace(/\s*\(.*?\)\s*/g, "").trim() || brand;
 
 export function QuickAddListings({ session }: { session: PartnerSession }) {
   const [draft, setDraft] = useState<Draft>(emptyDraft);
@@ -84,6 +101,17 @@ export function QuickAddListings({ session }: { session: PartnerSession }) {
   const categoryLabel = partCategoryLabel(draft.categoryId);
   const newPart = isNewCondition(draft.condition);
 
+  // Vehicle category → brand → models, straight from the marketplace catalogues
+  // so a listing can only be filed against a vehicle we actually sell for.
+  const brandOptions = useMemo(
+    () => (draft.vehicleCategoryId ? brandTilesFor(draft.vehicleCategoryId as never) : []),
+    [draft.vehicleCategoryId],
+  );
+  const modelOptions = useMemo(
+    () => (draft.brand ? catalogModelsFor(draft.vehicleCategoryId as never, draft.brand) : []),
+    [draft.vehicleCategoryId, draft.brand],
+  );
+
   const counts = useMemo(
     () => ({
       live: listings.filter((listing) => !listing.soldOut).length,
@@ -94,6 +122,19 @@ export function QuickAddListings({ session }: { session: PartnerSession }) {
   );
 
   const update = (patch: Partial<Draft>) => setDraft((current) => ({ ...current, ...patch }));
+
+  const pickVehicleCategory = (vehicleCategoryId: string) =>
+    update({ vehicleCategoryId, brand: "", models: [] });
+
+  const pickBrand = (brand: string) => update({ brand, models: [] });
+
+  const toggleModel = (model: string) =>
+    setDraft((current) => ({
+      ...current,
+      models: current.models.includes(model)
+        ? current.models.filter((item) => item !== model)
+        : [...current.models, model],
+    }));
 
   async function handlePhoto(file: File | null) {
     if (!file) {
@@ -135,6 +176,11 @@ export function QuickAddListings({ session }: { session: PartnerSession }) {
       partnerId: session.partnerId,
       shopName,
       fits: draft.fits,
+      vehicleCategoryId: draft.vehicleCategoryId,
+      brand: draft.brand,
+      models: draft.models,
+      yearFrom: draft.yearFrom.trim() ? Number(draft.yearFrom) : null,
+      yearTo: draft.yearTo.trim() ? Number(draft.yearTo) : null,
     });
     setSaving(false);
 
@@ -144,16 +190,23 @@ export function QuickAddListings({ session }: { session: PartnerSession }) {
     }
 
     setFlash(
-      `“${draft.name.trim()}” is live on the parts store — ${categoryLabel} · ${draft.condition}${
+      `“${draft.name.trim()}” is live on the parts store — ${draft.brand} · ${draft.models.join(
+        ", ",
+      )} · ${categoryLabel} · ${draft.condition}${
         newPart ? ` · ${draft.stock || "1"} in stock` : " · 1 Available"
       }${photoData ? "" : " · placeholder photo"}.`,
     );
-    // Keep the condition and category so the next part of the same lot is fast.
+    // Keep the vehicle and category so the next part of the same lot is fast.
     setDraft({
       ...emptyDraft(),
       condition: draft.condition,
       categoryId: draft.categoryId,
       fits: draft.fits,
+      vehicleCategoryId: draft.vehicleCategoryId,
+      brand: draft.brand,
+      models: draft.models,
+      yearFrom: draft.yearFrom,
+      yearTo: draft.yearTo,
     });
     setPhotoData("");
     reload();
@@ -203,8 +256,9 @@ export function QuickAddListings({ session }: { session: PartnerSession }) {
         <div>
           <h1>Quick Add listings</h1>
           <p>
-            List a part in under a minute — name, price, condition and category. A photo is
-            optional; used parts show as “1 Available” and new parts keep a stock count.
+            File a part against its vehicle (category → brand → models), then add name, price,
+            condition and category. A photo is optional; used parts show as “1 Available” and new
+            parts keep a stock count.
           </p>
         </div>
       </div>
@@ -259,20 +313,110 @@ export function QuickAddListings({ session }: { session: PartnerSession }) {
             <h2>
               <Plus size={15} /> Quick Add a part
             </h2>
-            <p>Required: name, price, condition and category. Everything else is optional.</p>
+            <p>
+              Required: vehicle, brand, models, name, price, condition and category. Everything else
+              is optional.
+            </p>
           </div>
         </div>
 
         <form className="mw-dealer-form" onSubmit={submit} data-testid="quickadd-form">
-          <label className="mw-dealer-field is-span-2">
-            <span>Part name *</span>
-            <input
-              value={draft.name}
-              onChange={(event) => update({ name: event.target.value })}
-              placeholder="Swift Headlight Assembly (Left)"
-              maxLength={120}
+          <label className="mw-dealer-field">
+            <span>Vehicle category *</span>
+            <select
+              value={draft.vehicleCategoryId}
+              onChange={(event) => pickVehicleCategory(event.target.value)}
+              data-testid="quickadd-vehicle-category"
+            >
+              {VEHICLE_CATEGORIES.map((vehicle) => (
+                <option key={vehicle.id} value={vehicle.id}>
+                  {vehicle.label}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="mw-dealer-field">
+            <span>Brand *</span>
+            <select
+              value={draft.brand}
+              onChange={(event) => pickBrand(event.target.value)}
               required
-              data-testid="quickadd-name"
+              data-testid="quickadd-brand"
+            >
+              <option value="">Select brand</option>
+              {brandOptions.map((tile) => (
+                <option key={tile.brand} value={tile.brand}>
+                  {cleanBrand(tile.brand)}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="mw-dealer-field">
+            <span>Part category *</span>
+            <select
+              value={draft.categoryId}
+              onChange={(event) => update({ categoryId: event.target.value })}
+              data-testid="quickadd-category"
+            >
+              {PART_CATEGORY_LIST.map((category) => (
+                <option key={category.id} value={category.id}>
+                  {category.label}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <div className="mw-dealer-field is-span-3">
+            <span>
+              <Car size={13} /> Compatible models * <small>select every model this part fits</small>
+            </span>
+            {!draft.brand ? (
+              <p className="mw-dealer-field-hint">Choose a brand first to list its models.</p>
+            ) : (
+              <div className="mw-part-model-picker" data-testid="quickadd-models">
+                {modelOptions.map((model) => (
+                  <label
+                    key={model}
+                    className={`mw-part-model-chip${draft.models.includes(model) ? " is-on" : ""}`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={draft.models.includes(model)}
+                      onChange={() => toggleModel(model)}
+                      data-testid={`quickadd-model-${model}`}
+                    />
+                    <span>{model}</span>
+                  </label>
+                ))}
+              </div>
+            )}
+            <p className="mw-dealer-field-hint">
+              A part that fits several models (Swift and Dzire) should have all of them ticked —
+              shoppers only see parts listed for their own model.
+            </p>
+          </div>
+
+          <label className="mw-dealer-field">
+            <span>Model year from</span>
+            <input
+              value={draft.yearFrom}
+              onChange={(event) => update({ yearFrom: event.target.value })}
+              inputMode="numeric"
+              placeholder="2018"
+              data-testid="quickadd-year-from"
+            />
+          </label>
+
+          <label className="mw-dealer-field">
+            <span>Model year to</span>
+            <input
+              value={draft.yearTo}
+              onChange={(event) => update({ yearTo: event.target.value })}
+              inputMode="numeric"
+              placeholder="2023"
+              data-testid="quickadd-year-to"
             />
           </label>
 
@@ -288,6 +432,18 @@ export function QuickAddListings({ session }: { session: PartnerSession }) {
             />
           </label>
 
+          <label className="mw-dealer-field is-span-2">
+            <span>Part name *</span>
+            <input
+              value={draft.name}
+              onChange={(event) => update({ name: event.target.value })}
+              placeholder="Swift Headlight Assembly (Left)"
+              maxLength={120}
+              required
+              data-testid="quickadd-name"
+            />
+          </label>
+
           <label className="mw-dealer-field">
             <span>Condition *</span>
             <select
@@ -298,21 +454,6 @@ export function QuickAddListings({ session }: { session: PartnerSession }) {
               {LISTING_CONDITIONS.map((condition) => (
                 <option key={condition} value={condition}>
                   {condition === "New" ? "New part" : `Used · ${condition}`}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label className="mw-dealer-field">
-            <span>Category *</span>
-            <select
-              value={draft.categoryId}
-              onChange={(event) => update({ categoryId: event.target.value })}
-              data-testid="quickadd-category"
-            >
-              {PART_CATEGORY_LIST.map((category) => (
-                <option key={category.id} value={category.id}>
-                  {category.label}
                 </option>
               ))}
             </select>
@@ -348,11 +489,11 @@ export function QuickAddListings({ session }: { session: PartnerSession }) {
           </label>
 
           <label className="mw-dealer-field is-span-2">
-            <span>Fits (optional)</span>
+            <span>Fitment note (optional)</span>
             <input
               value={draft.fits}
               onChange={(event) => update({ fits: event.target.value })}
-              placeholder="Maruti Swift (2018-2023)"
+              placeholder="Left side only · with bracket"
               maxLength={160}
             />
           </label>
@@ -380,7 +521,7 @@ export function QuickAddListings({ session }: { session: PartnerSession }) {
             </div>
             <p className="mw-dealer-field-hint">
               No photo? The storefront shows a generic part icon with “Photo not available”, so the
-              part still sells.
+              part still sells — and shoppers can ask you for photos in the parts chat.
             </p>
           </div>
 
@@ -444,6 +585,7 @@ export function QuickAddListings({ session }: { session: PartnerSession }) {
                 <tr>
                   <th scope="col">Photo</th>
                   <th scope="col">Part</th>
+                  <th scope="col">Vehicle</th>
                   <th scope="col">Category</th>
                   <th scope="col">Condition</th>
                   <th scope="col">Price</th>
@@ -475,6 +617,12 @@ export function QuickAddListings({ session }: { session: PartnerSession }) {
                         {listing.shopName} · {SHORT_DATE(listing.createdAt)} ·{" "}
                         {relativeTime(listing.updatedAt)}
                       </div>
+                    </td>
+                    <td data-testid={`quickadd-vehicle-${listing.id}`}>
+                      {listingCompatibility(listing) || "Any vehicle"}
+                      {listing.models.length > 3 ? (
+                        <div className="is-muted">+{listing.models.length - 3} more models</div>
+                      ) : null}
                     </td>
                     <td>{partCategoryLabel(listing.categoryId)}</td>
                     <td>{conditionLabel(listing)}</td>

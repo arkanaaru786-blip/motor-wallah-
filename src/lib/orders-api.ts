@@ -9,7 +9,8 @@
  * can read.
  */
 import { startCloudSync } from "@/lib/cloud-store";
-import { readShopOrders, totalOf, type ShopOrder } from "@/lib/shop-orders";
+import { exchangeForOrder } from "@/lib/returns";
+import { isReturnClosed, readShopOrders, totalOf, type ShopOrder } from "@/lib/shop-orders";
 import { supabaseClient } from "@/lib/supabase";
 
 /**
@@ -70,6 +71,24 @@ export type Order = {
     business: string;
     charge: number;
     status: "Assigned" | "Confirmed";
+  } | null;
+  /** Strict return/exchange state, present on parts orders placed on the site. */
+  policy?: OrderPolicy | null;
+};
+
+export type OrderPolicy = {
+  inspectOnDelivery: boolean;
+  returnedOnDeliveryAt: string | null;
+  refundStatus: "None" | "Initiated" | "Refunded";
+  deliveryAcceptedAt: string | null;
+  /** True once the delivery was accepted — returns are closed from then on. */
+  returnClosed: boolean;
+  exchange: {
+    id: string;
+    reason: string;
+    status: string;
+    shippingFee: number;
+    partnerNote: string;
   } | null;
 };
 
@@ -262,6 +281,25 @@ const fromShopOrder = (order: ShopOrder): Order => ({
   })),
   tickets: [],
   tracking: order.trackingId,
+  policy: {
+    inspectOnDelivery: order.inspectOnDelivery,
+    returnedOnDeliveryAt: order.returnedOnDeliveryAt,
+    refundStatus: order.refundStatus,
+    deliveryAcceptedAt: order.deliveryAcceptedAt,
+    returnClosed: isReturnClosed(order),
+    exchange: (() => {
+      const exchange = exchangeForOrder(order.id);
+      return exchange
+        ? {
+            id: exchange.id,
+            reason: exchange.reason,
+            status: exchange.status,
+            shippingFee: exchange.shippingFee,
+            partnerNote: exchange.partnerNote,
+          }
+        : null;
+    })(),
+  },
   fitter: order.fitter
     ? {
         name: order.fitter.name,
