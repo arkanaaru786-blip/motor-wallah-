@@ -192,10 +192,11 @@ function ValuationForm() {
     }
     if (!isCondition(condition)) return setError("Choose the vehicle condition.");
 
-    // Same rules-based engine the Sell journey quotes, so both pages give a
-    // consistent indicative range for the same inputs. Document verification
-    // is not part of a valuation, so it is marked as not outstanding here.
+    // The category decides the price base, so a bike is never priced from the
+    // car bands (src/lib/valuation.ts). Document verification is not part of a
+    // valuation, so it is marked as not outstanding here.
     const estimate = estimateValue({
+      category,
       brand,
       model,
       year,
