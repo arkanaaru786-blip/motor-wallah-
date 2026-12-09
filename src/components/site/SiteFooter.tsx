@@ -47,6 +47,8 @@ const LEGAL = [
   { label: "Privacy Policy", to: "/privacy" },
   { label: "Terms & Conditions", to: "/terms" },
   { label: "Refund & Cancellation", to: "/refund" },
+  { label: "RTO Policy", to: "/rto-policy" },
+  { label: "Warranty Policy", to: "/warranty-policy" },
   { label: "Disclaimer", to: "/disclaimer" },
 ] as const;
 

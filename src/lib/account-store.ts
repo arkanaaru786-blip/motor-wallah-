@@ -33,24 +33,12 @@ const PROFILES_TABLE = "profiles";
 /**
  * Verification codes.
  *
- * No SMS provider is connected yet, so a fresh 4-digit code is generated for
- * each request and shown on screen instead of being hard-coded. There is no
- * fixed "1234" any more; the screen says delivery is not configured so nobody
- * mistakes it for a real message.
+ * The code is generated, hashed and checked on the server (see
+ * `src/lib/server/otp.ts`); this module only calls the API. No code is ever
+ * held in the browser or shown on screen — if the SMS provider is not
+ * configured the login says so instead of printing a stand-in code.
  */
-export const OTP_LENGTH = 4;
-
-let pendingOtp: string | null = null;
-
-/** The code currently waiting to be entered (null before "Send OTP"). */
-export const currentOtpCode = () => pendingOtp;
-
-const newCode = () => {
-  const digits = new Uint32Array(1);
-  if (typeof crypto !== "undefined" && crypto.getRandomValues) crypto.getRandomValues(digits);
-  else return String(Math.floor(1000 + Math.random() * 9000));
-  return String(1000 + (digits[0]! % 9000));
-};
+export const OTP_LENGTH = 6;
 
 const MOBILE_RE = /^[6-9]\d{9}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[a-zA-Z]{2,}$/;
@@ -226,23 +214,33 @@ export function currentCustomer(): CustomerProfile | null {
   return computeSnapshot().profile;
 }
 
-/** Validates the number and issues a fresh code (delivery is not configured). */
-export function sendOtp(raw: string): { ok: true; mobile: string } | { ok: false; error: string } {
+/**
+ * Validates the number and asks the server to text a code. The result carries
+ * the server's message, including "OTP service not configured" when the SMS
+ * provider keys are absent.
+ */
+export async function sendOtp(
+  raw: string,
+): Promise<{ ok: true; mobile: string; message: string } | { ok: false; error: string }> {
   const result = validateMobile(raw);
-  if (result.ok) pendingOtp = newCode();
-  return result;
+  if (!result.ok) return result;
+  const { requestLoginOtp } = await import("@/lib/otp-client");
+  const sent = await requestLoginOtp(result.mobile);
+  if (!sent.ok) return { ok: false, error: sent.error };
+  return { ok: true, mobile: result.mobile, message: sent.message };
 }
 
-export function verifyOtp(code: string): { ok: true } | { ok: false; error: string } {
+/** Checks the code against the server-side hash (5 tries, 5-minute expiry). */
+export async function verifyOtp(
+  mobile: string,
+  code: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
   const value = code.replace(/\D/g, "");
   if (value.length !== OTP_LENGTH) {
     return { ok: false, error: `Enter the ${OTP_LENGTH}-digit code.` };
   }
-  if (!pendingOtp || value !== pendingOtp) {
-    return { ok: false, error: "That code is not correct. Request a new one." };
-  }
-  pendingOtp = null;
-  return { ok: true };
+  const { confirmLoginOtp } = await import("@/lib/otp-client");
+  return confirmLoginOtp(mobile, value);
 }
 
 export function signIn(mobile: string): { ok: boolean; error?: string } {

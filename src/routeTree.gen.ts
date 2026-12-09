@@ -42,6 +42,7 @@ import { Route as RefundRouteImport } from './routes/refund'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as RoadsideAssistanceRouteImport } from './routes/roadside-assistance'
 import { Route as RtoRouteImport } from './routes/rto'
+import { Route as RtoPolicyRouteImport } from './routes/rto-policy'
 import { Route as ScrapRouteImport } from './routes/scrap'
 import { Route as SearchRouteImport } from './routes/search'
 import { Route as SellYourCarRouteImport } from './routes/sell-your-car'
@@ -51,12 +52,15 @@ import { Route as TermsRouteImport } from './routes/terms'
 import { Route as TrackRouteImport } from './routes/track'
 import { Route as ValueRouteImport } from './routes/value'
 import { Route as WarrantyRouteImport } from './routes/warranty'
+import { Route as WarrantyPolicyRouteImport } from './routes/warranty-policy'
 import { Route as WarrantyRsaRouteImport } from './routes/warranty-rsa'
 import { Route as WorkshopRouteImport } from './routes/workshop'
 import { Route as WorkshopLoginRouteImport } from './routes/workshop-login'
 import { Route as ApiSplatRouteImport } from './routes/api/$'
 import { Route as ApiAdLeadRouteImport } from './routes/api/ad-lead'
+import { Route as ApiRazorpayWebhookRouteImport } from './routes/api/razorpay-webhook'
 import { Route as ApiSendEmailRouteImport } from './routes/api/send-email'
+import { Route as ApiWorkshopOtpRouteImport } from './routes/api/workshop-otp'
 import { Route as BuyIndexRouteImport } from './routes/buy.index'
 import { Route as BuyBikesRouteImport } from './routes/buy.bikes'
 import { Route as BuyBusesRouteImport } from './routes/buy.buses'
@@ -84,11 +88,15 @@ import { Route as MasterAdminJobVacanciesRouteImport } from './routes/master-adm
 import { Route as MasterAdminOrdersRouteImport } from './routes/master-admin.orders'
 import { Route as MasterAdminPartnersRouteImport } from './routes/master-admin.partners'
 import { Route as MasterAdminPartsRouteImport } from './routes/master-admin.parts'
+import { Route as MasterAdminPayoutsRouteImport } from './routes/master-admin.payouts'
 import { Route as MasterAdminSettingsRouteImport } from './routes/master-admin.settings'
 import { Route as MasterAdminTrackerRouteImport } from './routes/master-admin.tracker'
 import { Route as MasterAdminVehicleApprovalsRouteImport } from './routes/master-admin.vehicle-approvals'
+import { Route as MasterAdminVerificationsRouteImport } from './routes/master-admin.verifications'
 import { Route as MasterAdminLoginRouteImport } from './routes/master-admin_.login'
 import { Route as ApiOrdersIndexRouteImport } from './routes/api/orders/index'
+import { Route as ApiOtpSendRouteImport } from './routes/api/otp/send'
+import { Route as ApiOtpVerifyRouteImport } from './routes/api/otp/verify'
 import { Route as BuyVehicleIdRouteImport } from './routes/buy.vehicle.$id'
 import { Route as ApiOrdersIdReportIssueRouteImport } from './routes/api/orders/$id/report-issue'
 import { Route as ApiShopsIdOrdersRouteImport } from './routes/api/shops/$id/orders'
@@ -259,6 +267,11 @@ const RtoRoute = RtoRouteImport.update({
   path: '/rto',
   getParentRoute: () => rootRouteImport,
 } as any)
+const RtoPolicyRoute = RtoPolicyRouteImport.update({
+  id: '/rto-policy',
+  path: '/rto-policy',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ScrapRoute = ScrapRouteImport.update({
   id: '/scrap',
   path: '/scrap',
@@ -304,6 +317,11 @@ const WarrantyRoute = WarrantyRouteImport.update({
   path: '/warranty',
   getParentRoute: () => rootRouteImport,
 } as any)
+const WarrantyPolicyRoute = WarrantyPolicyRouteImport.update({
+  id: '/warranty-policy',
+  path: '/warranty-policy',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const WarrantyRsaRoute = WarrantyRsaRouteImport.update({
   id: '/warranty-rsa',
   path: '/warranty-rsa',
@@ -329,9 +347,19 @@ const ApiAdLeadRoute = ApiAdLeadRouteImport.update({
   path: '/api/ad-lead',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiRazorpayWebhookRoute = ApiRazorpayWebhookRouteImport.update({
+  id: '/api/razorpay-webhook',
+  path: '/api/razorpay-webhook',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiSendEmailRoute = ApiSendEmailRouteImport.update({
   id: '/api/send-email',
   path: '/api/send-email',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiWorkshopOtpRoute = ApiWorkshopOtpRouteImport.update({
+  id: '/api/workshop-otp',
+  path: '/api/workshop-otp',
   getParentRoute: () => rootRouteImport,
 } as any)
 const BuyIndexRoute = BuyIndexRouteImport.update({
@@ -469,6 +497,11 @@ const MasterAdminPartsRoute = MasterAdminPartsRouteImport.update({
   path: '/parts',
   getParentRoute: () => MasterAdminRoute,
 } as any)
+const MasterAdminPayoutsRoute = MasterAdminPayoutsRouteImport.update({
+  id: '/payouts',
+  path: '/payouts',
+  getParentRoute: () => MasterAdminRoute,
+} as any)
 const MasterAdminSettingsRoute = MasterAdminSettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
@@ -485,6 +518,12 @@ const MasterAdminVehicleApprovalsRoute =
     path: '/vehicle-approvals',
     getParentRoute: () => MasterAdminRoute,
   } as any)
+const MasterAdminVerificationsRoute =
+  MasterAdminVerificationsRouteImport.update({
+    id: '/verifications',
+    path: '/verifications',
+    getParentRoute: () => MasterAdminRoute,
+  } as any)
 const MasterAdminLoginRoute = MasterAdminLoginRouteImport.update({
   id: '/master-admin_/login',
   path: '/master-admin/login',
@@ -493,6 +532,16 @@ const MasterAdminLoginRoute = MasterAdminLoginRouteImport.update({
 const ApiOrdersIndexRoute = ApiOrdersIndexRouteImport.update({
   id: '/api/orders/',
   path: '/api/orders/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiOtpSendRoute = ApiOtpSendRouteImport.update({
+  id: '/api/otp/send',
+  path: '/api/otp/send',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiOtpVerifyRoute = ApiOtpVerifyRouteImport.update({
+  id: '/api/otp/verify',
+  path: '/api/otp/verify',
   getParentRoute: () => rootRouteImport,
 } as any)
 const BuyVehicleIdRoute = BuyVehicleIdRouteImport.update({
@@ -550,6 +599,7 @@ export interface FileRoutesByFullPath {
   '/reset-password': typeof ResetPasswordRoute
   '/roadside-assistance': typeof RoadsideAssistanceRoute
   '/rto': typeof RtoRoute
+  '/rto-policy': typeof RtoPolicyRoute
   '/scrap': typeof ScrapRoute
   '/search': typeof SearchRoute
   '/sell-your-car': typeof SellYourCarRoute
@@ -559,12 +609,15 @@ export interface FileRoutesByFullPath {
   '/track': typeof TrackRoute
   '/value': typeof ValueRoute
   '/warranty': typeof WarrantyRoute
+  '/warranty-policy': typeof WarrantyPolicyRoute
   '/warranty-rsa': typeof WarrantyRsaRoute
   '/workshop': typeof WorkshopRoute
   '/workshop-login': typeof WorkshopLoginRoute
   '/api/$': typeof ApiSplatRoute
   '/api/ad-lead': typeof ApiAdLeadRoute
+  '/api/razorpay-webhook': typeof ApiRazorpayWebhookRoute
   '/api/send-email': typeof ApiSendEmailRoute
+  '/api/workshop-otp': typeof ApiWorkshopOtpRoute
   '/buy/bikes': typeof BuyBikesRoute
   '/buy/buses': typeof BuyBusesRoute
   '/buy/offers': typeof BuyOffersRoute
@@ -589,13 +642,17 @@ export interface FileRoutesByFullPath {
   '/master-admin/orders': typeof MasterAdminOrdersRoute
   '/master-admin/partners': typeof MasterAdminPartnersRoute
   '/master-admin/parts': typeof MasterAdminPartsRoute
+  '/master-admin/payouts': typeof MasterAdminPayoutsRoute
   '/master-admin/settings': typeof MasterAdminSettingsRoute
   '/master-admin/tracker': typeof MasterAdminTrackerRoute
   '/master-admin/vehicle-approvals': typeof MasterAdminVehicleApprovalsRoute
+  '/master-admin/verifications': typeof MasterAdminVerificationsRoute
   '/master-admin/login': typeof MasterAdminLoginRoute
   '/buy/': typeof BuyIndexRoute
   '/cars/': typeof CarsIndexRoute
   '/master-admin/': typeof MasterAdminIndexRoute
+  '/api/otp/send': typeof ApiOtpSendRoute
+  '/api/otp/verify': typeof ApiOtpVerifyRoute
   '/buy/vehicle/$id': typeof BuyVehicleIdRoute
   '/api/orders/': typeof ApiOrdersIndexRoute
   '/api/orders/$id/report-issue': typeof ApiOrdersIdReportIssueRoute
@@ -635,6 +692,7 @@ export interface FileRoutesByTo {
   '/reset-password': typeof ResetPasswordRoute
   '/roadside-assistance': typeof RoadsideAssistanceRoute
   '/rto': typeof RtoRoute
+  '/rto-policy': typeof RtoPolicyRoute
   '/scrap': typeof ScrapRoute
   '/search': typeof SearchRoute
   '/sell-your-car': typeof SellYourCarRoute
@@ -644,12 +702,15 @@ export interface FileRoutesByTo {
   '/track': typeof TrackRoute
   '/value': typeof ValueRoute
   '/warranty': typeof WarrantyRoute
+  '/warranty-policy': typeof WarrantyPolicyRoute
   '/warranty-rsa': typeof WarrantyRsaRoute
   '/workshop': typeof WorkshopRoute
   '/workshop-login': typeof WorkshopLoginRoute
   '/api/$': typeof ApiSplatRoute
   '/api/ad-lead': typeof ApiAdLeadRoute
+  '/api/razorpay-webhook': typeof ApiRazorpayWebhookRoute
   '/api/send-email': typeof ApiSendEmailRoute
+  '/api/workshop-otp': typeof ApiWorkshopOtpRoute
   '/buy/bikes': typeof BuyBikesRoute
   '/buy/buses': typeof BuyBusesRoute
   '/buy/offers': typeof BuyOffersRoute
@@ -674,13 +735,17 @@ export interface FileRoutesByTo {
   '/master-admin/orders': typeof MasterAdminOrdersRoute
   '/master-admin/partners': typeof MasterAdminPartnersRoute
   '/master-admin/parts': typeof MasterAdminPartsRoute
+  '/master-admin/payouts': typeof MasterAdminPayoutsRoute
   '/master-admin/settings': typeof MasterAdminSettingsRoute
   '/master-admin/tracker': typeof MasterAdminTrackerRoute
   '/master-admin/vehicle-approvals': typeof MasterAdminVehicleApprovalsRoute
+  '/master-admin/verifications': typeof MasterAdminVerificationsRoute
   '/master-admin/login': typeof MasterAdminLoginRoute
   '/buy': typeof BuyIndexRoute
   '/cars': typeof CarsIndexRoute
   '/master-admin': typeof MasterAdminIndexRoute
+  '/api/otp/send': typeof ApiOtpSendRoute
+  '/api/otp/verify': typeof ApiOtpVerifyRoute
   '/buy/vehicle/$id': typeof BuyVehicleIdRoute
   '/api/orders': typeof ApiOrdersIndexRoute
   '/api/orders/$id/report-issue': typeof ApiOrdersIdReportIssueRoute
@@ -722,6 +787,7 @@ export interface FileRoutesById {
   '/reset-password': typeof ResetPasswordRoute
   '/roadside-assistance': typeof RoadsideAssistanceRoute
   '/rto': typeof RtoRoute
+  '/rto-policy': typeof RtoPolicyRoute
   '/scrap': typeof ScrapRoute
   '/search': typeof SearchRoute
   '/sell-your-car': typeof SellYourCarRoute
@@ -731,12 +797,15 @@ export interface FileRoutesById {
   '/track': typeof TrackRoute
   '/value': typeof ValueRoute
   '/warranty': typeof WarrantyRoute
+  '/warranty-policy': typeof WarrantyPolicyRoute
   '/warranty-rsa': typeof WarrantyRsaRoute
   '/workshop': typeof WorkshopRoute
   '/workshop-login': typeof WorkshopLoginRoute
   '/api/$': typeof ApiSplatRoute
   '/api/ad-lead': typeof ApiAdLeadRoute
+  '/api/razorpay-webhook': typeof ApiRazorpayWebhookRoute
   '/api/send-email': typeof ApiSendEmailRoute
+  '/api/workshop-otp': typeof ApiWorkshopOtpRoute
   '/buy/bikes': typeof BuyBikesRoute
   '/buy/buses': typeof BuyBusesRoute
   '/buy/offers': typeof BuyOffersRoute
@@ -761,13 +830,17 @@ export interface FileRoutesById {
   '/master-admin/orders': typeof MasterAdminOrdersRoute
   '/master-admin/partners': typeof MasterAdminPartnersRoute
   '/master-admin/parts': typeof MasterAdminPartsRoute
+  '/master-admin/payouts': typeof MasterAdminPayoutsRoute
   '/master-admin/settings': typeof MasterAdminSettingsRoute
   '/master-admin/tracker': typeof MasterAdminTrackerRoute
   '/master-admin/vehicle-approvals': typeof MasterAdminVehicleApprovalsRoute
+  '/master-admin/verifications': typeof MasterAdminVerificationsRoute
   '/master-admin_/login': typeof MasterAdminLoginRoute
   '/buy/': typeof BuyIndexRoute
   '/cars/': typeof CarsIndexRoute
   '/master-admin/': typeof MasterAdminIndexRoute
+  '/api/otp/send': typeof ApiOtpSendRoute
+  '/api/otp/verify': typeof ApiOtpVerifyRoute
   '/buy/vehicle/$id': typeof BuyVehicleIdRoute
   '/api/orders/': typeof ApiOrdersIndexRoute
   '/api/orders/$id/report-issue': typeof ApiOrdersIdReportIssueRoute
@@ -810,6 +883,7 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/roadside-assistance'
     | '/rto'
+    | '/rto-policy'
     | '/scrap'
     | '/search'
     | '/sell-your-car'
@@ -819,12 +893,15 @@ export interface FileRouteTypes {
     | '/track'
     | '/value'
     | '/warranty'
+    | '/warranty-policy'
     | '/warranty-rsa'
     | '/workshop'
     | '/workshop-login'
     | '/api/$'
     | '/api/ad-lead'
+    | '/api/razorpay-webhook'
     | '/api/send-email'
+    | '/api/workshop-otp'
     | '/buy/bikes'
     | '/buy/buses'
     | '/buy/offers'
@@ -849,13 +926,17 @@ export interface FileRouteTypes {
     | '/master-admin/orders'
     | '/master-admin/partners'
     | '/master-admin/parts'
+    | '/master-admin/payouts'
     | '/master-admin/settings'
     | '/master-admin/tracker'
     | '/master-admin/vehicle-approvals'
+    | '/master-admin/verifications'
     | '/master-admin/login'
     | '/buy/'
     | '/cars/'
     | '/master-admin/'
+    | '/api/otp/send'
+    | '/api/otp/verify'
     | '/buy/vehicle/$id'
     | '/api/orders/'
     | '/api/orders/$id/report-issue'
@@ -895,6 +976,7 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/roadside-assistance'
     | '/rto'
+    | '/rto-policy'
     | '/scrap'
     | '/search'
     | '/sell-your-car'
@@ -904,12 +986,15 @@ export interface FileRouteTypes {
     | '/track'
     | '/value'
     | '/warranty'
+    | '/warranty-policy'
     | '/warranty-rsa'
     | '/workshop'
     | '/workshop-login'
     | '/api/$'
     | '/api/ad-lead'
+    | '/api/razorpay-webhook'
     | '/api/send-email'
+    | '/api/workshop-otp'
     | '/buy/bikes'
     | '/buy/buses'
     | '/buy/offers'
@@ -934,13 +1019,17 @@ export interface FileRouteTypes {
     | '/master-admin/orders'
     | '/master-admin/partners'
     | '/master-admin/parts'
+    | '/master-admin/payouts'
     | '/master-admin/settings'
     | '/master-admin/tracker'
     | '/master-admin/vehicle-approvals'
+    | '/master-admin/verifications'
     | '/master-admin/login'
     | '/buy'
     | '/cars'
     | '/master-admin'
+    | '/api/otp/send'
+    | '/api/otp/verify'
     | '/buy/vehicle/$id'
     | '/api/orders'
     | '/api/orders/$id/report-issue'
@@ -981,6 +1070,7 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/roadside-assistance'
     | '/rto'
+    | '/rto-policy'
     | '/scrap'
     | '/search'
     | '/sell-your-car'
@@ -990,12 +1080,15 @@ export interface FileRouteTypes {
     | '/track'
     | '/value'
     | '/warranty'
+    | '/warranty-policy'
     | '/warranty-rsa'
     | '/workshop'
     | '/workshop-login'
     | '/api/$'
     | '/api/ad-lead'
+    | '/api/razorpay-webhook'
     | '/api/send-email'
+    | '/api/workshop-otp'
     | '/buy/bikes'
     | '/buy/buses'
     | '/buy/offers'
@@ -1020,13 +1113,17 @@ export interface FileRouteTypes {
     | '/master-admin/orders'
     | '/master-admin/partners'
     | '/master-admin/parts'
+    | '/master-admin/payouts'
     | '/master-admin/settings'
     | '/master-admin/tracker'
     | '/master-admin/vehicle-approvals'
+    | '/master-admin/verifications'
     | '/master-admin_/login'
     | '/buy/'
     | '/cars/'
     | '/master-admin/'
+    | '/api/otp/send'
+    | '/api/otp/verify'
     | '/buy/vehicle/$id'
     | '/api/orders/'
     | '/api/orders/$id/report-issue'
@@ -1068,6 +1165,7 @@ export interface RootRouteChildren {
   ResetPasswordRoute: typeof ResetPasswordRoute
   RoadsideAssistanceRoute: typeof RoadsideAssistanceRoute
   RtoRoute: typeof RtoRoute
+  RtoPolicyRoute: typeof RtoPolicyRoute
   ScrapRoute: typeof ScrapRoute
   SearchRoute: typeof SearchRoute
   SellYourCarRoute: typeof SellYourCarRoute
@@ -1077,12 +1175,15 @@ export interface RootRouteChildren {
   TrackRoute: typeof TrackRoute
   ValueRoute: typeof ValueRoute
   WarrantyRoute: typeof WarrantyRoute
+  WarrantyPolicyRoute: typeof WarrantyPolicyRoute
   WarrantyRsaRoute: typeof WarrantyRsaRoute
   WorkshopRoute: typeof WorkshopRoute
   WorkshopLoginRoute: typeof WorkshopLoginRoute
   ApiSplatRoute: typeof ApiSplatRoute
   ApiAdLeadRoute: typeof ApiAdLeadRoute
+  ApiRazorpayWebhookRoute: typeof ApiRazorpayWebhookRoute
   ApiSendEmailRoute: typeof ApiSendEmailRoute
+  ApiWorkshopOtpRoute: typeof ApiWorkshopOtpRoute
   BuyBikesRoute: typeof BuyBikesRoute
   BuyBusesRoute: typeof BuyBusesRoute
   BuyOffersRoute: typeof BuyOffersRoute
@@ -1096,6 +1197,8 @@ export interface RootRouteChildren {
   MasterAdminLoginRoute: typeof MasterAdminLoginRoute
   BuyIndexRoute: typeof BuyIndexRoute
   CarsIndexRoute: typeof CarsIndexRoute
+  ApiOtpSendRoute: typeof ApiOtpSendRoute
+  ApiOtpVerifyRoute: typeof ApiOtpVerifyRoute
   BuyVehicleIdRoute: typeof BuyVehicleIdRoute
   ApiOrdersIndexRoute: typeof ApiOrdersIndexRoute
   ApiOrdersIdReportIssueRoute: typeof ApiOrdersIdReportIssueRoute
@@ -1336,6 +1439,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof RtoRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/rto-policy': {
+      id: '/rto-policy'
+      path: '/rto-policy'
+      fullPath: '/rto-policy'
+      preLoaderRoute: typeof RtoPolicyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/scrap': {
       id: '/scrap'
       path: '/scrap'
@@ -1399,6 +1509,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof WarrantyRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/warranty-policy': {
+      id: '/warranty-policy'
+      path: '/warranty-policy'
+      fullPath: '/warranty-policy'
+      preLoaderRoute: typeof WarrantyPolicyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/warranty-rsa': {
       id: '/warranty-rsa'
       path: '/warranty-rsa'
@@ -1434,11 +1551,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAdLeadRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/razorpay-webhook': {
+      id: '/api/razorpay-webhook'
+      path: '/api/razorpay-webhook'
+      fullPath: '/api/razorpay-webhook'
+      preLoaderRoute: typeof ApiRazorpayWebhookRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/send-email': {
       id: '/api/send-email'
       path: '/api/send-email'
       fullPath: '/api/send-email'
       preLoaderRoute: typeof ApiSendEmailRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/workshop-otp': {
+      id: '/api/workshop-otp'
+      path: '/api/workshop-otp'
+      fullPath: '/api/workshop-otp'
+      preLoaderRoute: typeof ApiWorkshopOtpRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/buy/': {
@@ -1630,6 +1761,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof MasterAdminPartsRouteImport
       parentRoute: typeof MasterAdminRoute
     }
+    '/master-admin/payouts': {
+      id: '/master-admin/payouts'
+      path: '/payouts'
+      fullPath: '/master-admin/payouts'
+      preLoaderRoute: typeof MasterAdminPayoutsRouteImport
+      parentRoute: typeof MasterAdminRoute
+    }
     '/master-admin/settings': {
       id: '/master-admin/settings'
       path: '/settings'
@@ -1651,6 +1789,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof MasterAdminVehicleApprovalsRouteImport
       parentRoute: typeof MasterAdminRoute
     }
+    '/master-admin/verifications': {
+      id: '/master-admin/verifications'
+      path: '/verifications'
+      fullPath: '/master-admin/verifications'
+      preLoaderRoute: typeof MasterAdminVerificationsRouteImport
+      parentRoute: typeof MasterAdminRoute
+    }
     '/master-admin_/login': {
       id: '/master-admin_/login'
       path: '/master-admin/login'
@@ -1663,6 +1808,20 @@ declare module '@tanstack/react-router' {
       path: '/api/orders'
       fullPath: '/api/orders/'
       preLoaderRoute: typeof ApiOrdersIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/otp/send': {
+      id: '/api/otp/send'
+      path: '/api/otp/send'
+      fullPath: '/api/otp/send'
+      preLoaderRoute: typeof ApiOtpSendRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/otp/verify': {
+      id: '/api/otp/verify'
+      path: '/api/otp/verify'
+      fullPath: '/api/otp/verify'
+      preLoaderRoute: typeof ApiOtpVerifyRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/buy/vehicle/$id': {
@@ -1722,9 +1881,11 @@ interface MasterAdminRouteChildren {
   MasterAdminOrdersRoute: typeof MasterAdminOrdersRoute
   MasterAdminPartnersRoute: typeof MasterAdminPartnersRoute
   MasterAdminPartsRoute: typeof MasterAdminPartsRoute
+  MasterAdminPayoutsRoute: typeof MasterAdminPayoutsRoute
   MasterAdminSettingsRoute: typeof MasterAdminSettingsRoute
   MasterAdminTrackerRoute: typeof MasterAdminTrackerRoute
   MasterAdminVehicleApprovalsRoute: typeof MasterAdminVehicleApprovalsRoute
+  MasterAdminVerificationsRoute: typeof MasterAdminVerificationsRoute
   MasterAdminIndexRoute: typeof MasterAdminIndexRoute
 }
 
@@ -1742,9 +1903,11 @@ const MasterAdminRouteChildren: MasterAdminRouteChildren = {
   MasterAdminOrdersRoute: MasterAdminOrdersRoute,
   MasterAdminPartnersRoute: MasterAdminPartnersRoute,
   MasterAdminPartsRoute: MasterAdminPartsRoute,
+  MasterAdminPayoutsRoute: MasterAdminPayoutsRoute,
   MasterAdminSettingsRoute: MasterAdminSettingsRoute,
   MasterAdminTrackerRoute: MasterAdminTrackerRoute,
   MasterAdminVehicleApprovalsRoute: MasterAdminVehicleApprovalsRoute,
+  MasterAdminVerificationsRoute: MasterAdminVerificationsRoute,
   MasterAdminIndexRoute: MasterAdminIndexRoute,
 }
 
@@ -1786,6 +1949,7 @@ const rootRouteChildren: RootRouteChildren = {
   ResetPasswordRoute: ResetPasswordRoute,
   RoadsideAssistanceRoute: RoadsideAssistanceRoute,
   RtoRoute: RtoRoute,
+  RtoPolicyRoute: RtoPolicyRoute,
   ScrapRoute: ScrapRoute,
   SearchRoute: SearchRoute,
   SellYourCarRoute: SellYourCarRoute,
@@ -1795,12 +1959,15 @@ const rootRouteChildren: RootRouteChildren = {
   TrackRoute: TrackRoute,
   ValueRoute: ValueRoute,
   WarrantyRoute: WarrantyRoute,
+  WarrantyPolicyRoute: WarrantyPolicyRoute,
   WarrantyRsaRoute: WarrantyRsaRoute,
   WorkshopRoute: WorkshopRoute,
   WorkshopLoginRoute: WorkshopLoginRoute,
   ApiSplatRoute: ApiSplatRoute,
   ApiAdLeadRoute: ApiAdLeadRoute,
+  ApiRazorpayWebhookRoute: ApiRazorpayWebhookRoute,
   ApiSendEmailRoute: ApiSendEmailRoute,
+  ApiWorkshopOtpRoute: ApiWorkshopOtpRoute,
   BuyBikesRoute: BuyBikesRoute,
   BuyBusesRoute: BuyBusesRoute,
   BuyOffersRoute: BuyOffersRoute,
@@ -1814,6 +1981,8 @@ const rootRouteChildren: RootRouteChildren = {
   MasterAdminLoginRoute: MasterAdminLoginRoute,
   BuyIndexRoute: BuyIndexRoute,
   CarsIndexRoute: CarsIndexRoute,
+  ApiOtpSendRoute: ApiOtpSendRoute,
+  ApiOtpVerifyRoute: ApiOtpVerifyRoute,
   BuyVehicleIdRoute: BuyVehicleIdRoute,
   ApiOrdersIndexRoute: ApiOrdersIndexRoute,
   ApiOrdersIdReportIssueRoute: ApiOrdersIdReportIssueRoute,

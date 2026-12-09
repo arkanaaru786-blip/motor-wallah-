@@ -24,11 +24,18 @@ import {
 } from "lucide-react";
 
 import { relativeTime, rupees } from "@/lib/dealer-format";
+import {
+  enquiryTat,
+  matchesWorkshop,
+  workshopProfile,
+  workshopRating,
+} from "@/lib/workshop-services";
 import { ensureWorkshopPartsOrder, partsOrderForEnquiry } from "@/lib/partner-data";
 import type { PartnerSession } from "@/lib/partner-session";
 import {
   acceptEnquiry,
   addRepairItem,
+  allWorkshopEnquiries,
   addReplaceItem,
   ENQUIRY_CHIP,
   estimateTotals,
@@ -84,11 +91,19 @@ export function WorkshopEnquiries({
   const [flash, setFlash] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const rows = useMemo(
-    () => workshopEnquiries(session.partnerId),
+  const profile = workshopProfile(session.partnerId);
+
+  const rows = useMemo(() => {
+    const own = workshopEnquiries(session.partnerId);
+    // Unclaimed work is filtered to this workshop's level, skills and vehicle
+    // categories, so a Quick-wash desk never sees an engine overhaul.
+    return own.filter(
+      (row) => row.partnerId !== null || matchesWorkshop(profile, row),
+    );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [session.partnerId, version],
-  );
+  }, [session.partnerId, version, profile?.updatedAt]);
+
+  const rating = workshopRating(session.partnerId, allWorkshopEnquiries());
 
   const visible = rows.filter((row) => {
     if (
@@ -235,6 +250,19 @@ export function WorkshopEnquiries({
             {delivered} completed · online payment verified, vehicle received for service.
           </footer>
         </article>
+        <article className="mw-dealer-kpi" data-testid="workshop-rating">
+          <header>
+            <span className="mw-dealer-kpi-icon">
+              <ShieldCheck size={16} />
+            </span>
+            <span className="mw-dealer-kpi-label">On-time rating</span>
+          </header>
+          <strong className="mw-dealer-kpi-value">{rating.rating.toFixed(1)}/5</strong>
+          <footer>
+            {rating.jobs} delivered · {rating.breached} past the service TAT. Each late job costs
+            0.2 stars.
+          </footer>
+        </article>
       </section>
 
       {visible.length === 0 ? (
@@ -267,6 +295,19 @@ export function WorkshopEnquiries({
               <div className="mw-enq-card-body">
                 <h2>{departmentLabel(enquiry)}</h2>
                 <p className="mw-enq-service">{enquiry.serviceType}</p>
+                <p
+                  className="mw-dealer-field-hint"
+                  data-testid={`enquiry-tat-${enquiry.id}`}
+                >
+                  TAT {enquiryTat(enquiry).standardTat} (set by the service) · due{" "}
+                  {new Date(enquiryTat(enquiry).dueAt).toLocaleString("en-IN", {
+                    day: "2-digit",
+                    month: "short",
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })}{" "}
+                  · {enquiryTat(enquiry).label}
+                </p>
                 <div className="mw-enq-vehicle">
                   <strong>{enquiry.vehicleNumber}</strong>
                   <span>
@@ -1057,6 +1098,10 @@ function ApprovalPanel({
   onDone: (message: string) => void;
 }) {
   const [otp, setOtp] = useState("");
+  /** OTP checks go to the server, so their results arrive as promises. */
+  const runOtp = async (action: Promise<EnquiryResult>, message: string) => {
+    run(await action, message);
+  };
   const lockedAmount = enquiry.approval.lockedTotal ?? estimateTotals(enquiry).total;
 
   if (enquiry.payment.status === "Paid") {
@@ -1165,7 +1210,7 @@ function ApprovalPanel({
             className="mw-dealer-btn is-primary"
             disabled={otp.length !== 4}
             onClick={() =>
-              run(
+              void runOtp(
                 verifyEnquiryOtp(session.partnerId, enquiry.id, otp),
                 "OTP verified. The estimate is locked and the customer can pay online.",
               )
@@ -1222,6 +1267,10 @@ function DeliveryPanel({
   onDone: (message: string) => void;
 }) {
   const [otp, setOtp] = useState("");
+  /** OTP checks go to the server, so their results arrive as promises. */
+  const runOtp = async (action: Promise<EnquiryResult>, message: string) => {
+    run(await action, message);
+  };
   const order = partsOrderForEnquiry(enquiry.id);
   const orderId = order?.id ?? null;
   const needsParts = enquiry.checklist.replaceItems.length > 0;
@@ -1454,7 +1503,7 @@ function DeliveryPanel({
                   className="mw-dealer-btn is-primary"
                   disabled={otp.length !== 4}
                   onClick={() =>
-                    run(
+                    void runOtp(
                       verifyFinalOtp(session.partnerId, enquiry.id, otp),
                       "Final OTP verified. Vehicle delivered and job closed.",
                     )

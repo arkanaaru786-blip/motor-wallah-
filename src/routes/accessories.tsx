@@ -99,6 +99,30 @@ export const Route = createFileRoute("/accessories")({
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
+    scripts: [
+      {
+        type: "application/ld+json",
+        children: JSON.stringify({
+          "@context": "https://schema.org",
+          "@type": "Product",
+          name: "Motor Wallah auto parts store",
+          description:
+            "New and used car and bike spare parts, filtered by vehicle, brand, model and year, with prepaid delivery across India.",
+          brand: { "@type": "Brand", name: "Motor Wallah" },
+          category: "Vehicle parts and accessories",
+          image: "https://motorwallahindia.com/images/og-image.png",
+          url: "https://motorwallahindia.com/accessories",
+          offers: {
+            "@type": "AggregateOffer",
+            priceCurrency: "INR",
+            lowPrice: "199",
+            offerCount: "1000",
+            availability: "https://schema.org/InStock",
+            seller: { "@id": "https://motorwallahindia.com/#business" },
+          },
+        }),
+      },
+    ],
   }),
   component: Page,
 });
@@ -400,7 +424,7 @@ function Page() {
 
     if (!inspectOk) {
       return setError(
-        "Please confirm you will open and check the part on delivery — that is what keeps the return open.",
+        "Please confirm you will open and check the part while the delivery partner is present. There is no refund — exchange only at the doorstep.",
       );
     }
 
@@ -1226,24 +1250,28 @@ function Page() {
                   </p>
                 </div>
 
-                {/* Rule 1: the only return is at the door, while the rider waits. */}
+                {/* Auto-parts policy: no refund, doorstep exchange only. */}
                 <div className="mw-parts-policy">
                   <p className="mw-parts-policy-title">
-                    <ShieldCheck size={15} aria-hidden="true" /> Return &amp; exchange policy
+                    <ShieldCheck size={15} aria-hidden="true" /> No refund · exchange at the door
                   </p>
                   <ul>
                     <li>
-                      <strong>Check on delivery.</strong> Open and inspect the part in front of the
-                      delivery partner. Wrong or damaged? Hand it back right there — the order is
-                      marked <em>Returned on Delivery</em> and your refund starts.
+                      <strong>No refund on any part</strong>, new or used. Your remedy is an
+                      exchange at your doorstep.
                     </li>
                     <li>
-                      <strong>No return after delivery.</strong> Once you accept the delivery and
-                      the partner leaves, the return option closes.
+                      <strong>New part:</strong> the parcel must still be sealed and the delivery
+                      partner must still be at your door — then the part can be swapped
+                      hand-to-hand.
                     </li>
                     <li>
-                      <strong>Exchange only.</strong> If the part does not fit or is defective you
-                      can request an exchange, at your shipping cost, subject to shop approval.
+                      <strong>Used part:</strong> exchange hand-to-hand while the delivery partner
+                      is present.
+                    </li>
+                    <li>
+                      <strong>Wrong part:</strong> hand it back to the delivery partner at the door.
+                      No exchange after the partner leaves.
                     </li>
                   </ul>
                   <label className="mw-parts-check">
@@ -1254,7 +1282,10 @@ function Page() {
                       required
                       data-testid="inspect-checkbox"
                     />
-                    <span>I will open and check the part on delivery *</span>
+                    <span>
+                      I will open and check the part while the delivery partner is present. No
+                      refund. Exchange only at the doorstep. *
+                    </span>
                   </label>
                 </div>
 

@@ -10,7 +10,6 @@ import {
   type CustomerGateRequest,
 } from "@/lib/customer-gate";
 import {
-  currentOtpCode,
   OTP_LENGTH,
   createAccount,
   maskMobile,
@@ -50,6 +49,7 @@ function CustomerLoginDialog({ request }: { request: CustomerGateRequest }) {
   const [profile, setProfile] = useState({ name: "", email: "", city: "" });
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
   const close = () => {
     setError(null);
@@ -71,9 +71,12 @@ function CustomerLoginDialog({ request }: { request: CustomerGateRequest }) {
 
   const stepIndex = STEPS.findIndex((item) => item.id === step);
 
-  const handleSend = (event: React.FormEvent) => {
+  const handleSend = async (event: React.FormEvent) => {
     event.preventDefault();
-    const result = sendOtp(mobileInput);
+    if (busy) return;
+    setBusy(true);
+    const result = await sendOtp(mobileInput);
+    setBusy(false);
     if (!result.ok) {
       setError(result.error);
       return;
@@ -81,13 +84,16 @@ function CustomerLoginDialog({ request }: { request: CustomerGateRequest }) {
     setMobile(result.mobile);
     setCode("");
     setError(null);
-    setNotice(`Code ready for ${maskMobile(result.mobile)}. SMS delivery is not configured, so it is shown below.`);
+    setNotice(`${result.message} Sent to ${maskMobile(result.mobile)}.`);
     setStep("otp");
   };
 
-  const handleVerify = (event: React.FormEvent) => {
+  const handleVerify = async (event: React.FormEvent) => {
     event.preventDefault();
-    const result = verifyOtp(code);
+    if (busy) return;
+    setBusy(true);
+    const result = await verifyOtp(mobile, code);
+    setBusy(false);
     if (!result.ok) {
       setError(result.error);
       return;
@@ -192,12 +198,18 @@ function CustomerLoginDialog({ request }: { request: CustomerGateRequest }) {
                 {error}
               </p>
             )}
-            <button type="submit" className="mw-authdlg-cta" data-testid="gate-send-otp">
-              Send OTP <ArrowRight size={16} aria-hidden="true" />
+            <button
+              type="submit"
+              className="mw-authdlg-cta"
+              data-testid="gate-send-otp"
+              disabled={busy}
+            >
+              {busy ? "Sending code…" : "Send OTP"}{" "}
+              <ArrowRight size={16} aria-hidden="true" />
             </button>
             <p className="mw-authdlg-note">
-              SMS delivery is not configured yet, so the code appears here:{" "}
-              <strong>{currentOtpCode() ?? "----"}</strong>. No password is needed.
+              The code is sent by SMS. If SMS login is unavailable, the box tells you — the code is
+              never shown here. No password is needed.
             </p>
           </form>
         )}
@@ -238,8 +250,14 @@ function CustomerLoginDialog({ request }: { request: CustomerGateRequest }) {
                 {error}
               </p>
             )}
-            <button type="submit" className="mw-authdlg-cta" data-testid="gate-verify">
-              Verify &amp; continue <ArrowRight size={16} aria-hidden="true" />
+            <button
+              type="submit"
+              className="mw-authdlg-cta"
+              data-testid="gate-verify"
+              disabled={busy}
+            >
+              {busy ? "Checking code…" : "Verify & continue"}{" "}
+              <ArrowRight size={16} aria-hidden="true" />
             </button>
             <div className="mw-authdlg-row">
               <button

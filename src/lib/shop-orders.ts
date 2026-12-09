@@ -9,15 +9,16 @@ import { replicaRead, replicaWrite } from "@/lib/cloud-store";
  * exchange requests; the customer's dashboard reads the row again to show that
  * tracking ID, the delivery status and the return/exchange state.
  *
- * Return policy (strict, enforced on these rows):
- *  • The customer must tick "I will open and check the part on delivery" at
- *    checkout. If the part is wrong or damaged when it arrives, they hand it
- *    back to the delivery partner and the order becomes "Returned on Delivery"
- *    with a refund initiated.
- *  • Once the delivery is accepted (the rider has left), returns are closed.
- *  • After delivery the customer can only ask for an exchange — if the part does
- *    not fit or is defective — subject to partner approval and at the customer's
- *    shipping cost (see `lib/returns.ts`).
+ * Auto-parts policy (strict, enforced on these rows):
+ *  • NO REFUND on any auto part, new or used. There is no refund button and no
+ *    refund status that can be set.
+ *  • The customer must tick the doorstep-check box at checkout. While the
+ *    delivery partner is at the door (status "out_for_delivery") a new part
+ *    may be swapped only if the parcel is still sealed, a used part may be
+ *    swapped, and a wrong part may be handed back. All of it is hand-to-hand.
+ *  • The moment the partner leaves (status "delivered") the exchange window is
+ *    closed and the part is accepted. Nothing can be returned or exchanged
+ *    after that.
  *
  * Rows live in the on-device replica that every store in this project uses (and
  * behind it, the Supabase `app_records` copy), so a browser that clears its
@@ -31,6 +32,7 @@ export const SHOP_ORDER_STATUSES = [
   "confirmed",
   "packed",
   "shipped",
+  "out_for_delivery",
   "delivered",
   "returned",
   "cancelled",
@@ -61,6 +63,7 @@ export type ShopOrderFitter = {
   confirmedAt: string | null;
 };
 
+/** Kept for old rows only: the parts policy has no refund path. */
 export type RefundStatus = "None" | "Initiated" | "Refunded";
 
 export type ShopOrder = {
@@ -229,20 +232,21 @@ export function setShopOrderStatus(id: string, status: ShopOrderStatus): ShopOrd
 }
 
 /**
- * Rule 1 — the customer opened the part at the door and handed it back. The
- * order becomes "Returned on Delivery" and a refund is initiated.
+ * Wrong part handed back to the delivery partner at the door.
+ *
+ * Allowed only while the partner is present ("out_for_delivery"). There is no
+ * refund: the part goes back with the rider and the order is closed as
+ * "Returned on Delivery".
  */
 export function returnOnDelivery(id: string): ShopOrderResult {
   return update(id, (order, now) => {
     if (order.status === "returned") return order;
-    if (isReturnClosed(order)) {
-      return order;
-    }
+    if (order.status !== "out_for_delivery") return order;
     return {
       ...order,
       status: "returned",
       returnedOnDeliveryAt: now,
-      refundStatus: "Initiated",
+      refundStatus: "None",
       updatedAt: now,
       history: [...order.history, { status: "returned", at: now }],
     };
@@ -260,13 +264,9 @@ export function acceptDelivery(id: string): ShopOrderResult {
   }));
 }
 
-/** Partner desk: the refund for a returned-on-delivery order has been paid out. */
-export function settleRefund(id: string): ShopOrderResult {
-  return update(id, (order, now) => {
-    if (order.refundStatus === "None") return order;
-    return { ...order, refundStatus: "Refunded", updatedAt: now };
-  });
-}
+/** The delivery partner is at the customer's door: the exchange window is open. */
+export const isAtDoorstep = (order: ShopOrder): boolean =>
+  order.status === "out_for_delivery";
 
 /**
  * Manual delivery tracking: a courier consignment number, or the shared

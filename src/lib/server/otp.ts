@@ -1,0 +1,306 @@
+/**
+ * Server-side one-time-password service.
+ *
+ * Codes are generated on the server, stored as a salted SHA-256 hash with a
+ * five-minute expiry, and never returned to the browser. The only way a code
+ * reaches a person is the SMS provider configured with `OTP_PROVIDER_URL` and
+ * `OTP_PROVIDER_KEY` (server-only environment variables).
+ *
+ * When those variables are absent the service refuses to issue a code and says
+ * "OTP service not configured". It never prints a code on screen as a
+ * stand-in — that was the previous behaviour and it let anyone who typed a
+ * number sign in as that number.
+ */
+import { serverEnv } from "@/lib/email";
+import {
+  consumeRateLimit,
+  deleteKey,
+  getJson,
+  randomDigits,
+  safeEqual,
+  setJson,
+  sha256Hex,
+} from "@/lib/server/store";
+
+export const CUSTOMER_OTP_LENGTH = 6;
+export const CUSTOMER_OTP_TTL_SECONDS = 5 * 60;
+export const WORKSHOP_OTP_LENGTH = 4;
+export const WORKSHOP_OTP_TTL_SECONDS = 30 * 60;
+
+/** Five requests per mobile per ten minutes, per the audit's requirement. */
+export const OTP_SEND_LIMIT = 5;
+export const OTP_VERIFY_LIMIT = 5;
+export const OTP_WINDOW_SECONDS = 10 * 60;
+
+type OtpRecord = {
+  hash: string;
+  salt: string;
+  expiresAt: number;
+  attempts: number;
+};
+
+const normaliseMobile = (raw: string) => {
+  const digits = raw.replace(/\D/g, "");
+  if (digits.length === 12 && digits.startsWith("91")) return digits.slice(2);
+  if (digits.length === 11 && digits.startsWith("0")) return digits.slice(1);
+  return digits;
+};
+
+const mobileOk = (mobile: string) => /^[6-9]\d{9}$/.test(mobile);
+
+export function otpProviderConfigured(): boolean {
+  return Boolean(serverEnv("OTP_PROVIDER_URL") && serverEnv("OTP_PROVIDER_KEY"));
+}
+
+/**
+ * Send one code through the configured SMS provider. No provider key is
+ * printed, logged or put in the response — only a success flag comes back.
+ */
+async function sendThroughProvider(mobile: string, code: string): Promise<{ ok: boolean; error?: string }> {
+  const url = serverEnv("OTP_PROVIDER_URL");
+  const key = serverEnv("OTP_PROVIDER_KEY");
+  if (!url || !key) {
+    return { ok: false, error: "OTP service not configured." };
+  }
+  try {
+    const response = await fetch(url, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${key}`,
+      },
+      body: JSON.stringify({
+        to: `91${mobile}`,
+        channel: "sms",
+        message: `${code} is your Motor Wallah verification code. It expires in 5 minutes. Never share it.`,
+      }),
+    });
+    if (!response.ok) {
+      return { ok: false, error: "The SMS provider rejected the message. Try again shortly." };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, error: "Could not reach the SMS provider. Try again shortly." };
+  }
+}
+
+export type OtpIssueResult =
+  | {
+      ok: true;
+      sent: true;
+      expiresInSeconds: number;
+      /**
+       * Only ever set for the workshop handover when no SMS provider is
+       * configured: the customer's own tracking page shows it so the demo
+       * handover still works. Customer login OTPs never return a code.
+       */
+      previewCode?: string;
+    }
+  | { ok: false; status: number; error: string; retryAfterSeconds?: number };
+
+/** Issue a customer login code. Rate limited per mobile number. */
+export async function issueCustomerOtp(rawMobile: string): Promise<OtpIssueResult> {
+  const mobile = normaliseMobile(rawMobile);
+  if (!mobileOk(mobile)) {
+    return { ok: false, status: 400, error: "Enter a valid 10-digit mobile number." };
+  }
+
+  const limit = await consumeRateLimit(`otp:send:${mobile}`, OTP_SEND_LIMIT, OTP_WINDOW_SECONDS);
+  if (!limit.allowed) {
+    return {
+      ok: false,
+      status: 429,
+      error: "Too many OTP requests for this number. Wait ten minutes and try again.",
+      retryAfterSeconds: limit.retryAfterSeconds,
+    };
+  }
+
+  // Check configuration before generating, so a misconfigured server never
+  // stores a code that can never be delivered.
+  if (!otpProviderConfigured()) {
+    return {
+      ok: false,
+      status: 503,
+      error:
+        "OTP service not configured. SMS login is unavailable until the OTP provider keys are set on the server.",
+    };
+  }
+
+  const code = randomDigits(CUSTOMER_OTP_LENGTH);
+  const salt = crypto.randomUUID();
+  const record: OtpRecord = {
+    hash: await sha256Hex(`${salt}:${code}`),
+    salt,
+    expiresAt: Date.now() + CUSTOMER_OTP_TTL_SECONDS * 1000,
+    attempts: 0,
+  };
+  await setJson(`otp:customer:${mobile}`, record, CUSTOMER_OTP_TTL_SECONDS);
+
+  const delivered = await sendThroughProvider(mobile, code);
+  if (!delivered.ok) {
+    await deleteKey(`otp:customer:${mobile}`);
+    return { ok: false, status: 502, error: delivered.error ?? "Could not send the code." };
+  }
+  return { ok: true, sent: true, expiresInSeconds: CUSTOMER_OTP_TTL_SECONDS };
+}
+
+export type OtpVerifyResult = { ok: true } | { ok: false; status: number; error: string };
+
+/** Verify a customer login code. Five wrong tries close the code. */
+export async function verifyCustomerOtp(rawMobile: string, rawCode: string): Promise<OtpVerifyResult> {
+  const mobile = normaliseMobile(rawMobile);
+  if (!mobileOk(mobile)) {
+    return { ok: false, status: 400, error: "Enter a valid 10-digit mobile number." };
+  }
+  const code = rawCode.replace(/\D/g, "");
+  if (code.length !== CUSTOMER_OTP_LENGTH) {
+    return { ok: false, status: 400, error: `Enter the ${CUSTOMER_OTP_LENGTH}-digit code.` };
+  }
+
+  const limit = await consumeRateLimit(`otp:verify:${mobile}`, OTP_VERIFY_LIMIT, OTP_WINDOW_SECONDS);
+  if (!limit.allowed) {
+    return {
+      ok: false,
+      status: 429,
+      error: "Too many wrong attempts. Request a new code in ten minutes.",
+    };
+  }
+
+  const key = `otp:customer:${mobile}`;
+  const record = await getJson<OtpRecord>(key);
+  if (!record || record.expiresAt <= Date.now()) {
+    await deleteKey(key);
+    return { ok: false, status: 400, error: "That code has expired. Request a new one." };
+  }
+
+  const match = safeEqual(await sha256Hex(`${record.salt}:${code}`), record.hash);
+  if (!match) {
+    record.attempts += 1;
+    if (record.attempts >= OTP_VERIFY_LIMIT) {
+      await deleteKey(key);
+      return { ok: false, status: 400, error: "Too many wrong attempts. Request a new code." };
+    }
+    const left = OTP_VERIFY_LIMIT - record.attempts;
+    await setJson(key, record, Math.max(1, Math.ceil((record.expiresAt - Date.now()) / 1000)));
+    return { ok: false, status: 400, error: `That code is not correct. ${left} tries left.` };
+  }
+
+  await deleteKey(key);
+  return { ok: true };
+}
+
+/* ------------------------------------------------------ workshop handover */
+
+export type WorkshopOtpPurpose = "approval" | "final";
+
+const workshopKey = (enquiryId: string, purpose: WorkshopOtpPurpose) =>
+  `otp:workshop:${purpose}:${enquiryId}`;
+
+/**
+ * Issue the random 4-digit handover / approval code for one booking. The code
+ * stays on the server; the customer's tracking page only learns that a code was
+ * issued, and the workshop can only confirm it by calling verify.
+ */
+export async function issueWorkshopOtp(
+  enquiryId: string,
+  purpose: WorkshopOtpPurpose,
+  mobile: string,
+): Promise<OtpIssueResult> {
+  if (!/^MW-ENQ-\d+$/.test(enquiryId)) {
+    return { ok: false, status: 400, error: "That booking reference is not valid." };
+  }
+  const normalised = normaliseMobile(mobile);
+  if (!mobileOk(normalised)) {
+    return { ok: false, status: 400, error: "Enter the mobile number used for the booking." };
+  }
+
+  const limit = await consumeRateLimit(
+    `workshop-otp:${enquiryId}:${purpose}`,
+    OTP_SEND_LIMIT,
+    OTP_WINDOW_SECONDS,
+  );
+  if (!limit.allowed) {
+    return {
+      ok: false,
+      status: 429,
+      error: "Too many codes requested for this booking. Wait ten minutes.",
+      retryAfterSeconds: limit.retryAfterSeconds,
+    };
+  }
+
+  const code = randomDigits(WORKSHOP_OTP_LENGTH);
+  const salt = crypto.randomUUID();
+  await setJson(
+    workshopKey(enquiryId, purpose),
+    {
+      hash: await sha256Hex(`${salt}:${code}`),
+      salt,
+      mobile: normalised,
+      expiresAt: Date.now() + WORKSHOP_OTP_TTL_SECONDS * 1000,
+      attempts: 0,
+    } satisfies OtpRecord & { mobile: string },
+    WORKSHOP_OTP_TTL_SECONDS,
+  );
+
+  // For the workshop handover the code must reach the customer, not the desk.
+  if (otpProviderConfigured()) {
+    const delivered = await sendThroughProvider(normalised, code);
+    if (!delivered.ok) {
+      await deleteKey(workshopKey(enquiryId, purpose));
+      return { ok: false, status: 502, error: delivered.error ?? "Could not send the code." };
+    }
+    return { ok: true, sent: true, expiresInSeconds: WORKSHOP_OTP_TTL_SECONDS };
+  }
+
+  // No SMS provider: hand the preview to the customer's own tracking page so
+  // the handover can still finish. The code is still random, hashed at rest and
+  // checked only on the server.
+  return {
+    ok: true,
+    sent: true,
+    expiresInSeconds: WORKSHOP_OTP_TTL_SECONDS,
+    previewCode: code,
+  };
+}
+
+/** Verify a workshop approval / handover code against the server record. */
+export async function verifyWorkshopOtp(
+  enquiryId: string,
+  purpose: WorkshopOtpPurpose,
+  rawCode: string,
+): Promise<OtpVerifyResult> {
+  const code = rawCode.replace(/\D/g, "");
+  if (code.length !== WORKSHOP_OTP_LENGTH) {
+    return { ok: false, status: 400, error: "Enter the 4-digit code." };
+  }
+
+  const limit = await consumeRateLimit(
+    `workshop-otp-verify:${enquiryId}:${purpose}`,
+    OTP_VERIFY_LIMIT,
+    OTP_WINDOW_SECONDS,
+  );
+  if (!limit.allowed) {
+    return { ok: false, status: 429, error: "Too many wrong attempts. Ask for a new code later." };
+  }
+
+  const key = workshopKey(enquiryId, purpose);
+  const record = await getJson<OtpRecord & { mobile: string }>(key);
+  if (!record || record.expiresAt <= Date.now()) {
+    await deleteKey(key);
+    return { ok: false, status: 400, error: "That code has expired. Ask the customer for a new one." };
+  }
+
+  const match = safeEqual(await sha256Hex(`${record.salt}:${code}`), record.hash);
+  if (!match) {
+    record.attempts += 1;
+    if (record.attempts >= OTP_VERIFY_LIMIT) {
+      await deleteKey(key);
+      return { ok: false, status: 400, error: "Too many wrong attempts. Ask for a new code." };
+    }
+    await setJson(key, record, Math.max(1, Math.ceil((record.expiresAt - Date.now()) / 1000)));
+    return { ok: false, status: 400, error: "That code is not correct. Ask the customer to read it again." };
+  }
+
+  await deleteKey(key);
+  return { ok: true };
+}

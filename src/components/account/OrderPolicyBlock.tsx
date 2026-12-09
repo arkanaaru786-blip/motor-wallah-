@@ -2,18 +2,21 @@ import { useState } from "react";
 import { CheckCircle2, Info, RotateCcw, ShieldCheck } from "lucide-react";
 
 import type { Order } from "@/lib/orders-api";
-import { EXCHANGE_REASONS, EXCHANGE_SHIPPING_FEE } from "@/lib/returns";
+import { EXCHANGE_REASONS } from "@/lib/returns";
 import { acceptDelivery, returnOnDelivery } from "@/lib/shop-orders";
 
 /**
- * The strict return / exchange policy, on the customer's order card.
+ * The auto-parts doorstep policy, on the customer's order card.
  *
- * Rule 1 — while the delivery is in the customer's hands they can hand the part
- * back to the rider; the order becomes "Returned on Delivery" and the refund is
- * initiated.
- * Rule 2 — once the delivery is accepted, returns are closed for good.
- * Rule 3 — after delivery only an exchange is possible (does not fit / defective),
- * at the customer's shipping cost, subject to partner approval.
+ * NO REFUND, on any part, new or used.
+ * Exchange is possible only while the delivery partner is at the door
+ * (order status `out_for_delivery`):
+ *  – new part: only if the parcel is still sealed;
+ *  – used part: hand-to-hand swap;
+ *  – wrong part: hand it back to the partner before they leave.
+ *
+ * Once the order is delivered the exchange window is closed and the part is
+ * accepted. There is no button after that.
  */
 export function OrderPolicyBlock({
   order,
@@ -34,6 +37,8 @@ export function OrderPolicyBlock({
 
   const exchange = policy.exchange;
   const returned = Boolean(policy.returnedOnDeliveryAt) || order.status === "returned";
+  const atDoorstep = order.status === "out_for_delivery";
+  const closed = order.status === "delivered" || returned || order.status === "cancelled";
 
   const handBack = () => {
     const result = returnOnDelivery(order.id);
@@ -43,7 +48,7 @@ export function OrderPolicyBlock({
     }
     setError(null);
     onAction(
-      `${order.order_ref || order.id} marked Returned on Delivery — the refund has been initiated to your payment method.`,
+      `${order.order_ref || order.id} returned to the delivery partner at your door. No refund is due — the parts policy is exchange only.`,
     );
   };
 
@@ -54,9 +59,7 @@ export function OrderPolicyBlock({
       return;
     }
     setError(null);
-    onAction(
-      `${order.order_ref || order.id} delivery accepted. Returns are now closed — you can still request an exchange if the part does not fit.`,
-    );
+    onAction(`${order.order_ref || order.id} accepted. The exchange window is now closed.`);
   };
 
   const requestExchange = async () => {
@@ -74,26 +77,26 @@ export function OrderPolicyBlock({
   return (
     <div className="mw-order-policy" data-testid="order-policy">
       <p className="mw-order-policy-title">
-        <ShieldCheck size={14} aria-hidden="true" /> Check-on-delivery policy
+        <ShieldCheck size={14} aria-hidden="true" /> Doorstep check policy — no refund, exchange
+        only
       </p>
 
       {returned ? (
         <p className="mw-order-policy-line" data-testid="order-returned">
-          <RotateCcw size={13} aria-hidden="true" /> Returned on Delivery ·{" "}
-          {policy.refundStatus === "Refunded"
-            ? "refund paid back to your payment method."
-            : "refund initiated to your payment method."}
+          <RotateCcw size={13} aria-hidden="true" /> Returned to the delivery partner at the door.
+          No refund — auto parts are exchange only.
         </p>
-      ) : policy.returnClosed ? (
+      ) : closed ? (
         <p className="mw-order-policy-line" data-testid="order-return-closed">
-          <Info size={13} aria-hidden="true" /> Delivery accepted — returns are closed. Exchange
-          only, at your shipping cost.
+          <Info size={13} aria-hidden="true" /> Exchange window closed — part accepted. No refund
+          and no exchange after the delivery partner leaves.
         </p>
-      ) : (
+      ) : atDoorstep ? (
         <>
           <p className="mw-order-policy-line" data-testid="order-return-open">
-            <Info size={13} aria-hidden="true" /> Return window open: open and check the part in
-            front of the delivery partner. Wrong or damaged? Hand it back right there.
+            <Info size={13} aria-hidden="true" /> The delivery partner is at your door. Check the
+            part now: a sealed new part can be swapped, a used part can be swapped hand-to-hand,
+            and a wrong part can go back with the rider. Nothing can be exchanged once they leave.
           </p>
           <div className="mw-order-policy-actions">
             <button
@@ -102,7 +105,7 @@ export function OrderPolicyBlock({
               onClick={handBack}
               data-testid="order-return-delivery"
             >
-              <RotateCcw size={14} aria-hidden="true" /> Wrong or damaged — return on delivery
+              <RotateCcw size={14} aria-hidden="true" /> Wrong part — return to delivery partner
             </button>
             <button
               type="button"
@@ -110,22 +113,26 @@ export function OrderPolicyBlock({
               onClick={keepIt}
               data-testid="order-accept-delivery"
             >
-              <CheckCircle2 size={14} aria-hidden="true" /> Delivery accepted, part is fine
+              <CheckCircle2 size={14} aria-hidden="true" /> Part is correct — accept delivery
             </button>
           </div>
         </>
+      ) : (
+        <p className="mw-order-policy-line" data-testid="order-waiting">
+          <Info size={13} aria-hidden="true" /> The exchange window opens when the delivery partner
+          reaches your door.
+        </p>
       )}
 
       {exchange ? (
         <p className="mw-order-policy-line" data-testid="order-exchange-status">
-          Exchange request: <strong>{exchange.reason}</strong> · {exchange.status} · you pay{" "}
-          {`₹${exchange.shippingFee}`} return shipping
+          Doorstep exchange: <strong>{exchange.reason}</strong> · {exchange.status}
           {exchange.partnerNote ? ` · shop says: ${exchange.partnerNote}` : ""}
         </p>
-      ) : policy.returnClosed && !returned ? (
+      ) : atDoorstep ? (
         <div className="mw-order-exchange" data-testid="order-exchange-form">
           <label className="mw-order-field">
-            <span>Request an exchange</span>
+            <span>Swap this part at the door</span>
             <select
               value={reason}
               onChange={(event) => setReason(event.target.value)}
@@ -150,8 +157,8 @@ export function OrderPolicyBlock({
             />
           </label>
           <p className="mw-order-policy-line">
-            <Info size={13} aria-hidden="true" /> Exchange only — you pay{" "}
-            {`₹${EXCHANGE_SHIPPING_FEE}`} return shipping. The shop approves or rejects the request.
+            <Info size={13} aria-hidden="true" /> New parts must still be sealed. No refund — the
+            partner swaps the part at the door or takes it back.
           </p>
           <button
             type="button"
@@ -160,7 +167,7 @@ export function OrderPolicyBlock({
             disabled={busy}
             data-testid="order-exchange-submit"
           >
-            {busy ? "Sending request…" : "Request exchange"}
+            {busy ? "Sending request…" : "Request doorstep exchange"}
           </button>
         </div>
       ) : null}

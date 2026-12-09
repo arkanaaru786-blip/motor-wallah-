@@ -108,6 +108,14 @@ const HEADINGS: Record<string, { title: string; subtitle: string }> = {
     title: "Ad Leads",
     subtitle: "Every customer who clicked an advertisement — call, WhatsApp or forward the lead.",
   },
+  payouts: {
+    title: "Payouts & Commission",
+    subtitle: "Commission per department — Parts, Decor, Service and Finance — with partner payouts.",
+  },
+  verifications: {
+    title: "Workshop KYC",
+    subtitle: "Workshop verification queue: pending profiles move to verified before they take jobs.",
+  },
   settings: {
     title: "Site Settings",
     subtitle: "The support number and inbox shown across the public site.",
@@ -129,6 +137,8 @@ function headingFor(pathname: string) {
   if (pathname.startsWith("/master-admin/job-vacancies")) return HEADINGS["job-vacancies"]!;
   if (pathname.startsWith("/master-admin/banners")) return HEADINGS["banners"]!;
   if (pathname.startsWith("/master-admin/ad-leads")) return HEADINGS["ad-leads"]!;
+  if (pathname.startsWith("/master-admin/payouts")) return HEADINGS["payouts"]!;
+  if (pathname.startsWith("/master-admin/verifications")) return HEADINGS["verifications"]!;
   if (pathname.startsWith("/master-admin/settings")) return HEADINGS["settings"]!;
   return HEADINGS["overview"]!;
 }

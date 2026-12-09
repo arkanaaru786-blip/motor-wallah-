@@ -9,5 +9,9 @@
     "directory": "dist",
     "binding": "ASSETS"
   },
-  "observability": { "enabled": true }
+  "observability": { "enabled": true },
+  // Shared store for OTP hashes, rate limits and webhook idempotency.
+  // Create it with: wrangler kv namespace create OTP_KV
+  // then paste the returned id below and remove these comments.
+  // "kv_namespaces": [{ "binding": "OTP_KV", "id": "<namespace-id>" }]
 }

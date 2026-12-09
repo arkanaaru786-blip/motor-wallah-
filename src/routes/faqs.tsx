@@ -8,6 +8,22 @@ const TITLE = "Frequently Asked Questions | Motor Wallah";
 const DESCRIPTION =
   "Answers to the questions we hear most — how to sell a car on Motor Wallah, inspections, finance, insurance, RTO transfer, service bookings, parts returns, warranty and support.";
 
+/** Three high-intent questions, in the shape Google reads for FAQ rich results. */
+const FAQ_SCHEMA = [
+  {
+    q: "How do I sell my car on Motor Wallah?",
+    a: "Enter the registration number, make, model, year, kilometres and expected price on the Sell page, upload photos and RC copies, and our team reviews the details, arranges an inspection and confirms an offer.",
+  },
+  {
+    q: "Is the inspection free, and what does it cover?",
+    a: "Inspection is free when you sell or exchange a vehicle through Motor Wallah. It covers engine, transmission, suspension, brakes, electricals, structure, tyres, interiors and a road test.",
+  },
+  {
+    q: "Can I exchange my old vehicle for another one?",
+    a: "Yes. Use the Exchange flow to describe your current vehicle and pick the category you want. We value the old vehicle and adjust that value against the new one.",
+  },
+];
+
 export const Route = createFileRoute("/faqs")({
   head: () => ({
     meta: [
@@ -17,6 +33,20 @@ export const Route = createFileRoute("/faqs")({
       { property: "og:description", content: DESCRIPTION },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
+    ],
+    scripts: [
+      {
+        type: "application/ld+json",
+        children: JSON.stringify({
+          "@context": "https://schema.org",
+          "@type": "FAQPage",
+          mainEntity: FAQ_SCHEMA.map((item) => ({
+            "@type": "Question",
+            name: item.q,
+            acceptedAnswer: { "@type": "Answer", text: item.a },
+          })),
+        }),
+      },
     ],
   }),
   component: Page,

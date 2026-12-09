@@ -2,29 +2,17 @@ import { useEffect, useState } from "react";
 import { CheckCircle2, RotateCcw, ShieldAlert, Truck, X } from "lucide-react";
 
 import { rupees, relativeTime } from "@/lib/dealer-format";
-import {
-  EXCHANGE_SHIPPING_FEE,
-  decideExchange,
-  readExchangeRequests,
-  type ExchangeRequest,
-} from "@/lib/returns";
-import {
-  readShopOrders,
-  settleRefund,
-  statusLabel,
-  totalOf,
-  type ShopOrder,
-} from "@/lib/shop-orders";
+import { decideExchange, readExchangeRequests, type ExchangeRequest } from "@/lib/returns";
+import { readShopOrders, statusLabel, totalOf, type ShopOrder } from "@/lib/shop-orders";
 
 /**
- * Returns & exchanges — the strict policy desk.
+ * Doorstep policy desk for the parts partner.
  *
- * Two queues:
- *  • **Returned on delivery** — the customer opened the parcel in front of the
- *    rider and handed it back. The refund is already initiated; the shop marks it
- *    settled once the money is back with the customer.
- *  • **Exchange requests** — after an accepted delivery this is the only remedy.
- *    The customer pays the return shipping, and the shop approves or rejects.
+ * Two queues, NO refunds:
+ *  • Returned at the door — the customer handed the wrong part back to the rider
+ *    while they were still present. The order is closed; no money moves.
+ *  • Doorstep exchanges — the customer asked for a swap during delivery. The
+ *    shop approves or rejects before the partner leaves.
  */
 export function ReturnsDesk() {
   const [orders, setOrders] = useState<ShopOrder[]>([]);
@@ -39,25 +27,13 @@ export function ReturnsDesk() {
   useEffect(reload, []);
 
   const returned = orders.filter(
-    (order) =>
-      order.itemType === "parts" && (order.status === "returned" || order.refundStatus !== "None"),
+    (order) => order.itemType === "parts" && order.status === "returned",
   );
   const pendingExchanges = exchanges.filter(
     (request) => request.status === "Awaiting partner approval",
   );
 
   const orderFor = (orderId: string) => orders.find((order) => order.id === orderId) ?? null;
-
-  const settle = (order: ShopOrder) => {
-    const result = settleRefund(order.id);
-    if (!result.ok) {
-      setError(result.error);
-      return;
-    }
-    setError(null);
-    setFlash(`Refund for ${order.id} marked as paid back to the customer.`);
-    reload();
-  };
 
   const decide = (request: ExchangeRequest, decision: "Approved" | "Rejected", note: string) => {
     const result = decideExchange(request.id, decision, note);
@@ -68,9 +44,7 @@ export function ReturnsDesk() {
     setError(null);
     setFlash(
       decision === "Approved"
-        ? `Exchange ${request.id} approved — the customer now pays ${rupees(
-            request.shippingFee,
-          )} return shipping.`
+        ? `Exchange ${request.id} approved — swap the part at the doorstep, no refund.`
         : `Exchange ${request.id} rejected — the customer sees your reason.`,
     );
     reload();
@@ -80,11 +54,11 @@ export function ReturnsDesk() {
     <>
       <div className="mw-dealer-head">
         <div>
-          <h1>Returns &amp; exchanges</h1>
+          <h1>Doorstep exchanges</h1>
           <p>
-            Return on delivery is the only return: the customer checks the part at the door and
-            hands it back if it is wrong. After an accepted delivery only an exchange is possible —
-            paid for by the customer and approved by you.
+            Auto parts have no refund, new or used. The only remedy is an exchange at the customer&apos;s
+            door while the delivery partner is present. Once the partner leaves, the part is
+            accepted.
           </p>
         </div>
       </div>
@@ -106,20 +80,20 @@ export function ReturnsDesk() {
             <span className="mw-dealer-kpi-icon">
               <RotateCcw size={16} />
             </span>
-            <span className="mw-dealer-kpi-label">Returned on delivery</span>
+            <span className="mw-dealer-kpi-label">Returned at the door</span>
           </header>
           <strong className="mw-dealer-kpi-value">{returned.length}</strong>
-          <footer>Handed straight back to the rider · refund initiated.</footer>
+          <footer>Handed back to the rider · no refund, exchange only.</footer>
         </article>
         <article className="mw-dealer-kpi">
           <header>
             <span className="mw-dealer-kpi-icon">
               <ShieldAlert size={16} />
             </span>
-            <span className="mw-dealer-kpi-label">Exchange requests</span>
+            <span className="mw-dealer-kpi-label">Doorstep exchanges</span>
           </header>
           <strong className="mw-dealer-kpi-value">{pendingExchanges.length}</strong>
-          <footer>Waiting for your approval · shipping paid by the customer.</footer>
+          <footer>Waiting for your decision · no money moves.</footer>
         </article>
       </section>
 
@@ -127,15 +101,15 @@ export function ReturnsDesk() {
         <div className="mw-dealer-panel-head">
           <div>
             <h2>
-              <Truck size={15} /> Returned on delivery
+              <Truck size={15} /> Returned to the delivery partner
             </h2>
-            <p>Every order the customer refused at the door, with its refund state.</p>
+            <p>Every wrong part the customer handed back at the door.</p>
           </div>
         </div>
 
         {returned.length === 0 ? (
           <p className="mw-dealer-empty" data-testid="returns-empty">
-            No parts have been returned on delivery.
+            No parts have been returned at the door.
           </p>
         ) : (
           <div className="mw-dealer-tablewrap">
@@ -147,8 +121,7 @@ export function ReturnsDesk() {
                   <th scope="col">Items</th>
                   <th scope="col">Amount</th>
                   <th scope="col">Returned</th>
-                  <th scope="col">Refund</th>
-                  <th scope="col" />
+                  <th scope="col">Policy</th>
                 </tr>
               </thead>
               <tbody>
@@ -164,35 +137,13 @@ export function ReturnsDesk() {
                         {order.mobile} · {order.city}
                       </div>
                     </td>
-                    <td>
-                      {order.items.map((item) => `${item.name} ×${item.quantity}`).join(", ")}
-                    </td>
+                    <td>{order.items.map((item) => `${item.name} ×${item.quantity}`).join(", ")}</td>
                     <td className="is-num">{rupees(totalOf(order))}</td>
                     <td className="is-muted">
                       {order.returnedOnDeliveryAt ? relativeTime(order.returnedOnDeliveryAt) : "—"}
                     </td>
                     <td>
-                      <span
-                        className={`mw-dealer-chip ${
-                          order.refundStatus === "Refunded" ? "is-delivered" : "is-pending"
-                        }`}
-                      >
-                        {order.refundStatus === "Refunded" ? "Refunded" : "Initiated"}
-                      </span>
-                    </td>
-                    <td>
-                      {order.refundStatus === "Refunded" ? (
-                        <span className="is-muted">Refund complete</span>
-                      ) : (
-                        <button
-                          type="button"
-                          className="mw-dealer-btn is-small"
-                          onClick={() => settle(order)}
-                          data-testid={`return-settle-${order.id}`}
-                        >
-                          Mark refund paid
-                        </button>
-                      )}
+                      <span className="mw-dealer-chip is-delivered">No refund — closed</span>
                     </td>
                   </tr>
                 ))}
@@ -206,12 +157,9 @@ export function ReturnsDesk() {
         <div className="mw-dealer-panel-head">
           <div>
             <h2>
-              <ShieldAlert size={15} /> Exchange requests
+              <ShieldAlert size={15} /> Doorstep exchange requests
             </h2>
-            <p>
-              Exchange only after delivery · the customer pays {rupees(EXCHANGE_SHIPPING_FEE)}{" "}
-              return shipping.
-            </p>
+            <p>Swaps asked for while your delivery partner was at the customer&apos;s door.</p>
           </div>
         </div>
 
@@ -228,7 +176,6 @@ export function ReturnsDesk() {
                   <th scope="col">Order</th>
                   <th scope="col">Customer</th>
                   <th scope="col">Reason</th>
-                  <th scope="col">Shipping</th>
                   <th scope="col">Status</th>
                   <th scope="col" />
                 </tr>
@@ -281,10 +228,6 @@ function ExchangeRow({
         <strong>{request.reason}</strong>
         {request.note ? <div className="is-muted">{request.note}</div> : null}
       </td>
-      <td className="is-num">
-        {rupees(request.shippingFee)}
-        <div className="is-muted">paid by customer</div>
-      </td>
       <td>
         <span
           className={`mw-dealer-chip ${
@@ -318,7 +261,7 @@ function ExchangeRow({
                 onClick={() => onDecide(request, "Approved", note)}
                 data-testid={`exchange-approve-${request.id}`}
               >
-                <CheckCircle2 size={12} /> Approve
+                <CheckCircle2 size={12} /> Approve swap
               </button>
               <button
                 type="button"

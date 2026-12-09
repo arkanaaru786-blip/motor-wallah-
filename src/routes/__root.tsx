@@ -93,6 +93,23 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
           "Motor Wallah is a marketplace for cars, bikes, 3-wheelers, commercial vehicles and tractors.",
       },
       { name: "author", content: "Motor Wallah" },
+      // Search-console verification, set in the environment. Empty means no tag.
+      ...(import.meta.env["VITE_GOOGLE_SITE_VERIFICATION"]
+        ? [
+            {
+              name: "google-site-verification",
+              content: String(import.meta.env["VITE_GOOGLE_SITE_VERIFICATION"]),
+            },
+          ]
+        : []),
+      ...(import.meta.env["VITE_BING_SITE_VERIFICATION"]
+        ? [
+            {
+              name: "msvalidate.01",
+              content: String(import.meta.env["VITE_BING_SITE_VERIFICATION"]),
+            },
+          ]
+        : []),
       { property: "og:title", content: "Motor Wallah | Every Vehicle. One Marketplace." },
       {
         property: "og:description",
@@ -140,6 +157,39 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { rel: "icon", href: "/images/MW-logo.png", type: "image/png" },
       { rel: "icon", href: "/favicon.ico", type: "image/x-icon" },
       { rel: "apple-touch-icon", href: "/apple-touch-icon.png" },
+    ],
+    // LocalBusiness schema: the search engines need the business identity once,
+    // not on every page.
+    scripts: [
+      {
+        type: "application/ld+json",
+        children: JSON.stringify({
+          "@context": "https://schema.org",
+          "@type": "LocalBusiness",
+          "@id": "https://motorwallahindia.com/#business",
+          name: "Motor Wallah",
+          url: "https://motorwallahindia.com",
+          image: "https://motorwallahindia.com/images/og-image.png",
+          logo: "https://motorwallahindia.com/images/MW-logo.png",
+          description:
+            "Marketplace to buy, sell, exchange, value, finance, insure and service cars, bikes, 3-wheelers, commercial vehicles and tractors in India.",
+          telephone: "+919691938533",
+          email: "care@motorwallah.in",
+          priceRange: "₹₹",
+          address: {
+            "@type": "PostalAddress",
+            addressLocality: "Indore",
+            addressRegion: "Madhya Pradesh",
+            addressCountry: "IN",
+          },
+          areaServed: "IN",
+          sameAs: [
+            "https://www.instagram.com/",
+            "https://www.facebook.com/",
+            "https://www.youtube.com/",
+          ],
+        }),
+      },
     ],
   }),
   shellComponent: RootShell,

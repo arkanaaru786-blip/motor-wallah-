@@ -35,7 +35,7 @@ import { ChatThreadView, BUYER_QUICK_REPLIES } from "@/components/chat/ChatThrea
 import { OrderPolicyBlock } from "@/components/account/OrderPolicyBlock";
 import { NotificationPermissionButton } from "@/components/notify/NotificationPermissionButton";
 import { useChatInbox, useUnreadChats } from "@/lib/live-chat";
-import { EXCHANGE_SHIPPING_FEE, requestExchange, type ExchangeReason } from "@/lib/returns";
+import { requestExchange, type ExchangeReason } from "@/lib/returns";
 import {
   dashboardCounts,
   deleteOwnListing,
@@ -994,7 +994,7 @@ function OrdersTab() {
     if (!result.ok) return result.error;
     await refreshOrders();
     setNotice(
-      `Exchange requested for ${input.orderId} — you pay ₹${EXCHANGE_SHIPPING_FEE} return shipping once the shop approves.`,
+      `Doorstep exchange requested for ${input.orderId} — the delivery partner swaps the part before leaving. No refund.`,
     );
     return null;
   };

@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { LockKeyhole, Database, Share2, Clock, ShieldCheck, UserCheck } from "lucide-react";
 import { InfoPage, InfoPanel } from "@/components/site/InfoPage";
-import { SUPPORT_EMAIL } from "@/lib/site";
+import { PHONE_DISPLAY, PHONE_HREF, SUPPORT_EMAIL } from "@/lib/site";
 
 const TITLE = "Privacy Policy | Motor Wallah";
 const DESCRIPTION =
@@ -193,6 +193,71 @@ function Page() {
             Questions about this policy, or a concern about how your data was handled, can be raised
             through our <Link to="/contact">contact page</Link>.
           </p>
+        </div>
+      </InfoPanel>
+
+      <InfoPanel title="Your rights under the DPDP Act, 2023" icon={<ShieldCheck className="h-4 w-4" />}>
+        <div className="mw-info-prose">
+          <p>
+            Motor Wallah handles personal data as a Data Fiduciary under the Digital Personal Data
+            Protection Act, 2023. We collect it for the purpose you asked for, keep it only as long
+            as that purpose or the law needs, and protect it with reasonable technical and
+            organisational safeguards.
+          </p>
+          <ul>
+            <li>
+              <strong>Right to notice and consent:</strong> we tell you what we collect before we
+              collect it, and marketing consent is separate from service consent.
+            </li>
+            <li>
+              <strong>Right to access and correction:</strong> you can ask for a copy of your data
+              and ask us to correct anything inaccurate.
+            </li>
+            <li>
+              <strong>Right to erasure:</strong> you can ask us to delete data we no longer need,
+              unless the law requires us to keep it.
+            </li>
+            <li>
+              <strong>Right to nominate:</strong> you can name a person to exercise your rights if
+              you die or become unable to act.
+            </li>
+            <li>
+              <strong>Right to grievance redressal:</strong> you can complain to us first, free of
+              charge, and then to the Data Protection Board of India.
+            </li>
+          </ul>
+          <p>
+            We answer a data request within 30 days. If you withdraw consent, we stop the processing
+            that depended on it; a service that needs the data may then end.
+          </p>
+        </div>
+      </InfoPanel>
+
+      <InfoPanel title="Grievance Officer" icon={<LockKeyhole className="h-4 w-4" />}>
+        <div className="mw-info-prose">
+          <p>
+            Data-protection complaints and requests are handled by our designated Grievance Officer.
+            Write to the address below with the mobile number or email used on your enquiry, and say
+            what you want us to do.
+          </p>
+          <ul>
+            <li>
+              <strong>Grievance Officer (Data Protection), Motor Wallah</strong> — appointed under
+              the DPDP Act, 2023.
+            </li>
+            <li>
+              Email: <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>
+            </li>
+            <li>
+              Phone: <a href={PHONE_HREF}>{PHONE_DISPLAY}</a>, Monday to Saturday, 10:00–19:00 IST.
+            </li>
+            <li>Address: Motor Wallah, Indore, Madhya Pradesh, India.</li>
+            <li>We acknowledge a complaint within 7 days and answer it within 30 days.</li>
+          </ul>
+          <div className="mw-info-note">
+            If you are not satisfied with our answer, you may complain to the Data Protection Board
+            of India under the DPDP Act, 2023.
+          </div>
         </div>
       </InfoPanel>
     </InfoPage>

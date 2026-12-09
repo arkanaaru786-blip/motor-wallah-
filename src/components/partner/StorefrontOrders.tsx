@@ -32,6 +32,7 @@ const CHIP: Record<ShopOrderStatus, string> = {
   confirmed: "is-new",
   packed: "is-packed",
   shipped: "is-shipped",
+  out_for_delivery: "is-ready",
   delivered: "is-delivered",
   returned: "is-cancelled",
   cancelled: "is-cancelled",
@@ -237,14 +238,12 @@ function StorefrontOrderRow({
       <td>{order.items.map((item) => `${item.name} ×${item.quantity}`).join(", ")}</td>
       <td className="is-num">{rupees(totalOf(order))}</td>
       <td>
-        {order.refundStatus !== "None" ? (
+        {order.status === "out_for_delivery" ? (
           <span
-            className={`mw-dealer-chip ${
-              order.refundStatus === "Refunded" ? "is-delivered" : "is-pending"
-            }`}
-            data-testid={`storefront-order-refund-${order.id}`}
+            className="mw-dealer-chip is-ready"
+            data-testid={`storefront-order-doorstep-${order.id}`}
           >
-            Refund {order.refundStatus === "Refunded" ? "paid" : "initiated"}
+            At doorstep — exchange window open
           </span>
         ) : null}
         <select

@@ -1,0 +1,90 @@
+/**
+ * Browser-side calls to the server OTP service.
+ *
+ * Nothing here generates or stores a code. The server does that, so a code
+ * cannot be read from the page or the local storage.
+ */
+
+type ApiResult<T> = { ok: true; data: T } | { ok: false; error: string };
+
+async function post<T>(path: string, body: unknown): Promise<ApiResult<T>> {
+  try {
+    const response = await fetch(path, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const payload = (await response.json().catch(() => null)) as
+      | { data?: T; error?: { message?: string } }
+      | null;
+    if (!response.ok || !payload || !("data" in payload) || payload.data === undefined) {
+      return {
+        ok: false,
+        error: payload?.error?.message ?? "The verification service did not answer. Try again.",
+      };
+    }
+    return { ok: true, data: payload.data as T };
+  } catch {
+    return {
+      ok: false,
+      error: "Could not reach the verification service. Check your connection and try again.",
+    };
+  }
+}
+
+export type SendOtpOutcome = { ok: true; message: string } | { ok: false; error: string };
+
+/** Ask the server to text a login code to this mobile number. */
+export async function requestLoginOtp(mobile: string): Promise<SendOtpOutcome> {
+  const result = await post<{ sent: boolean; expiresInSeconds: number; message: string }>(
+    "/api/otp/send",
+    { mobile },
+  );
+  if (!result.ok) return result;
+  return { ok: true, message: result.data.message };
+}
+
+/** Check a login code. The server owns the hash, so this is the only test. */
+export async function confirmLoginOtp(
+  mobile: string,
+  code: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const result = await post<{ verified: boolean }>("/api/otp/verify", { mobile, code });
+  return result.ok ? { ok: true } : result;
+}
+
+export type WorkshopOtpPurpose = "approval" | "final";
+
+/**
+ * Ask the server for a random 4-digit approval / handover code (30 min).
+ * With no SMS provider the server returns a preview code so the handover can
+ * still be completed on the customer's own tracking page.
+ */
+export async function requestWorkshopOtp(
+  enquiryId: string,
+  purpose: WorkshopOtpPurpose,
+  mobile: string,
+): Promise<{ ok: true; previewCode: string | null } | { ok: false; error: string }> {
+  const result = await post<{ ok: boolean; previewCode?: string }>("/api/workshop-otp", {
+    action: "issue",
+    enquiryId,
+    purpose,
+    mobile,
+  });
+  return result.ok ? { ok: true, previewCode: result.data.previewCode ?? null } : result;
+}
+
+/** Check a workshop code against the server record. */
+export async function confirmWorkshopOtp(
+  enquiryId: string,
+  purpose: WorkshopOtpPurpose,
+  code: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const result = await post<{ ok: boolean }>("/api/workshop-otp", {
+    action: "verify",
+    enquiryId,
+    purpose,
+    code,
+  });
+  return result.ok ? { ok: true } : result;
+}

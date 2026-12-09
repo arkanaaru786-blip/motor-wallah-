@@ -21,6 +21,7 @@ import { apiError, json, methodNotAllowed, preflight, readJson } from "@/lib/api
 import { sendAdLeadEmails, serverEnv } from "@/lib/email";
 import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from "@/lib/supabase";
 import { sectionLabel } from "@/lib/ad-leads";
+import { consumeRateLimit } from "@/lib/server/store";
 
 const schema = z.object({
   section: z.string().trim().min(1).max(60),
@@ -152,26 +153,16 @@ async function sendWhatsApp(input: {
 /**
  * A public endpoint that can send mail and WhatsApp messages needs a ceiling.
  * Eight enquiries per address per ten minutes is far above a real visitor.
+ *
+ * Like /api/send-email, the counter is kept in the shared server store rather
+ * than in this process's memory, so restarts and extra instances honour it.
  */
-const WINDOW_MS = 10 * 60 * 1000;
+const WINDOW_SECONDS = 10 * 60;
 const MAX_PER_WINDOW = 8;
-const recent = new Map<string, number[]>();
 
-function throttled(key: string): boolean {
-  const now = Date.now();
-  const hits = (recent.get(key) ?? []).filter((at) => now - at < WINDOW_MS);
-  if (hits.length >= MAX_PER_WINDOW) {
-    recent.set(key, hits);
-    return true;
-  }
-  hits.push(now);
-  recent.set(key, hits);
-  if (recent.size > 500) {
-    for (const [entry, times] of recent) {
-      if (times.every((at) => now - at >= WINDOW_MS)) recent.delete(entry);
-    }
-  }
-  return false;
+async function throttled(key: string): Promise<boolean> {
+  const result = await consumeRateLimit(`ad-lead:${key}`, MAX_PER_WINDOW, WINDOW_SECONDS);
+  return !result.allowed;
 }
 
 export const Route = createFileRoute("/api/ad-lead")({
@@ -184,7 +175,7 @@ export const Route = createFileRoute("/api/ad-lead")({
           request.headers.get("cf-connecting-ip") ??
           request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
           "unknown";
-        if (throttled(ip)) {
+        if (await throttled(ip)) {
           return apiError(
             "conflict",
             "Too many enquiries from this device. Wait a few minutes and try again.",

@@ -39,8 +39,7 @@ import {
   enquiryStageIndex,
   estimateTotals,
   findEnquiryByTracking,
-  MOCK_ENQUIRY_OTP,
-  MOCK_FINAL_OTP,
+  OTP_SENT_MARKER,
   PREPAID_ONLY_NOTICE,
   rejectEnquiryEstimate,
   shareFinalOtp,
@@ -465,9 +464,9 @@ function CustomerEnquiryCard({
     setFlash(message);
   };
 
-  const approve = () =>
+  const approve = async () =>
     applyResult(
-      approveEnquiryEstimate(enquiry.id, enquiry.mobile),
+      await approveEnquiryEstimate(enquiry.id, enquiry.mobile),
       "Approved. Your OTP is ready to share with the workshop.",
     );
 
@@ -541,9 +540,9 @@ function CustomerEnquiryCard({
     setFlash("Preview payment successful. Your vehicle is now received for service.");
   };
 
-  const shareOtp = () => {
+  const shareOtp = async () => {
     setSharingOtp(true);
-    const result = shareFinalOtp(enquiry.id, enquiry.mobile);
+    const result = await shareFinalOtp(enquiry.id, enquiry.mobile);
     setSharingOtp(false);
     if (!result.ok) {
       setError(result.error);
@@ -772,9 +771,14 @@ function CustomerEnquiryCard({
                 will enter it in their portal to lock your estimate.
               </p>
               <strong className="mw-trk-otp-code" data-testid="track-otp-code">
-                {MOCK_ENQUIRY_OTP}
+                {enquiry.approval.otpCode === OTP_SENT_MARKER
+                  ? "Sent by SMS"
+                  : enquiry.approval.otpCode}
               </strong>
-              <small>Preview OTP — SMS delivery is simulated for this demo.</small>
+              <small>
+                This code is generated on the server and expires in 30 minutes. It is the only
+                code the workshop can verify.
+              </small>
             </div>
           ) : null}
 
@@ -874,7 +878,11 @@ function CustomerEnquiryCard({
                   <KeyRound size={18} />
                   <div>
                     <span>Final handover OTP</span>
-                    <strong data-testid="track-final-otp-code">{MOCK_FINAL_OTP}</strong>
+                    <strong data-testid="track-final-otp-code">
+                      {enquiry.delivery.finalOtpCode === OTP_SENT_MARKER
+                        ? "Sent by SMS"
+                        : enquiry.delivery.finalOtpCode}
+                    </strong>
                     <small>
                       Share this with the workshop after your inspection. They will verify it to
                       complete the delivery.

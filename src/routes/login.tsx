@@ -5,7 +5,6 @@ import { SiteHeader } from "@/components/site/SiteHeader";
 import { SiteFooter } from "@/components/site/SiteFooter";
 import {
   OTP_LENGTH,
-  currentOtpCode,
   createAccount,
   maskMobile,
   profileFor,
@@ -83,6 +82,7 @@ function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [googleBusy, setGoogleBusy] = useState(false);
+  const [otpBusy, setOtpBusy] = useState(false);
 
   // Returning from Google: Supabase reads the callback URL, then we bridge the
   // verified identity into the local customer profile and open the dashboard.
@@ -154,9 +154,12 @@ function LoginPage() {
 
   const stepIndex = STEP_LABELS.findIndex((item) => item.id === step);
 
-  const handleSend = (event: React.FormEvent) => {
+  const handleSend = async (event: React.FormEvent) => {
     event.preventDefault();
-    const result = sendOtp(mobileInput);
+    if (otpBusy) return;
+    setOtpBusy(true);
+    const result = await sendOtp(mobileInput);
+    setOtpBusy(false);
     if (!result.ok) {
       setError(result.error);
       return;
@@ -164,15 +167,30 @@ function LoginPage() {
     setMobile(result.mobile);
     setCode("");
     setError(null);
-    setNotice(
-      `Code ready for ${maskMobile(result.mobile)}. SMS delivery is not configured, so it is shown below.`,
-    );
+    setNotice(`${result.message} Sent to ${maskMobile(result.mobile)}.`);
     setStep("otp");
   };
 
-  const handleVerify = (event: React.FormEvent) => {
+  const resendCode = async () => {
+    if (otpBusy) return;
+    setOtpBusy(true);
+    const result = await sendOtp(mobile);
+    setOtpBusy(false);
+    setCode("");
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+    setError(null);
+    setNotice(`A new code was sent to ${maskMobile(mobile)}.`);
+  };
+
+  const handleVerify = async (event: React.FormEvent) => {
     event.preventDefault();
-    const result = verifyOtp(code);
+    if (otpBusy) return;
+    setOtpBusy(true);
+    const result = await verifyOtp(mobile, code);
+    setOtpBusy(false);
     if (!result.ok) {
       setError(result.error);
       return;
@@ -354,12 +372,18 @@ function LoginPage() {
                         {error}
                       </p>
                     )}
-                    <button type="submit" className="mw-acct-cta" data-testid="send-otp">
-                      Send OTP <ArrowRight size={16} aria-hidden="true" />
+                    <button
+                      type="submit"
+                      className="mw-acct-cta"
+                      data-testid="send-otp"
+                      disabled={otpBusy}
+                    >
+                      {otpBusy ? "Sending code…" : "Send OTP"}{" "}
+                      <ArrowRight size={16} aria-hidden="true" />
                     </button>
                     <p className="mw-acct-demo" data-testid="demo-otp">
-                      SMS delivery is not configured yet · code{" "}
-                      <strong>{currentOtpCode() ?? "----"}</strong>
+                      The code is sent by SMS to this number. If SMS login is unavailable, the
+                      page tells you — the code is never shown here.
                     </p>
                   </form>
                 )}
@@ -397,19 +421,21 @@ function LoginPage() {
                         {error}
                       </p>
                     )}
-                    <button type="submit" className="mw-acct-cta" data-testid="verify-otp">
-                      Verify &amp; continue <ArrowRight size={16} aria-hidden="true" />
+                    <button
+                      type="submit"
+                      className="mw-acct-cta"
+                      data-testid="verify-otp"
+                      disabled={otpBusy}
+                    >
+                      {otpBusy ? "Checking code…" : "Verify & continue"}{" "}
+                      <ArrowRight size={16} aria-hidden="true" />
                     </button>
                     <div className="mw-acct-row-between">
                       <button
                         type="button"
                         className="mw-acct-linkbtn"
                         data-testid="resend-code"
-                        onClick={() => {
-                          setCode("");
-                          setError(null);
-                          setNotice(`New code ready for ${maskMobile(mobile)}.`);
-                        }}
+                        onClick={() => void resendCode()}
                       >
                         Resend code
                       </button>

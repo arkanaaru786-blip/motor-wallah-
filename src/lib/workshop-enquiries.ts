@@ -225,9 +225,12 @@ export type EnquiryDelivery = {
   deliveredAt: string | null;
 };
 
-/** Fixed preview OTPs until an SMS provider is connected. */
-export const MOCK_ENQUIRY_OTP = "1234";
-export const MOCK_FINAL_OTP = "5678";
+/**
+ * OTPs are generated, hashed and verified on the server now (see
+ * `src/lib/server/otp.ts` and `POST /api/workshop-otp`). This marker is stored
+ * in the record instead of a code when the code went out by SMS.
+ */
+export const OTP_SENT_MARKER = "SENT_BY_SMS";
 export const PREPAID_ONLY_NOTICE =
   "Online Prepaid Only. Cash/Offline payments are strictly prohibited.";
 export const VEHICLE_READY_NOTICE = "Your vehicle is ready. Inspect it and share final OTP.";
@@ -371,6 +374,10 @@ function writeAll(rows: WorkshopEnquiry[]): EnquiryResult {
 function replaceEnquiry(rows: WorkshopEnquiry[], next: WorkshopEnquiry): EnquiryResult {
   return writeAll(rows.map((row) => (row.id === next.id ? next : row)));
 }
+
+/** Every enquiry on this device: the TAT leaderboard and admin views need all of them. */
+export const allWorkshopEnquiries = (): WorkshopEnquiry[] =>
+  readAll().sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 
 /** New unclaimed enquiries plus everything this workshop has accepted. */
 export const workshopEnquiries = (partnerId: string): WorkshopEnquiry[] =>
@@ -778,8 +785,15 @@ function customerEnquiry(enquiryId: string, mobile: string): WorkshopEnquiry | n
   );
 }
 
-/** Customer accepts the estimate; the demo SMS sends the fixed preview OTP. */
-export function approveEnquiryEstimate(enquiryId: string, mobile: string): EnquiryResult {
+/**
+ * Customer accepts the estimate. The server issues a random 4-digit approval
+ * code (30-minute expiry, hashed on the server). With no SMS provider the
+ * customer's own tracking page shows a preview of that code.
+ */
+export async function approveEnquiryEstimate(
+  enquiryId: string,
+  mobile: string,
+): Promise<EnquiryResult> {
   const rows = readAll();
   const enquiry = customerEnquiry(enquiryId, mobile);
   if (!enquiry) return { ok: false, error: "This estimate could not be found for your booking." };
@@ -792,6 +806,10 @@ export function approveEnquiryEstimate(enquiryId: string, mobile: string): Enqui
     return { ok: false, error: "The workshop estimate has no payable amount." };
   }
 
+  const { requestWorkshopOtp } = await import("@/lib/otp-client");
+  const issued = await requestWorkshopOtp(enquiry.id, "approval", enquiry.mobile);
+  if (!issued.ok) return { ok: false, error: issued.error };
+
   const now = new Date().toISOString();
   return replaceEnquiry(rows, {
     ...enquiry,
@@ -799,7 +817,7 @@ export function approveEnquiryEstimate(enquiryId: string, mobile: string): Enqui
     approval: {
       ...emptyApproval(),
       approvedAt: now,
-      otpCode: MOCK_ENQUIRY_OTP,
+      otpCode: issued.previewCode ?? OTP_SENT_MARKER,
       otpSentAt: now,
       lockedTotal: totals.total,
     },
@@ -842,7 +860,11 @@ export function rejectEnquiryEstimate(
 /* ---------------------------------------------------------- OTP + payment */
 
 /** Workshop checks the OTP the customer shared, then the amount is locked. */
-export function verifyEnquiryOtp(partnerId: string, enquiryId: string, otp: string): EnquiryResult {
+export async function verifyEnquiryOtp(
+  partnerId: string,
+  enquiryId: string,
+  otp: string,
+): Promise<EnquiryResult> {
   const rows = readAll();
   const enquiry = rows.find((row) => row.id === enquiryId);
   if (!enquiry || enquiry.partnerId !== partnerId) {
@@ -851,9 +873,10 @@ export function verifyEnquiryOtp(partnerId: string, enquiryId: string, otp: stri
   if (enquiry.status !== "Approved" || !enquiry.approval.otpCode) {
     return { ok: false, error: "The customer has not approved this estimate yet." };
   }
-  if (otp.trim() !== enquiry.approval.otpCode) {
-    return { ok: false, error: "That OTP is incorrect. Ask the customer to read it again." };
-  }
+
+  const { confirmWorkshopOtp } = await import("@/lib/otp-client");
+  const checked = await confirmWorkshopOtp(enquiry.id, "approval", otp);
+  if (!checked.ok) return { ok: false, error: checked.error };
 
   const now = new Date().toISOString();
   return replaceEnquiry(rows, {
@@ -978,10 +1001,11 @@ export function markReadyForDelivery(partnerId: string, enquiryId: string): Enqu
 }
 
 /**
- * Customer confirms they inspected the vehicle; the fixed preview SMS OTP is
- * revealed so they can read it to the workshop at handover.
+ * Customer confirms they inspected the vehicle. The server issues a random
+ * 4-digit handover code (30-minute expiry); the workshop can only clear it by
+ * asking the server to verify it.
  */
-export function shareFinalOtp(enquiryId: string, mobile: string): EnquiryResult {
+export async function shareFinalOtp(enquiryId: string, mobile: string): Promise<EnquiryResult> {
   const rows = readAll();
   const enquiry = customerEnquiry(enquiryId, mobile);
   if (!enquiry) return { ok: false, error: "This booking could not be found." };
@@ -989,13 +1013,17 @@ export function shareFinalOtp(enquiryId: string, mobile: string): EnquiryResult 
     return { ok: false, error: "The workshop has not marked this vehicle ready for delivery yet." };
   }
 
+  const { requestWorkshopOtp } = await import("@/lib/otp-client");
+  const issued = await requestWorkshopOtp(enquiry.id, "final", enquiry.mobile);
+  if (!issued.ok) return { ok: false, error: issued.error };
+
   const now = new Date().toISOString();
   return replaceEnquiry(rows, {
     ...enquiry,
     delivery: {
       ...emptyDelivery(),
       ...enquiry.delivery,
-      finalOtpCode: MOCK_FINAL_OTP,
+      finalOtpCode: issued.previewCode ?? OTP_SENT_MARKER,
       finalOtpSentAt: now,
     },
     updatedAt: now,
@@ -1003,7 +1031,11 @@ export function shareFinalOtp(enquiryId: string, mobile: string): EnquiryResult 
 }
 
 /** Workshop verifies the customer's final handover OTP and closes the job. */
-export function verifyFinalOtp(partnerId: string, enquiryId: string, otp: string): EnquiryResult {
+export async function verifyFinalOtp(
+  partnerId: string,
+  enquiryId: string,
+  otp: string,
+): Promise<EnquiryResult> {
   const rows = readAll();
   const enquiry = rows.find((row) => row.id === enquiryId);
   if (!enquiry || enquiry.partnerId !== partnerId) {
@@ -1015,9 +1047,10 @@ export function verifyFinalOtp(partnerId: string, enquiryId: string, otp: string
   if (!enquiry.delivery.finalOtpCode || !enquiry.delivery.finalOtpSentAt) {
     return { ok: false, error: "The customer has not shared the final OTP yet." };
   }
-  if (otp.trim() !== enquiry.delivery.finalOtpCode) {
-    return { ok: false, error: "That final OTP is incorrect. Ask the customer to read it again." };
-  }
+
+  const { confirmWorkshopOtp } = await import("@/lib/otp-client");
+  const checked = await confirmWorkshopOtp(enquiry.id, "final", otp);
+  if (!checked.ok) return { ok: false, error: checked.error };
 
   const now = new Date().toISOString();
   return replaceEnquiry(rows, {

@@ -1,0 +1,66 @@
+/**
+ * POST /api/workshop-otp — issue or verify a workshop approval / handover code.
+ *
+ *   { "action": "issue",  "enquiryId": "MW-ENQ-12345", "purpose": "approval", "mobile": "9876543210" }
+ *   { "action": "verify", "enquiryId": "MW-ENQ-12345", "purpose": "final",    "code": "4821" }
+ *
+ * The random 4-digit code is generated here and kept here (hashed, 30 minutes).
+ * The demo codes `1234` and `5678` are gone: no code appears in the page, so a
+ * workshop cannot hand a vehicle over by guessing a number written in the UI.
+ */
+import { createFileRoute } from "@tanstack/react-router";
+import { z } from "zod";
+
+import { apiError, json, methodNotAllowed, preflight, readJson } from "@/lib/api/http";
+import { issueWorkshopOtp, verifyWorkshopOtp } from "@/lib/server/otp";
+
+const schema = z.union([
+  z.object({
+    action: z.literal("issue"),
+    enquiryId: z.string().trim().min(3).max(40),
+    purpose: z.enum(["approval", "final"]),
+    mobile: z.string().trim().min(8).max(20),
+  }),
+  z.object({
+    action: z.literal("verify"),
+    enquiryId: z.string().trim().min(3).max(40),
+    purpose: z.enum(["approval", "final"]),
+    code: z.string().trim().min(1).max(10),
+  }),
+]);
+
+export const Route = createFileRoute("/api/workshop-otp")({
+  server: {
+    handlers: {
+      OPTIONS: () => preflight(),
+      POST: async ({ request }) => {
+        const body = await readJson(request);
+        if (!body.ok) return body.response;
+        const parsed = schema.safeParse(body.value);
+        if (!parsed.success) {
+          return apiError("bad_request", "The OTP request is not valid.");
+        }
+        const input = parsed.data;
+
+        const result =
+          input.action === "issue"
+            ? await issueWorkshopOtp(input.enquiryId, input.purpose, input.mobile)
+            : await verifyWorkshopOtp(input.enquiryId, input.purpose, input.code);
+
+        if (!result.ok) {
+          const code = result.status === 429 ? "conflict" : result.status === 503 ? "database_not_ready" : "bad_request";
+          return json({ error: { code, message: result.error } }, result.status);
+        }
+        return json({
+          data: {
+            ok: true,
+            ...(result.ok && "previewCode" in result && result.previewCode
+              ? { previewCode: result.previewCode }
+              : {}),
+          },
+        });
+      },
+      GET: () => methodNotAllowed(["POST", "OPTIONS"]),
+    },
+  },
+});

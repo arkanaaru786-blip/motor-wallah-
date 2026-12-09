@@ -1,22 +1,25 @@
 import { replicaRead, replicaWrite } from "@/lib/cloud-store";
-import { isReturnClosed, readShopOrders } from "@/lib/shop-orders";
+import { readShopOrders } from "@/lib/shop-orders";
 
 /**
- * Exchange requests — Rule 3 of the parts return policy.
+ * Doorstep exchange requests — the only remedy in the auto-parts policy.
  *
- * After the delivery is accepted there are no returns. The only remedy is an
- * exchange: the customer says whether the part does not fit or is defective,
- * pays the return shipping, and the partner approves or rejects the request.
- * Approvals and rejections are written back here and shown on the customer's
- * order card.
+ * There are NO refunds on parts. An exchange is allowed only while the delivery
+ * partner is still at the door (order status `out_for_delivery`):
+ *  • new part — only when the parcel is still sealed;
+ *  • used part — hand-to-hand at the doorstep;
+ *  • wrong part — hand it back to the partner before they leave.
+ *
+ * Once the order is delivered the window is closed and the part is accepted.
+ * No money moves, so there is no shipping fee.
  */
 
 const EXCHANGES_KEY = "mw_exchange_requests_v1";
 
-/** Flat return-shipping charge the customer pays for an exchange. */
-export const EXCHANGE_SHIPPING_FEE = 199;
+/** Doorstep exchanges cost nothing: hands swap at the door. */
+export const EXCHANGE_SHIPPING_FEE = 0;
 
-export const EXCHANGE_REASONS = ["Does not fit", "Defective part"] as const;
+export const EXCHANGE_REASONS = ["Does not fit", "Wrong part", "Defective part"] as const;
 
 export type ExchangeReason = (typeof EXCHANGE_REASONS)[number];
 
@@ -35,7 +38,7 @@ export type ExchangeRequest = {
   itemType: "parts" | "decor";
   reason: ExchangeReason;
   note: string;
-  /** Every exchange is shipped at the customer's cost. */
+  /** Kept at 0: the swap happens at the door, so nothing is shipped. */
   shippingFee: number;
   shippingPaidBy: "Customer";
   items: string[];
@@ -85,10 +88,10 @@ export const openExchangeRequests = (): ExchangeRequest[] =>
   readExchangeRequests().filter((request) => request.status === "Awaiting partner approval");
 
 /**
- * Rule 3 — ask for an exchange after accepting the delivery.
+ * Ask for a doorstep exchange while the delivery partner is still present.
  *
- * Rejected when the order is still in the return window (hand it back instead),
- * when it was already returned, or when an exchange is already in progress.
+ * Rejected as soon as the order is delivered: "Exchange window closed — part
+ * accepted." There is no post-delivery exchange and no refund.
  */
 export function requestExchange(input: {
   orderId: string;
@@ -98,16 +101,12 @@ export function requestExchange(input: {
   const order = readShopOrders().find((item) => item.id === input.orderId);
   if (!order) return { ok: false, error: "That order no longer exists." };
   if (order.status === "returned") {
-    return {
-      ok: false,
-      error: "This order was returned on delivery — a refund is already running.",
-    };
+    return { ok: false, error: "This part was already returned to the delivery partner." };
   }
-  if (!isReturnClosed(order)) {
+  if (order.status !== "out_for_delivery") {
     return {
       ok: false,
-      error:
-        "Return is still open on this order. If the part is wrong, hand it back to the delivery partner.",
+      error: "Exchange window closed — the delivery partner has left, so the part is accepted.",
     };
   }
   if (!(EXCHANGE_REASONS as readonly string[]).includes(input.reason)) {
@@ -171,6 +170,6 @@ export function decideExchange(
 
 export const exchangeStatusLabel = (status: ExchangeStatus): string => status;
 
-/** "Does not fit · customer pays ₹199 return shipping" for the order card. */
+/** "Does not fit · exchange at the doorstep" for the order card. */
 export const exchangeSummary = (request: ExchangeRequest): string =>
-  `${request.reason} · customer pays ₹${request.shippingFee} return shipping`;
+  `${request.reason} · doorstep exchange, no refund`;

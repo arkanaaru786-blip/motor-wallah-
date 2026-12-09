@@ -31,12 +31,20 @@ import {
 } from "@/lib/buy-catalog";
 import { submitLead } from "@/lib/leads";
 import {
+  allWorkshopEnquiries,
   createWorkshopEnquiry,
   getWorkshopDepartment,
   isWorkshopDepartment,
   WORKSHOP_DEPARTMENTS,
   type WorkshopDepartmentId,
 } from "@/lib/workshop-enquiries";
+import {
+  fastestServiceLeaderboard,
+  isSameDay,
+  serviceDefinition,
+  workshopsForService,
+  type LeaderboardRow,
+} from "@/lib/workshop-services";
 import { toUploadedFile, type UploadedFile } from "@/lib/uploads";
 import { PHONE_DISPLAY, PHONE_HREF, whatsappLink } from "@/lib/site";
 import { clearFormStart, evaluateBotSignals, markFormStart } from "@/lib/analytics";
@@ -65,6 +73,27 @@ export const Route = createFileRoute("/services")({
       { property: "og:description", content: DESCRIPTION },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
+    ],
+    scripts: [
+      {
+        type: "application/ld+json",
+        children: JSON.stringify({
+          "@context": "https://schema.org",
+          "@type": "Service",
+          serviceType: "Vehicle repair and maintenance",
+          name: "Motor Wallah vehicle service",
+          description:
+            "Book a car, bike, three-wheeler, commercial vehicle or tractor service with a verified workshop. Delivery time is set by the service, from same-day jobs to 3-7 day engine work.",
+          provider: { "@id": "https://motorwallahindia.com/#business" },
+          areaServed: "IN",
+          offers: {
+            "@type": "Offer",
+            priceCurrency: "INR",
+            availability: "https://schema.org/InStock",
+            url: "https://motorwallahindia.com/services",
+          },
+        }),
+      },
     ],
   }),
   component: Page,
@@ -187,6 +216,8 @@ function Page() {
   const { containerRef: recaptchaRef, getToken } = useRecaptchaToken();
 
   const [brand, setBrand] = useState("");
+  const [selectedService, setSelectedService] = useState("");
+  const [leaderboard, setLeaderboard] = useState<Record<string, LeaderboardRow[]>>({});
   const [photos, setPhotos] = useState<UploadedFile[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [submission, setSubmission] = useState<Submission | null>(null);
@@ -232,11 +263,19 @@ function Page() {
     }
   }, [step, category, department]);
 
+  // The leaderboard reads the local job book, so it is filled in after mount.
+  useEffect(() => {
+    setLeaderboard(fastestServiceLeaderboard(allWorkshopEnquiries()));
+  }, []);
+
   const brands = category ? brandTilesFor(category.id) : [];
   const safeBrand = brands.some((b) => b.brand === brand) ? brand : "";
   const modelSuggestions = safeBrand && category ? catalogModelsFor(category.id, safeBrand) : [];
   const fuels = category ? fuelOptionsFor(category.id, safeBrand || undefined, undefined) : [];
   const serviceTypes = category ? SERVICE_TYPES[category.id] : [];
+  const serviceInfo = selectedService ? serviceDefinition(selectedService) : null;
+  const matchedWorkshops =
+    selectedService && category ? workshopsForService(selectedService, category.label) : [];
 
   const resetFlowState = () => {
     setBrand("");
@@ -529,6 +568,40 @@ function Page() {
           </section>
         )}
 
+        {/* ---------------- Fastest Service leaderboard ---------------- */}
+        {step === "category" && Object.keys(leaderboard).length > 0 && (
+          <section className="mw-sell-section" aria-labelledby="service-leaderboard-title">
+            <div className="home-container">
+              <p className="mw-sell-kicker">
+                <span aria-hidden="true" /> Fastest service
+              </p>
+              <h2 id="service-leaderboard-title" className="mw-sell-title">
+                Workshops ranked by <span>delivery time</span>
+              </h2>
+              <p className="mw-sell-text">
+                Each service has one standard TAT. A workshop is ranked by its average completion
+                time against that TAT, so the list compares like with like.
+              </p>
+              <div className="mw-sell-grid">
+                {Object.entries(leaderboard).map(([serviceName, rows]) => (
+                  <article key={serviceName} className="mw-sell-cat" data-testid="leaderboard-card">
+                    <span className="mw-sell-cat-body">
+                      <span className="mw-sell-cat-name">{serviceName}</span>
+                      <span className="mw-sell-cat-blurb">{rows[0]?.standardTat} standard</span>
+                      {rows.map((row) => (
+                        <span key={row.partnerId} className="mw-sell-cat-blurb">
+                          {row.name} · avg {row.averageHours}h · {row.onTimeShare}% on time ·{" "}
+                          {row.jobs} job{row.jobs === 1 ? "" : "s"}
+                        </span>
+                      ))}
+                    </span>
+                  </article>
+                ))}
+              </div>
+            </div>
+          </section>
+        )}
+
         {/* ---------------- Step 2: workshop department grid ---------------- */}
         {step === "departments" && category && (
           <section
@@ -644,6 +717,8 @@ function Page() {
                       defaultValue=""
                       className="mw-sell-input"
                       data-testid="service-type"
+                      value={selectedService}
+                      onChange={(event) => setSelectedService(event.target.value)}
                     >
                       <option value="">Select service type</option>
                       {serviceTypes.map((s) => (
@@ -653,6 +728,30 @@ function Page() {
                       ))}
                     </select>
                   </label>
+
+                  {/* TAT comes from the service, never from the workshop. */}
+                  {serviceInfo && (
+                    <div className="mw-sell-field mw-sell-field--full" data-testid="service-tat">
+                      <span className="mw-sell-field-label">Delivery time</span>
+                      <p className="mw-sell-form-note">
+                        <strong>{serviceInfo.standardTat}</strong> for {serviceInfo.name} — this
+                        time is set by the service and is the same at every workshop. Workshop
+                        level decides who may accept the job, not how long it takes.
+                        {isSameDay(serviceInfo.name) ? (
+                          <span className="mw-sell-chip" data-testid="same-day-badge">
+                            Same-Day Delivery
+                          </span>
+                        ) : null}
+                      </p>
+                      <p className="mw-sell-form-note" data-testid="matching-workshops">
+                        {matchedWorkshops.length === 0
+                          ? `No verified workshop can take this job yet. Send the enquiry and the desk will arrange one.`
+                          : `Workshops that can take this job: ${matchedWorkshops
+                              .map((shop) => `${shop.name} (Level ${shop.level})`)
+                              .join(", ")}.`}
+                      </p>
+                    </div>
+                  )}
 
                   <label className="mw-sell-field">
                     <span className="mw-sell-field-label">Brand *</span>

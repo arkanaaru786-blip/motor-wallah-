@@ -21,6 +21,7 @@ import { z } from "zod";
 
 import { apiError, json, methodNotAllowed, preflight, readJson } from "@/lib/api/http";
 import { emailConfigured, formLabel, sendFormEmails } from "@/lib/email";
+import { consumeRateLimit } from "@/lib/server/store";
 
 /** Only the forms that must trigger mail can be asked for. */
 const ALERT_TYPES = [
@@ -49,29 +50,18 @@ const formAlertSchema = z.object({
 /**
  * A public endpoint that sends mail needs a ceiling. Five alerts per address
  * per ten minutes is far above a real customer's pace and far below a useful
- * spam rate. The window lives in this process's memory, which is enough for the
- * single Node/Workers instance that serves the site.
+ * spam rate.
+ *
+ * The counter lives in the shared server store (Cloudflare `OTP_KV` when the
+ * deployment binds it), not in this process's memory, so a second instance —
+ * or a restart — cannot reset the limit.
  */
-const WINDOW_MS = 10 * 60 * 1000;
+const WINDOW_SECONDS = 10 * 60;
 const MAX_PER_WINDOW = 5;
-const recent = new Map<string, number[]>();
 
-function throttled(key: string): boolean {
-  const now = Date.now();
-  const hits = (recent.get(key) ?? []).filter((at) => now - at < WINDOW_MS);
-  if (hits.length >= MAX_PER_WINDOW) {
-    recent.set(key, hits);
-    return true;
-  }
-  hits.push(now);
-  recent.set(key, hits);
-  // Keep the map from growing without bound on a long-lived process.
-  if (recent.size > 500) {
-    for (const [entry, times] of recent) {
-      if (times.every((at) => now - at >= WINDOW_MS)) recent.delete(entry);
-    }
-  }
-  return false;
+async function throttled(key: string): Promise<boolean> {
+  const result = await consumeRateLimit(`send-email:${key}`, MAX_PER_WINDOW, WINDOW_SECONDS);
+  return !result.allowed;
 }
 
 export const Route = createFileRoute("/api/send-email")({
@@ -85,7 +75,7 @@ export const Route = createFileRoute("/api/send-email")({
           request.headers.get("cf-connecting-ip") ??
           request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
           "unknown";
-        if (throttled(ip)) {
+        if (await throttled(ip)) {
           return apiError(
             "conflict",
             "Too many email alerts from this device. Wait a few minutes and try again.",
