@@ -13,6 +13,7 @@ import {
   Package,
   IndianRupee,
   ShieldCheck,
+  Stethoscope,
 } from "lucide-react";
 import { BUY_CATEGORIES, MAIN_NAV, PARTS_NAV_SEARCH } from "@/lib/site";
 import { BrandLogo } from "@/components/site/BrandLogo";
@@ -30,6 +31,7 @@ const NAV_ICONS: Record<string, typeof ShoppingBag> = {
   Insurance: ShieldCheck,
   Service: Wrench,
   Scrap: Recycle,
+  "AI Mechanic": Stethoscope,
 };
 
 type NavItem = (typeof MAIN_NAV)[number];

@@ -46,6 +46,8 @@ export const CLOUD_COLLECTIONS = [
   "mw_dealer_tiers_v1",
   "mw_lead_commissions_v1",
   "mw_lead_queue",
+  /** AI Mechanic diagnoses (lib/ai-diagnoses.ts). */
+  "mw_ai_diagnoses_v1",
   "mw_my_listing_status",
   "mw_customer_profiles",
   "mw_listing_chat",

@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { AiDiagnosisPanel } from "@/components/admin/AiDiagnosisPanel";
 import { MasterTracker, type TaskScope } from "@/components/admin/MasterTracker";
 import { useAdminSession } from "@/lib/admin-auth";
 
@@ -36,12 +37,16 @@ function MasterTrackerRoute() {
   if (!session) return null;
 
   return (
-    <MasterTracker
-      session={session}
-      caseId={search.case ?? null}
-      scope={search.scope ?? (session.role === "executive" ? "my" : "all")}
-      onScopeChange={setScope}
-      onCaseChange={setCase}
-    />
+    <>
+      <MasterTracker
+        session={session}
+        caseId={search.case ?? null}
+        scope={search.scope ?? (session.role === "executive" ? "my" : "all")}
+        onScopeChange={setScope}
+        onCaseChange={setCase}
+      />
+      {/* AI Mechanic submissions — one section under the case table. */}
+      <AiDiagnosisPanel />
+    </>
   );
 }

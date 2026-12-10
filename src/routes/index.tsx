@@ -4,6 +4,7 @@ import { Hero } from "@/components/site/Hero";
 import { StickyActions } from "@/components/site/StickyActions";
 import { SiteFooter } from "@/components/site/SiteFooter";
 import { BrowseCategories } from "@/components/site/BrowseCategories";
+import { AiMechanicPromo } from "@/components/site/AiMechanicPromo";
 import { LiveLeaderboard } from "@/components/site/LiveLeaderboard";
 import { SpinWinPromo } from "@/components/site/SpinWinPromo";
 import {
@@ -40,6 +41,7 @@ function Index() {
         <HomeTopAd />
         <Hero />
         <BrowseCategories />
+        <AiMechanicPromo />
         <HomeShowcase />
         <LiveLeaderboard id="home-live-leaderboard-title" />
         <SpinWinPromo />

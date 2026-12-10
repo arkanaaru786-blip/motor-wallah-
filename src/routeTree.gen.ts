@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AboutRouteImport } from './routes/about'
 import { Route as AccessoriesRouteImport } from './routes/accessories'
 import { Route as AccountRouteImport } from './routes/account'
+import { Route as AiMechanicRouteImport } from './routes/ai-mechanic'
 import { Route as BookServiceRouteImport } from './routes/book-service'
 import { Route as CareersRouteImport } from './routes/careers'
 import { Route as CompareRouteImport } from './routes/compare'
@@ -121,6 +122,11 @@ const AccessoriesRoute = AccessoriesRouteImport.update({
 const AccountRoute = AccountRouteImport.update({
   id: '/account',
   path: '/account',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AiMechanicRoute = AiMechanicRouteImport.update({
+  id: '/ai-mechanic',
+  path: '/ai-mechanic',
   getParentRoute: () => rootRouteImport,
 } as any)
 const BookServiceRoute = BookServiceRouteImport.update({
@@ -576,6 +582,7 @@ export interface FileRoutesByFullPath {
   '/about': typeof AboutRoute
   '/accessories': typeof AccessoriesRoute
   '/account': typeof AccountRoute
+  '/ai-mechanic': typeof AiMechanicRoute
   '/book-service': typeof BookServiceRoute
   '/careers': typeof CareersRoute
   '/compare': typeof CompareRoute
@@ -671,6 +678,7 @@ export interface FileRoutesByTo {
   '/about': typeof AboutRoute
   '/accessories': typeof AccessoriesRoute
   '/account': typeof AccountRoute
+  '/ai-mechanic': typeof AiMechanicRoute
   '/book-service': typeof BookServiceRoute
   '/careers': typeof CareersRoute
   '/compare': typeof CompareRoute
@@ -766,6 +774,7 @@ export interface FileRoutesById {
   '/about': typeof AboutRoute
   '/accessories': typeof AccessoriesRoute
   '/account': typeof AccountRoute
+  '/ai-mechanic': typeof AiMechanicRoute
   '/book-service': typeof BookServiceRoute
   '/careers': typeof CareersRoute
   '/compare': typeof CompareRoute
@@ -863,6 +872,7 @@ export interface FileRouteTypes {
     | '/about'
     | '/accessories'
     | '/account'
+    | '/ai-mechanic'
     | '/book-service'
     | '/careers'
     | '/compare'
@@ -958,6 +968,7 @@ export interface FileRouteTypes {
     | '/about'
     | '/accessories'
     | '/account'
+    | '/ai-mechanic'
     | '/book-service'
     | '/careers'
     | '/compare'
@@ -1052,6 +1063,7 @@ export interface FileRouteTypes {
     | '/about'
     | '/accessories'
     | '/account'
+    | '/ai-mechanic'
     | '/book-service'
     | '/careers'
     | '/compare'
@@ -1148,6 +1160,7 @@ export interface RootRouteChildren {
   AboutRoute: typeof AboutRoute
   AccessoriesRoute: typeof AccessoriesRoute
   AccountRoute: typeof AccountRoute
+  AiMechanicRoute: typeof AiMechanicRoute
   BookServiceRoute: typeof BookServiceRoute
   CareersRoute: typeof CareersRoute
   CompareRoute: typeof CompareRoute
@@ -1247,6 +1260,13 @@ declare module '@tanstack/react-router' {
       path: '/account'
       fullPath: '/account'
       preLoaderRoute: typeof AccountRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/ai-mechanic': {
+      id: '/ai-mechanic'
+      path: '/ai-mechanic'
+      fullPath: '/ai-mechanic'
+      preLoaderRoute: typeof AiMechanicRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/book-service': {
@@ -1940,6 +1960,7 @@ const rootRouteChildren: RootRouteChildren = {
   AboutRoute: AboutRoute,
   AccessoriesRoute: AccessoriesRoute,
   AccountRoute: AccountRoute,
+  AiMechanicRoute: AiMechanicRoute,
   BookServiceRoute: BookServiceRoute,
   CareersRoute: CareersRoute,
   CompareRoute: CompareRoute,

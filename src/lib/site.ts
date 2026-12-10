@@ -85,6 +85,7 @@ export const MAIN_NAV = [
   { label: "Insurance", to: "/insurance" },
   { label: "Service", to: "/services" },
   { label: "Scrap", to: "/scrap" },
+  { label: "AI Mechanic", to: "/ai-mechanic" },
 ] as const;
 
 /**
