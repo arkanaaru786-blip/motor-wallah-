@@ -281,6 +281,10 @@ export type WorkshopEnquiry = {
   year: string;
   fuel: string;
   issue: string;
+  aiDiagnosisId?: string | undefined;
+  aiDetectedIssue?: string | undefined;
+  aiCostLow?: number | undefined;
+  aiCostHigh?: number | undefined;
   location: string;
   preferredDate: string;
   preferredTime: string;
@@ -417,6 +421,10 @@ export type NewEnquiryInput = {
   year: string;
   fuel: string;
   issue: string;
+  aiDiagnosisId?: string | undefined;
+  aiDetectedIssue?: string | undefined;
+  aiCostLow?: number | undefined;
+  aiCostHigh?: number | undefined;
   location: string;
   preferredDate: string;
   preferredTime: string;
@@ -462,6 +470,10 @@ export function createWorkshopEnquiry(input: NewEnquiryInput): CreateEnquiryResu
     year: input.year,
     fuel: input.fuel,
     issue: input.issue.trim(),
+    aiDiagnosisId: input.aiDiagnosisId,
+    aiDetectedIssue: input.aiDetectedIssue,
+    aiCostLow: input.aiCostLow,
+    aiCostHigh: input.aiCostHigh,
     location: input.location.trim(),
     preferredDate: input.preferredDate,
     preferredTime: input.preferredTime,

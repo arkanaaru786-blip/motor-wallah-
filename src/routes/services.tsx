@@ -31,6 +31,7 @@ import {
   type BuyCategoryId,
 } from "@/lib/buy-catalog";
 import { submitLead } from "@/lib/leads";
+import { listDiagnoses, type AiDiagnosis } from "@/lib/ai-diagnoses";
 import {
   allWorkshopEnquiries,
   createWorkshopEnquiry,
@@ -65,10 +66,12 @@ export const Route = createFileRoute("/services")({
     const view = search["view"];
     const cat = search["cat"];
     const dept = search["dept"];
+    const diagnosis = search["diagnosis"];
     return {
       view: view === "departments" || view === "form" || view === "done" ? view : undefined,
       cat: isCategoryId(cat) ? cat : undefined,
       dept: isWorkshopDepartment(dept) ? dept : undefined,
+      diagnosis: typeof diagnosis === "string" && diagnosis.trim() ? diagnosis.trim() : undefined,
     };
   },
   head: () => ({
@@ -110,6 +113,7 @@ type ServiceSearch = {
   view?: "departments" | "form" | "done" | undefined;
   cat?: BuyCategoryId | undefined;
   dept?: WorkshopDepartmentId | undefined;
+  diagnosis?: string | undefined;
 };
 
 const DEPARTMENT_ICON = {
@@ -218,7 +222,10 @@ type Submission = {
 
 function Page() {
   const navigate = useNavigate();
-  const { view, cat, dept } = Route.useSearch();
+  const { view, cat, dept, diagnosis } = Route.useSearch();
+  const aiDiagnosis: AiDiagnosis | null = diagnosis
+    ? listDiagnoses().find((item) => item.id === diagnosis) ?? null
+    : null;
   const { containerRef: recaptchaRef, getToken } = useRecaptchaToken();
   // A workshop booking carries vehicle and contact details, so only a
   // signed-in customer may send it.
@@ -408,6 +415,10 @@ function Page() {
       preferredDate: date,
       preferredTime: time,
       photoCount: photos.length,
+      aiDiagnosisId: aiDiagnosis?.id,
+      aiDetectedIssue: aiDiagnosis?.result.issue,
+      aiCostLow: aiDiagnosis?.result.costLow,
+      aiCostHigh: aiDiagnosis?.result.costHigh,
     });
     if (!created.ok) {
       setError(created.error);
@@ -441,6 +452,10 @@ function Page() {
         date,
         time,
         description,
+        aiDiagnosisId: aiDiagnosis?.id ?? "",
+        aiDetectedIssue: aiDiagnosis?.result.issue ?? "",
+        aiEstimatedCostLow: aiDiagnosis ? String(aiDiagnosis.result.costLow) : "",
+        aiEstimatedCostHigh: aiDiagnosis ? String(aiDiagnosis.result.costHigh) : "",
         trackingId: created.enquiry.trackingId,
         enquiryId: created.enquiry.id,
         name,
@@ -708,6 +723,18 @@ function Page() {
                   {department.blurb} — options below are scoped to {category.label}. Fields marked *
                   are required.
                 </p>
+
+                {aiDiagnosis ? (
+                  <div className="mw-sell-field mw-sell-field--full" data-testid="ai-diagnosis-banner">
+                    <span className="mw-sell-field-label">AI Detected Issue</span>
+                    <p className="mw-sell-form-note">
+                      <strong>{aiDiagnosis.result.issue}</strong> — estimated{" "}
+                      {`₹${aiDiagnosis.result.costLow.toLocaleString("en-IN")}`} to{" "}
+                      {`₹${aiDiagnosis.result.costHigh.toLocaleString("en-IN")}`}. Reference{" "}
+                      {aiDiagnosis.id}.
+                    </p>
+                  </div>
+                ) : null}
 
                 <div className="mw-sell-fields">
                   <label className="mw-sell-field mw-sell-field--full">

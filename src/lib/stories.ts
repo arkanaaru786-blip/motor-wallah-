@@ -13,6 +13,8 @@
 import { replicaRead, replicaWrite } from "@/lib/cloud-store";
 import { supabaseClient } from "@/lib/supabase";
 
+export const STORIES_MEDIA_BUCKET = "stories-media";
+
 const KEY = "mw_stories_v1";
 const TABLE = "stories";
 
@@ -60,7 +62,7 @@ const extension = (name: string) => name.split(".").pop()?.toLowerCase() ?? "";
 export type StoryValidation = { ok: true; media: StoryMedia } | { ok: false; error: string };
 
 /** Check one chosen file and turn it into a story media record. */
-export async function toStoryMedia(file: File, dataUrl?: string): Promise<StoryValidation> {
+export async function toStoryMedia(file: File, url = ""): Promise<StoryValidation> {
   const type = (file.type || "").toLowerCase();
   const ext = extension(file.name);
   const isPhoto = STORY_RULES.photoTypes.includes(type as never) || PHOTO_EXT.includes(ext);
@@ -76,7 +78,6 @@ export async function toStoryMedia(file: File, dataUrl?: string): Promise<StoryV
     return { ok: false, error: "This video is larger than 25 MB. Please choose a shorter clip." };
   }
 
-  const keep = isPhoto && file.size <= STORY_RULES.keepUrlBelowBytes && Boolean(dataUrl);
   return {
     ok: true,
     media: {
@@ -84,9 +85,35 @@ export async function toStoryMedia(file: File, dataUrl?: string): Promise<StoryV
       name: file.name,
       type: file.type || (isPhoto ? "image/jpeg" : "video/mp4"),
       size: file.size,
-      url: keep ? (dataUrl ?? "") : "",
+      url,
     },
   };
+}
+
+/** Upload a story file to Supabase Storage and return its public URL. */
+export async function uploadStoryMedia(
+  file: File,
+): Promise<{ url?: string; error?: string }> {
+  const client = supabaseClient();
+  if (!client) return { error: "The database is not configured for this build." };
+
+  const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
+  const safeExt = /^[a-z0-9]{2,5}$/.test(ext) ? ext : file.type.startsWith("video/") ? "mp4" : "jpg";
+  const path = `story-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${safeExt}`;
+  const { error } = await client.storage.from(STORIES_MEDIA_BUCKET).upload(path, file, {
+    cacheControl: "3600",
+    upsert: false,
+    contentType: file.type || undefined,
+  });
+  if (error) {
+    return {
+      error: /bucket/i.test(error.message)
+        ? "The stories media bucket does not exist yet — run supabase/stories.sql."
+        : error.message,
+    };
+  }
+  const { data } = client.storage.from(STORIES_MEDIA_BUCKET).getPublicUrl(path);
+  return { url: data.publicUrl };
 }
 
 export const readFileAsDataUrl = (file: File): Promise<string> =>
@@ -128,6 +155,7 @@ async function insertStoryRow(story: Story): Promise<void> {
       media_name: story.media.name,
       media_type: story.media.type,
       media_size: story.media.size,
+      media_url: story.media.url || null,
       status: story.status,
       created_at: story.createdAt,
     });

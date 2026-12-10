@@ -592,7 +592,7 @@ function Page() {
               <div className="mw-ai-result-actions">
                 <Link
                   to="/services"
-                  search={{ view: "form", cat: result.category, dept: result.department }}
+                  search={{ view: "form", cat: result.category, dept: result.department, diagnosis: saved.id }}
                   className="mw-ai-btn mw-ai-btn-primary mw-ai-btn-cta"
                   data-testid="ai-book-workshop"
                 >

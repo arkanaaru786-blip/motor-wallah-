@@ -9,9 +9,9 @@ import {
   STORY_RULES,
   approvedStories,
   pendingStories,
-  readFileAsDataUrl,
   saveStory,
   toStoryMedia,
+  uploadStoryMedia,
   type Story,
   type StoryMedia,
 } from "@/lib/stories";
@@ -189,20 +189,22 @@ function UploadDialog({
     setError(null);
     setBusy(true);
     try {
-      const dataUrl =
-        file.type.startsWith("image/") && file.size <= STORY_RULES.keepUrlBelowBytes
-          ? await readFileAsDataUrl(file)
-          : undefined;
-      const checked = await toStoryMedia(file, dataUrl);
+      const checked = await toStoryMedia(file);
       if (!checked.ok) {
         setMedia(null);
         setError(checked.error);
         return;
       }
-      setMedia(checked.media);
+      const uploaded = await uploadStoryMedia(file);
+      if (!uploaded.url) {
+        setMedia(null);
+        setError(uploaded.error ?? "The file could not be uploaded.");
+        return;
+      }
+      setMedia({ ...checked.media, url: uploaded.url });
     } catch {
       setMedia(null);
-      setError("The file could not be read. Please try another one.");
+      setError("The file could not be uploaded. Please try another one.");
     } finally {
       setBusy(false);
     }
