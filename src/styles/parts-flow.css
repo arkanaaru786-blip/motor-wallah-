@@ -1207,3 +1207,145 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* ---------------------------------------------------- parts finder (New / Used + VIN) */
+.mw-parts-finder {
+  padding: 1.1rem 0 0;
+}
+
+.mw-parts-finder-card {
+  display: grid;
+  gap: 0.8rem;
+  padding: 1rem 1.1rem 1.15rem;
+  border-radius: 1rem;
+  border: 1px solid rgba(255, 255, 255, 0.65);
+  background: linear-gradient(150deg, rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0.62));
+  box-shadow:
+    0 14px 34px rgba(16, 24, 40, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.mw-parts-finder-title {
+  margin: 0.2rem 0 0.15rem;
+  font-size: clamp(1.15rem, 2.4vw, 1.5rem);
+  font-weight: 700;
+  color: var(--foreground, #14161a);
+}
+
+.mw-parts-finder-title span {
+  color: var(--primary, #d92d20);
+}
+
+.mw-parts-finder-text {
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.5;
+  color: var(--muted-foreground, #5b6472);
+}
+
+.mw-parts-finder-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.mw-parts-finder-tabs button {
+  padding: 0.35rem 0.85rem;
+  border-radius: 999px;
+  border: 1px solid rgba(20, 22, 26, 0.14);
+  background: rgba(255, 255, 255, 0.75);
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--muted-foreground, #5b6472);
+  cursor: pointer;
+}
+
+.mw-parts-finder-tabs button.is-active {
+  border-color: var(--primary, #d92d20);
+  background: var(--primary, #d92d20);
+  color: #fff;
+}
+
+.mw-parts-vin {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: stretch;
+}
+
+.mw-parts-vin-field {
+  flex: 1 1 16rem;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0 0.7rem;
+  border-radius: 0.7rem;
+  border: 1px solid rgba(20, 22, 26, 0.16);
+  background: rgba(255, 255, 255, 0.9);
+  color: var(--muted-foreground, #5b6472);
+}
+
+.mw-parts-vin-field input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.6rem 0;
+  border: 0;
+  background: transparent;
+  font-size: 0.8rem;
+  color: var(--foreground, #14161a);
+  outline: none;
+}
+
+.mw-parts-vin-submit {
+  padding: 0.6rem 1.1rem;
+  border-radius: 0.7rem;
+  border: 1px solid var(--primary, #d92d20);
+  background: var(--primary, #d92d20);
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: #fff;
+  cursor: pointer;
+}
+
+.mw-parts-vin-photo {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.6rem 0.9rem;
+  border-radius: 0.7rem;
+  border: 1px dashed rgba(20, 22, 26, 0.28);
+  background: rgba(255, 255, 255, 0.75);
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--foreground, #14161a);
+  cursor: pointer;
+}
+
+.mw-parts-vin-note {
+  margin: 0;
+  padding: 0.5rem 0.7rem;
+  border-radius: 0.6rem;
+  border: 1px solid rgba(217, 45, 32, 0.18);
+  background: rgba(217, 45, 32, 0.07);
+  font-size: 0.75rem;
+  line-height: 1.5;
+  color: var(--foreground, #14161a);
+}
+
+@media (max-width: 640px) {
+  .mw-parts-finder-card {
+    padding: 0.85rem 0.9rem 1rem;
+  }
+
+  .mw-parts-vin-field {
+    flex: 1 1 100%;
+  }
+
+  .mw-parts-vin-submit,
+  .mw-parts-vin-photo {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+}

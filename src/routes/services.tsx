@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { SiteHeader } from "@/components/site/SiteHeader";
 import { SiteFooter } from "@/components/site/SiteFooter";
+import { LiveLeaderboard } from "@/components/site/LiveLeaderboard";
 import { StickyActions } from "@/components/site/StickyActions";
 import {
   BUY_CATEGORY_LIST,
@@ -567,6 +568,9 @@ function Page() {
             </div>
           </section>
         )}
+
+        {/* ---------------- Live leaderboard (premium glass cards) ---------------- */}
+        {step === "category" && <LiveLeaderboard id="service-live-leaderboard-title" />}
 
         {/* ---------------- Fastest Service leaderboard ---------------- */}
         {step === "category" && Object.keys(leaderboard).length > 0 && (

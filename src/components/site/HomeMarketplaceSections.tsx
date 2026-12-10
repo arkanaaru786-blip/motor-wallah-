@@ -174,24 +174,43 @@ export function MarketplaceHub() {
         </div>
 
         <div className="home-hub-grid">
-          {HUB.map(({ title, text, to, icon: Icon, cta, lead, wide }) => (
-            <Link
-              key={title}
-              to={to}
-              className={`home-hub-card${lead ? " home-hub-card-lead" : ""}${wide ? " home-hub-card-wide" : ""}`}
-            >
-              <span className="home-hub-icon">
-                <Icon size={22} strokeWidth={1.75} />
-              </span>
-              <span className="home-hub-body">
-                <span className="home-hub-title">{title}</span>
-                <span className="home-hub-text">{text}</span>
-              </span>
-              <span className="home-hub-cta">
-                {cta} <ArrowRight size={13} />
-              </span>
-            </Link>
-          ))}
+          {HUB.map(({ title, text, to, icon: Icon, cta, lead, wide }) => {
+            const body = (
+              <>
+                <span className="home-hub-icon">
+                  <Icon size={22} strokeWidth={1.75} />
+                </span>
+                <span className="home-hub-body">
+                  <span className="home-hub-title">{title}</span>
+                  <span className="home-hub-text">{text}</span>
+                </span>
+                <span className="home-hub-cta">
+                  {cta} <ArrowRight size={13} />
+                </span>
+              </>
+            );
+            const className = `home-hub-card${lead ? " home-hub-card-lead" : ""}${wide ? " home-hub-card-wide" : ""}`;
+            // The two parts cards open the same page with a different shelf.
+            if (title === "New Auto Parts") {
+              return (
+                <Link key={title} to="/accessories" search={{ type: "new" }} className={className}>
+                  {body}
+                </Link>
+              );
+            }
+            if (title === "Second-Hand Auto Parts") {
+              return (
+                <Link key={title} to="/accessories" search={{ type: "used" }} className={className}>
+                  {body}
+                </Link>
+              );
+            }
+            return (
+              <Link key={title} to={to} className={className}>
+                {body}
+              </Link>
+            );
+          })}
         </div>
       </div>
     </section>
@@ -485,15 +504,38 @@ export function MarketplaceActions() {
             <p>What do you want to do today?</p>
           </div>
           <div className="home-action-options">
-            {ACTIONS.map(({ icon: Icon, ...item }) => (
-              <Link key={item.label} to={item.to}>
-                <Icon size={22} />
-                <span>
-                  <strong>{item.label}</strong>
-                  <small>{item.text}</small>
-                </span>
-              </Link>
-            ))}
+            {ACTIONS.map(({ icon: Icon, ...item }) => {
+              const body = (
+                <>
+                  <Icon size={22} />
+                  <span>
+                    <strong>{item.label}</strong>
+                    <small>{item.text}</small>
+                  </span>
+                </>
+              );
+              // Both spare-part actions share /accessories; the condition is in
+              // the URL so each action opens its own shelf.
+              if (item.label === "New Spare Parts") {
+                return (
+                  <Link key={item.label} to="/accessories" search={{ type: "new" }}>
+                    {body}
+                  </Link>
+                );
+              }
+              if (item.label === "Used Spare Parts") {
+                return (
+                  <Link key={item.label} to="/accessories" search={{ type: "used" }}>
+                    {body}
+                  </Link>
+                );
+              }
+              return (
+                <Link key={item.label} to={item.to}>
+                  {body}
+                </Link>
+              );
+            })}
           </div>
         </div>
       </div>

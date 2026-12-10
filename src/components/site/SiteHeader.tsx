@@ -14,7 +14,7 @@ import {
   IndianRupee,
   ShieldCheck,
 } from "lucide-react";
-import { BUY_CATEGORIES, MAIN_NAV } from "@/lib/site";
+import { BUY_CATEGORIES, MAIN_NAV, PARTS_NAV_SEARCH } from "@/lib/site";
 import { BrandLogo } from "@/components/site/BrandLogo";
 import { Button } from "@/components/ui/button";
 
@@ -32,6 +32,54 @@ const NAV_ICONS: Record<string, typeof ShoppingBag> = {
   Scrap: Recycle,
 };
 
+type NavItem = (typeof MAIN_NAV)[number];
+
+/**
+ * One nav link. The two spare-part entries share /accessories, so their New or
+ * Used shelf travels in the URL (`?type=new` / `?type=used`). Every other link
+ * behaves exactly as before.
+ */
+function NavLink({
+  item,
+  className,
+  activeProps,
+  inactiveProps,
+  ariaCurrent,
+  children,
+}: {
+  item: NavItem;
+  className?: string | undefined;
+  activeProps?: { className: string } | undefined;
+  inactiveProps?: { className: string } | undefined;
+  ariaCurrent?: "page" | undefined;
+  children?: React.ReactNode;
+}) {
+  const partsSearch = PARTS_NAV_SEARCH[item.label];
+  if (partsSearch) {
+    return (
+      <Link
+        to="/accessories"
+        search={partsSearch}
+        className={className}
+        aria-current={ariaCurrent}
+      >
+        {children ?? item.label}
+      </Link>
+    );
+  }
+  return (
+    <Link
+      to={item.to}
+      className={className}
+      aria-current={ariaCurrent}
+      {...(activeProps ? { activeProps } : {})}
+      {...(inactiveProps ? { inactiveProps } : {})}
+    >
+      {children ?? item.label}
+    </Link>
+  );
+}
+
 /**
  * BUY marketplace header: light bar with pill navigation (BUY solid red,
  * the rest white with a grey border) exactly as the reference design.
@@ -45,14 +93,12 @@ function BuyPillHeader() {
         <BrandLogo onLight />
         <nav aria-label="Marketplace" className="mw-buy-pill-rail ml-auto hidden xl:flex">
           {MAIN_NAV.map((item) => (
-            <Link
+            <NavLink
               key={item.label}
-              to={item.to}
+              item={item}
               className={`mw-buy-pill${item.label === "Buy" ? " mw-buy-pill--active" : ""}`}
-              aria-current={item.label === "Buy" ? "page" : undefined}
-            >
-              {item.label}
-            </Link>
+              ariaCurrent={item.label === "Buy" ? "page" : undefined}
+            />
           ))}
         </nav>
 
@@ -85,13 +131,11 @@ function BuyPillHeader() {
         className="mw-buy-pill-rail scrollbar-none flex overflow-x-auto border-t border-border px-3 py-2 xl:hidden"
       >
         {MAIN_NAV.map((item) => (
-          <Link
+          <NavLink
             key={item.label}
-            to={item.to}
+            item={item}
             className={`mw-buy-pill${item.label === "Buy" ? " mw-buy-pill--active" : ""}`}
-          >
-            {item.label}
-          </Link>
+          />
         ))}
       </nav>
     </header>
@@ -137,15 +181,13 @@ export function SiteHeader({
                 </div>
               </div>
             ) : (
-              <Link
+              <NavLink
                 key={item.label}
-                to={item.to}
+                item={item}
                 activeProps={{ className: "border-b-2 border-primary pb-1 text-ink-foreground" }}
                 inactiveProps={{ className: "text-ink-foreground/80" }}
                 className="font-sans text-[0.68rem] font-bold uppercase transition-colors hover:text-primary"
-              >
-                {item.label}
-              </Link>
+              />
             ),
           )}
         </nav>
@@ -189,13 +231,13 @@ export function SiteHeader({
         {MAIN_NAV.map((item) => {
           const Icon = NAV_ICONS[item.label] ?? Store;
           return (
-            <Link
+            <NavLink
               key={`${item.label}-${item.to}`}
-              to={item.to}
+              item={item}
               className="shrink-0 px-3 py-2 text-[0.62rem] font-bold uppercase text-ink-foreground/80 hover:text-primary"
             >
               {homepage && <Icon size={17} />} {item.label}
-            </Link>
+            </NavLink>
           );
         })}
       </nav>

@@ -7,11 +7,13 @@ import {
   CheckCircle2,
   ChevronRight,
   ImageOff,
+  ImagePlus,
   MessageCircle,
   Minus,
   Package,
   Phone,
   Plus,
+  Search,
   ShieldCheck,
   ShoppingBag,
   ShoppingCart,
@@ -88,6 +90,8 @@ export const Route = createFileRoute("/accessories")({
       year: /^(19|20)\d{2}$/.test(String(search["year"] ?? ""))
         ? Number(search["year"])
         : undefined,
+      type:
+        search["type"] === "new" || search["type"] === "used" ? search["type"] : undefined,
     };
   },
   head: () => ({
@@ -137,6 +141,8 @@ type PartsSearch = {
   part?: string | undefined;
   /** Model year of the customer's vehicle — parts outside it are hidden. */
   year?: number | undefined;
+  /** Spare-part shelf from the menu: New Spare Parts or Used Spare Parts. */
+  type?: "new" | "used" | undefined;
 };
 
 const isCategoryId = (value: unknown): value is BuyCategoryId =>
@@ -164,12 +170,17 @@ type Order = {
 
 function Page() {
   const navigate = useNavigate();
-  const { step, cat, brand, model, part, year } = Route.useSearch();
+  const { step, cat, brand, model, part, year, type } = Route.useSearch();
   const yearNumber = year ?? null;
 
   const [cart, setCart] = useState<CartLine[]>([]);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [condition, setCondition] = useState<"all" | "New" | "Used">("all");
+  // VIN / registration search and the photo search (UI only for now).
+  const [vin, setVin] = useState("");
+  const [vinQuery, setVinQuery] = useState<string | null>(null);
+  const [findNotice, setFindNotice] = useState<string | null>(null);
+  const [photoReady, setPhotoReady] = useState(false);
   const [sort, setSort] = useState<"price" | "discount">("price");
   const [error, setError] = useState<string | null>(null);
   const [order, setOrder] = useState<Order | null>(null);
@@ -202,6 +213,11 @@ function Page() {
   // Without an explicit step the first screen is ALWAYS the vehicle grid.
   const activeStep: Step = step ?? "vehicle";
 
+  // The menu shelf (?type=new|used) wins over the in-page toggle, so a link
+  // from the header always opens the right parts.
+  const shelf: "all" | "New" | "Used" =
+    type === "new" ? "New" : type === "used" ? "Used" : condition;
+
   const brands = vehicle ? brandTilesFor(vehicle.id) : [];
   const brandOk = Boolean(vehicle && brand && brands.some((b) => b.brand === brand));
   const models = vehicle && brandOk ? catalogModelsFor(vehicle.id, brand!) : [];
@@ -219,8 +235,8 @@ function Page() {
   // switch, shown above the illustrative catalogue.
   const shownShopParts = useMemo(
     () =>
-      activeStep === "shop" && partCat ? visibleShopParts(shopParts, partCat.id, condition) : [],
-    [activeStep, partCat, shopParts, condition],
+      activeStep === "shop" && partCat ? visibleShopParts(shopParts, partCat.id, shelf) : [],
+    [activeStep, partCat, shopParts, shelf],
   );
 
   // Partner quick listings for this category, with their live stock counts, and
@@ -228,14 +244,14 @@ function Page() {
   const shownListings = useMemo(
     () =>
       activeStep === "shop" && partCat
-        ? visiblePartnerListings(listings, partCat.id, condition, {
+        ? visiblePartnerListings(listings, partCat.id, shelf, {
             categoryId: cat,
             brand,
             model,
             year: yearNumber,
           })
         : [],
-    [activeStep, partCat, listings, condition, cat, brand, model, yearNumber],
+    [activeStep, partCat, listings, shelf, cat, brand, model, yearNumber],
   );
 
   // Step strip index for the hero progress bar.
@@ -277,7 +293,46 @@ function Page() {
 
   const go = (search: PartsSearch) => {
     setError(null);
-    navigate({ to: "/accessories", search });
+    // Keep the chosen shelf across every step of the flow.
+    navigate({ to: "/accessories", search: type ? { ...search, type } : search });
+  };
+
+  /** Switch the New / Used shelf from the page and keep the URL in sync. */
+  const chooseShelf = (next: "all" | "New" | "Used") => {
+    setCondition(next);
+    setError(null);
+    navigate({
+      to: "/accessories",
+      search: {
+        step,
+        cat,
+        brand,
+        model,
+        part,
+        year,
+        type: next === "all" ? undefined : next === "New" ? "new" : "used",
+      },
+    });
+  };
+
+  /** VIN / registration search. Fitment by VIN is not live yet, so we say so. */
+  const searchByVin = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const value = vin.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+    if (value.length < 6 || value.length > 17) {
+      setVinQuery(null);
+      setFindNotice(
+        "Enter a VIN or registration number with 6 to 17 letters and digits, for example MH12AB1234.",
+      );
+      return;
+    }
+    setVinQuery(value);
+    setFindNotice(
+      brandOk && model
+        ? `VIN ${value} saved. Showing the parts listed for ${brand} ${model}. Coming soon: exact fitment check by VIN.`
+        : `VIN ${value} saved. Coming soon: exact fitment by VIN — pick your brand and model below to see the parts that fit.`,
+    );
+    document.getElementById("parts-step")?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
 
   const pickVehicle = (id: BuyCategoryId) => {
@@ -294,7 +349,7 @@ function Page() {
   };
   const pickPart = (id: string) => {
     pendingScroll.current = "parts-step";
-    setCondition("all");
+    if (!type) setCondition("all");
     setSort("price");
     go({ step: "shop", cat: cat!, brand: brand!, model: model!, part: id, year });
   };
@@ -525,7 +580,13 @@ function Page() {
 
   const whatsapp = whatsappLink("Hi Motor Wallah, I want to order vehicle parts.");
   const shownProducts = products
-    .filter((p) => condition === "all" || p.condition === condition)
+    .filter((p) => shelf === "all" || p.condition === shelf)
+    // A VIN search keeps only parts whose listing names the selected model.
+    .filter((p) =>
+      vinQuery && brandOk && model
+        ? `${p.name} ${p.vendor}`.toLowerCase().includes(model!.toLowerCase())
+        : true,
+    )
     .sort((a, b) => (sort === "price" ? a.price - b.price : b.discount - a.discount));
   const count = cartCount(cart);
 
@@ -571,6 +632,83 @@ function Page() {
                   {i + 1}. {label}
                 </span>
               ))}
+            </div>
+          </div>
+        </section>
+
+        {/* ---------------- Find parts: New / Used shelf + VIN or photo search ---------------- */}
+        <section className="mw-parts-finder" aria-labelledby="parts-finder-title">
+          <div className="home-container">
+            <div className="mw-parts-finder-card">
+              <div className="mw-parts-finder-head">
+                <p className="mw-sell-kicker">
+                  <span aria-hidden="true" /> Parts shelf
+                </p>
+                <h2 id="parts-finder-title" className="mw-parts-finder-title">
+                  Find parts for <span>your vehicle</span>
+                </h2>
+                <p className="mw-parts-finder-text">
+                  Choose New or Used parts, then search by VIN, registration number or a photo.
+                </p>
+              </div>
+
+              <div className="mw-parts-finder-tabs" role="group" aria-label="New or used parts">
+                {(["all", "New", "Used"] as const).map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    data-testid={`shelf-${c.toLowerCase()}`}
+                    className={shelf === c ? "is-active" : ""}
+                    aria-pressed={shelf === c}
+                    onClick={() => chooseShelf(c)}
+                  >
+                    {c === "all" ? "All Parts" : c === "New" ? "New Parts" : "Used Parts"}
+                  </button>
+                ))}
+              </div>
+
+              <form className="mw-parts-vin" onSubmit={searchByVin}>
+                <label className="mw-parts-vin-field">
+                  <Search size={16} aria-hidden="true" />
+                  <input
+                    type="text"
+                    name="vin"
+                    value={vin}
+                    maxLength={17}
+                    autoComplete="off"
+                    placeholder="Search by VIN / Registration Number (e.g. MH12AB1234)"
+                    aria-label="Search by VIN or registration number"
+                    data-testid="parts-vin-input"
+                    onChange={(event) => setVin(event.target.value.toUpperCase())}
+                  />
+                </label>
+                <button type="submit" className="mw-parts-vin-submit" data-testid="parts-vin-submit">
+                  Find Parts
+                </button>
+                <label className="mw-parts-vin-photo" data-testid="parts-photo-search">
+                  <ImagePlus size={16} aria-hidden="true" />
+                  <span>{photoReady ? "Photo added" : "Search by Photo"}</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="sr-only"
+                    onChange={(event) => {
+                      const file = event.target.files?.[0];
+                      if (!file) return;
+                      setPhotoReady(true);
+                      setFindNotice(
+                        `Photo received: ${file.name}. Photo search is coming soon — our team confirms the exact part from your photo after you enquire.`,
+                      );
+                    }}
+                  />
+                </label>
+              </form>
+
+              {findNotice ? (
+                <p className="mw-parts-vin-note" data-testid="parts-find-note" role="status">
+                  {findNotice}
+                </p>
+              ) : null}
             </div>
           </div>
         </section>
@@ -869,9 +1007,9 @@ function Page() {
                       key={c}
                       type="button"
                       data-testid={`condition-${c.toLowerCase()}`}
-                      className={condition === c ? "is-active" : ""}
-                      aria-pressed={condition === c}
-                      onClick={() => setCondition(c)}
+                      className={shelf === c ? "is-active" : ""}
+                      aria-pressed={shelf === c}
+                      onClick={() => chooseShelf(c)}
                     >
                       {c === "all" ? "All Parts" : c === "New" ? "New Parts" : "Used Parts"}
                     </button>
@@ -1089,8 +1227,8 @@ function Page() {
 
               {shownProducts.length + shownShopParts.length + shownListings.length === 0 ? (
                 <p className="mw-parts-empty">
-                  No {condition === "New" ? "new" : condition === "Used" ? "used" : ""} parts in
-                  this category yet — try "All Parts".
+                  No {shelf === "New" ? "new" : shelf === "Used" ? "used" : ""} parts in this
+                  category yet — try "All Parts".
                 </p>
               ) : shownProducts.length === 0 ? null : (
                 <div className="mw-parts-products">

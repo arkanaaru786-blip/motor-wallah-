@@ -3,6 +3,7 @@ import { Facebook, Instagram, Mail, MapPin, Phone, Youtube } from "lucide-react"
 import {
   BUY_CATEGORIES,
   MAIN_NAV,
+  PARTS_NAV_SEARCH,
   PHONE_DISPLAY,
   PHONE_HREF,
   SUPPORT_EMAIL,
@@ -100,12 +101,22 @@ export function SiteFooter() {
                   ))
                 : col.links.map((l) => (
                     <li key={l.label}>
-                      <Link
-                        to={l.to}
-                        className="text-sm text-ink-foreground/70 transition-colors hover:text-primary"
-                      >
-                        {l.label}
-                      </Link>
+                      {PARTS_NAV_SEARCH[l.label] ? (
+                        <Link
+                          to="/accessories"
+                          search={PARTS_NAV_SEARCH[l.label]!}
+                          className="text-sm text-ink-foreground/70 transition-colors hover:text-primary"
+                        >
+                          {l.label}
+                        </Link>
+                      ) : (
+                        <Link
+                          to={l.to}
+                          className="text-sm text-ink-foreground/70 transition-colors hover:text-primary"
+                        >
+                          {l.label}
+                        </Link>
+                      )}
                     </li>
                   ))}
               {col.title === "Support" && (

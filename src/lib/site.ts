@@ -88,6 +88,15 @@ export const MAIN_NAV = [
 ] as const;
 
 /**
+ * Spare-part menu entries share one page, so the condition travels in the URL:
+ * /accessories?type=new and /accessories?type=used.
+ */
+export const PARTS_NAV_SEARCH: Record<string, { type: "new" | "used" } | undefined> = {
+  "New Spare Parts": { type: "new" },
+  "Used Spare Parts": { type: "used" },
+};
+
+/**
  * The eight BUY categories. There is exactly ONE listing page — the unified
  * BUY catalogue — so a category is identified by its `category` slug and every
  * link builds `/buy?category=<slug>` from it. No category has its own route.

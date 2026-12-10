@@ -4,6 +4,7 @@ import { Hero } from "@/components/site/Hero";
 import { StickyActions } from "@/components/site/StickyActions";
 import { SiteFooter } from "@/components/site/SiteFooter";
 import { BrowseCategories } from "@/components/site/BrowseCategories";
+import { LiveLeaderboard } from "@/components/site/LiveLeaderboard";
 import {
   HomeShowcase,
   HomeTopAd,
@@ -39,6 +40,7 @@ function Index() {
         <Hero />
         <BrowseCategories />
         <HomeShowcase />
+        <LiveLeaderboard id="home-live-leaderboard-title" />
         <MarketplaceActions />
         <TrustStrip />
       </main>
