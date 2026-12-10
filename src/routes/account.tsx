@@ -16,6 +16,7 @@ import {
   ShoppingBag,
   Store,
   Trash2,
+  Trophy,
   UserRound,
   X,
 } from "lucide-react";
@@ -34,6 +35,7 @@ import { supabaseClient } from "@/lib/supabase";
 import type { CustomerProfile } from "@/lib/account-store";
 import { ChatThreadView, BUYER_QUICK_REPLIES } from "@/components/chat/ChatThreadView";
 import { OrderPolicyBlock } from "@/components/account/OrderPolicyBlock";
+import { GarageTab } from "@/components/account/GarageTab";
 import { NotificationPermissionButton } from "@/components/notify/NotificationPermissionButton";
 import { useChatInbox, useUnreadChats } from "@/lib/live-chat";
 import { requestExchange, type ExchangeReason } from "@/lib/returns";
@@ -75,6 +77,7 @@ const TABS = [
   { id: "chats", label: "My Chats", blurb: "Seller conversations", icon: MessageSquare },
   { id: "ads", label: "My Ads", blurb: "Vehicles you listed", icon: Store },
   { id: "requests", label: "My Requests", blurb: "Forms & reference IDs", icon: ClipboardList },
+  { id: "garage", label: "Garage", blurb: "Badges & coins", icon: Trophy },
 ] as const;
 
 type AccountTab = (typeof TABS)[number]["id"];
@@ -301,6 +304,7 @@ function AccountPage() {
               {tab === "chats" && <ChatsTab selectedId={chat} />}
               {tab === "ads" && <AdsTab />}
               {tab === "requests" && <RequestsTab />}
+              {tab === "garage" && <GarageTab mobile={customer.mobile} />}
             </section>
           </div>
         </div>

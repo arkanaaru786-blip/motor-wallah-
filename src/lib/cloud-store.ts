@@ -48,6 +48,12 @@ export const CLOUD_COLLECTIONS = [
   "mw_lead_queue",
   /** AI Mechanic diagnoses (lib/ai-diagnoses.ts). */
   "mw_ai_diagnoses_v1",
+  /** Garage coins and badges (lib/garage.ts). */
+  "mw_garage_v1",
+  /** Device-level garage signals (reel watched). */
+  "mw_garage_signals_v1",
+  /** Customer stories, pending until moderated (lib/stories.ts). */
+  "mw_stories_v1",
   "mw_my_listing_status",
   "mw_customer_profiles",
   "mw_listing_chat",

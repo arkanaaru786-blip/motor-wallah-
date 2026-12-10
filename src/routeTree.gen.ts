@@ -40,6 +40,7 @@ import { Route as PartsRouteImport } from './routes/parts'
 import { Route as PartsLoginRouteImport } from './routes/parts-login'
 import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as RefundRouteImport } from './routes/refund'
+import { Route as ResaleValueRouteImport } from './routes/resale-value'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as RoadsideAssistanceRouteImport } from './routes/roadside-assistance'
 import { Route as RtoRouteImport } from './routes/rto'
@@ -50,6 +51,7 @@ import { Route as SellYourCarRouteImport } from './routes/sell-your-car'
 import { Route as SellerRouteImport } from './routes/seller'
 import { Route as ServicesRouteImport } from './routes/services'
 import { Route as SpinWinRouteImport } from './routes/spin-win'
+import { Route as StoriesRouteImport } from './routes/stories'
 import { Route as TermsRouteImport } from './routes/terms'
 import { Route as TrackRouteImport } from './routes/track'
 import { Route as ValueRouteImport } from './routes/value'
@@ -92,6 +94,7 @@ import { Route as MasterAdminPartnersRouteImport } from './routes/master-admin.p
 import { Route as MasterAdminPartsRouteImport } from './routes/master-admin.parts'
 import { Route as MasterAdminPayoutsRouteImport } from './routes/master-admin.payouts'
 import { Route as MasterAdminSettingsRouteImport } from './routes/master-admin.settings'
+import { Route as MasterAdminStoriesRouteImport } from './routes/master-admin.stories'
 import { Route as MasterAdminTrackerRouteImport } from './routes/master-admin.tracker'
 import { Route as MasterAdminVehicleApprovalsRouteImport } from './routes/master-admin.vehicle-approvals'
 import { Route as MasterAdminVerificationsRouteImport } from './routes/master-admin.verifications'
@@ -259,6 +262,11 @@ const RefundRoute = RefundRouteImport.update({
   path: '/refund',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ResaleValueRoute = ResaleValueRouteImport.update({
+  id: '/resale-value',
+  path: '/resale-value',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ResetPasswordRoute = ResetPasswordRouteImport.update({
   id: '/reset-password',
   path: '/reset-password',
@@ -307,6 +315,11 @@ const ServicesRoute = ServicesRouteImport.update({
 const SpinWinRoute = SpinWinRouteImport.update({
   id: '/spin-win',
   path: '/spin-win',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const StoriesRoute = StoriesRouteImport.update({
+  id: '/stories',
+  path: '/stories',
   getParentRoute: () => rootRouteImport,
 } as any)
 const TermsRoute = TermsRouteImport.update({
@@ -519,6 +532,11 @@ const MasterAdminSettingsRoute = MasterAdminSettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => MasterAdminRoute,
 } as any)
+const MasterAdminStoriesRoute = MasterAdminStoriesRouteImport.update({
+  id: '/stories',
+  path: '/stories',
+  getParentRoute: () => MasterAdminRoute,
+} as any)
 const MasterAdminTrackerRoute = MasterAdminTrackerRouteImport.update({
   id: '/tracker',
   path: '/tracker',
@@ -609,6 +627,7 @@ export interface FileRoutesByFullPath {
   '/parts-login': typeof PartsLoginRoute
   '/privacy': typeof PrivacyRoute
   '/refund': typeof RefundRoute
+  '/resale-value': typeof ResaleValueRoute
   '/reset-password': typeof ResetPasswordRoute
   '/roadside-assistance': typeof RoadsideAssistanceRoute
   '/rto': typeof RtoRoute
@@ -619,6 +638,7 @@ export interface FileRoutesByFullPath {
   '/seller': typeof SellerRoute
   '/services': typeof ServicesRoute
   '/spin-win': typeof SpinWinRoute
+  '/stories': typeof StoriesRoute
   '/terms': typeof TermsRoute
   '/track': typeof TrackRoute
   '/value': typeof ValueRoute
@@ -658,6 +678,7 @@ export interface FileRoutesByFullPath {
   '/master-admin/parts': typeof MasterAdminPartsRoute
   '/master-admin/payouts': typeof MasterAdminPayoutsRoute
   '/master-admin/settings': typeof MasterAdminSettingsRoute
+  '/master-admin/stories': typeof MasterAdminStoriesRoute
   '/master-admin/tracker': typeof MasterAdminTrackerRoute
   '/master-admin/vehicle-approvals': typeof MasterAdminVehicleApprovalsRoute
   '/master-admin/verifications': typeof MasterAdminVerificationsRoute
@@ -704,6 +725,7 @@ export interface FileRoutesByTo {
   '/parts-login': typeof PartsLoginRoute
   '/privacy': typeof PrivacyRoute
   '/refund': typeof RefundRoute
+  '/resale-value': typeof ResaleValueRoute
   '/reset-password': typeof ResetPasswordRoute
   '/roadside-assistance': typeof RoadsideAssistanceRoute
   '/rto': typeof RtoRoute
@@ -714,6 +736,7 @@ export interface FileRoutesByTo {
   '/seller': typeof SellerRoute
   '/services': typeof ServicesRoute
   '/spin-win': typeof SpinWinRoute
+  '/stories': typeof StoriesRoute
   '/terms': typeof TermsRoute
   '/track': typeof TrackRoute
   '/value': typeof ValueRoute
@@ -753,6 +776,7 @@ export interface FileRoutesByTo {
   '/master-admin/parts': typeof MasterAdminPartsRoute
   '/master-admin/payouts': typeof MasterAdminPayoutsRoute
   '/master-admin/settings': typeof MasterAdminSettingsRoute
+  '/master-admin/stories': typeof MasterAdminStoriesRoute
   '/master-admin/tracker': typeof MasterAdminTrackerRoute
   '/master-admin/vehicle-approvals': typeof MasterAdminVehicleApprovalsRoute
   '/master-admin/verifications': typeof MasterAdminVerificationsRoute
@@ -801,6 +825,7 @@ export interface FileRoutesById {
   '/parts-login': typeof PartsLoginRoute
   '/privacy': typeof PrivacyRoute
   '/refund': typeof RefundRoute
+  '/resale-value': typeof ResaleValueRoute
   '/reset-password': typeof ResetPasswordRoute
   '/roadside-assistance': typeof RoadsideAssistanceRoute
   '/rto': typeof RtoRoute
@@ -811,6 +836,7 @@ export interface FileRoutesById {
   '/seller': typeof SellerRoute
   '/services': typeof ServicesRoute
   '/spin-win': typeof SpinWinRoute
+  '/stories': typeof StoriesRoute
   '/terms': typeof TermsRoute
   '/track': typeof TrackRoute
   '/value': typeof ValueRoute
@@ -850,6 +876,7 @@ export interface FileRoutesById {
   '/master-admin/parts': typeof MasterAdminPartsRoute
   '/master-admin/payouts': typeof MasterAdminPayoutsRoute
   '/master-admin/settings': typeof MasterAdminSettingsRoute
+  '/master-admin/stories': typeof MasterAdminStoriesRoute
   '/master-admin/tracker': typeof MasterAdminTrackerRoute
   '/master-admin/vehicle-approvals': typeof MasterAdminVehicleApprovalsRoute
   '/master-admin/verifications': typeof MasterAdminVerificationsRoute
@@ -899,6 +926,7 @@ export interface FileRouteTypes {
     | '/parts-login'
     | '/privacy'
     | '/refund'
+    | '/resale-value'
     | '/reset-password'
     | '/roadside-assistance'
     | '/rto'
@@ -909,6 +937,7 @@ export interface FileRouteTypes {
     | '/seller'
     | '/services'
     | '/spin-win'
+    | '/stories'
     | '/terms'
     | '/track'
     | '/value'
@@ -948,6 +977,7 @@ export interface FileRouteTypes {
     | '/master-admin/parts'
     | '/master-admin/payouts'
     | '/master-admin/settings'
+    | '/master-admin/stories'
     | '/master-admin/tracker'
     | '/master-admin/vehicle-approvals'
     | '/master-admin/verifications'
@@ -994,6 +1024,7 @@ export interface FileRouteTypes {
     | '/parts-login'
     | '/privacy'
     | '/refund'
+    | '/resale-value'
     | '/reset-password'
     | '/roadside-assistance'
     | '/rto'
@@ -1004,6 +1035,7 @@ export interface FileRouteTypes {
     | '/seller'
     | '/services'
     | '/spin-win'
+    | '/stories'
     | '/terms'
     | '/track'
     | '/value'
@@ -1043,6 +1075,7 @@ export interface FileRouteTypes {
     | '/master-admin/parts'
     | '/master-admin/payouts'
     | '/master-admin/settings'
+    | '/master-admin/stories'
     | '/master-admin/tracker'
     | '/master-admin/vehicle-approvals'
     | '/master-admin/verifications'
@@ -1090,6 +1123,7 @@ export interface FileRouteTypes {
     | '/parts-login'
     | '/privacy'
     | '/refund'
+    | '/resale-value'
     | '/reset-password'
     | '/roadside-assistance'
     | '/rto'
@@ -1100,6 +1134,7 @@ export interface FileRouteTypes {
     | '/seller'
     | '/services'
     | '/spin-win'
+    | '/stories'
     | '/terms'
     | '/track'
     | '/value'
@@ -1139,6 +1174,7 @@ export interface FileRouteTypes {
     | '/master-admin/parts'
     | '/master-admin/payouts'
     | '/master-admin/settings'
+    | '/master-admin/stories'
     | '/master-admin/tracker'
     | '/master-admin/vehicle-approvals'
     | '/master-admin/verifications'
@@ -1187,6 +1223,7 @@ export interface RootRouteChildren {
   PartsLoginRoute: typeof PartsLoginRoute
   PrivacyRoute: typeof PrivacyRoute
   RefundRoute: typeof RefundRoute
+  ResaleValueRoute: typeof ResaleValueRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
   RoadsideAssistanceRoute: typeof RoadsideAssistanceRoute
   RtoRoute: typeof RtoRoute
@@ -1197,6 +1234,7 @@ export interface RootRouteChildren {
   SellerRoute: typeof SellerRoute
   ServicesRoute: typeof ServicesRoute
   SpinWinRoute: typeof SpinWinRoute
+  StoriesRoute: typeof StoriesRoute
   TermsRoute: typeof TermsRoute
   TrackRoute: typeof TrackRoute
   ValueRoute: typeof ValueRoute
@@ -1451,6 +1489,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof RefundRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/resale-value': {
+      id: '/resale-value'
+      path: '/resale-value'
+      fullPath: '/resale-value'
+      preLoaderRoute: typeof ResaleValueRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/reset-password': {
       id: '/reset-password'
       path: '/reset-password'
@@ -1519,6 +1564,13 @@ declare module '@tanstack/react-router' {
       path: '/spin-win'
       fullPath: '/spin-win'
       preLoaderRoute: typeof SpinWinRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/stories': {
+      id: '/stories'
+      path: '/stories'
+      fullPath: '/stories'
+      preLoaderRoute: typeof StoriesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/terms': {
@@ -1815,6 +1867,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof MasterAdminSettingsRouteImport
       parentRoute: typeof MasterAdminRoute
     }
+    '/master-admin/stories': {
+      id: '/master-admin/stories'
+      path: '/stories'
+      fullPath: '/master-admin/stories'
+      preLoaderRoute: typeof MasterAdminStoriesRouteImport
+      parentRoute: typeof MasterAdminRoute
+    }
     '/master-admin/tracker': {
       id: '/master-admin/tracker'
       path: '/tracker'
@@ -1923,6 +1982,7 @@ interface MasterAdminRouteChildren {
   MasterAdminPartsRoute: typeof MasterAdminPartsRoute
   MasterAdminPayoutsRoute: typeof MasterAdminPayoutsRoute
   MasterAdminSettingsRoute: typeof MasterAdminSettingsRoute
+  MasterAdminStoriesRoute: typeof MasterAdminStoriesRoute
   MasterAdminTrackerRoute: typeof MasterAdminTrackerRoute
   MasterAdminVehicleApprovalsRoute: typeof MasterAdminVehicleApprovalsRoute
   MasterAdminVerificationsRoute: typeof MasterAdminVerificationsRoute
@@ -1945,6 +2005,7 @@ const MasterAdminRouteChildren: MasterAdminRouteChildren = {
   MasterAdminPartsRoute: MasterAdminPartsRoute,
   MasterAdminPayoutsRoute: MasterAdminPayoutsRoute,
   MasterAdminSettingsRoute: MasterAdminSettingsRoute,
+  MasterAdminStoriesRoute: MasterAdminStoriesRoute,
   MasterAdminTrackerRoute: MasterAdminTrackerRoute,
   MasterAdminVehicleApprovalsRoute: MasterAdminVehicleApprovalsRoute,
   MasterAdminVerificationsRoute: MasterAdminVerificationsRoute,
@@ -1987,6 +2048,7 @@ const rootRouteChildren: RootRouteChildren = {
   PartsLoginRoute: PartsLoginRoute,
   PrivacyRoute: PrivacyRoute,
   RefundRoute: RefundRoute,
+  ResaleValueRoute: ResaleValueRoute,
   ResetPasswordRoute: ResetPasswordRoute,
   RoadsideAssistanceRoute: RoadsideAssistanceRoute,
   RtoRoute: RtoRoute,
@@ -1997,6 +2059,7 @@ const rootRouteChildren: RootRouteChildren = {
   SellerRoute: SellerRoute,
   ServicesRoute: ServicesRoute,
   SpinWinRoute: SpinWinRoute,
+  StoriesRoute: StoriesRoute,
   TermsRoute: TermsRoute,
   TrackRoute: TrackRoute,
   ValueRoute: ValueRoute,

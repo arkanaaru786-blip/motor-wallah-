@@ -14,6 +14,8 @@ import {
   IndianRupee,
   ShieldCheck,
   Stethoscope,
+  TrendingDown,
+  Clapperboard,
 } from "lucide-react";
 import { BUY_CATEGORIES, MAIN_NAV, PARTS_NAV_SEARCH } from "@/lib/site";
 import { BrandLogo } from "@/components/site/BrandLogo";
@@ -32,6 +34,8 @@ const NAV_ICONS: Record<string, typeof ShoppingBag> = {
   Service: Wrench,
   Scrap: Recycle,
   "AI Mechanic": Stethoscope,
+  "Resale Value": TrendingDown,
+  Stories: Clapperboard,
 };
 
 type NavItem = (typeof MAIN_NAV)[number];

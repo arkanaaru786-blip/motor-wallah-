@@ -30,6 +30,7 @@
 @import "./styles/analytics-flow.css";
 @import "./styles/growth.css";
 @import "./styles/ai-mechanic.css";
+@import "./styles/nextgen.css";
 
 @custom-variant dark (&:is(.dark *));
 

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { BadgeInfo, Heart, Info, SearchX } from "lucide-react";
+import { BadgeInfo, Heart, Info, LayoutGrid, SearchX, Clapperboard } from "lucide-react";
 import { SiteHeader } from "@/components/site/SiteHeader";
 import { SiteFooter } from "@/components/site/SiteFooter";
 import { StickyActions } from "@/components/site/StickyActions";
@@ -10,6 +10,7 @@ import { BuyServiceSidebar, type BuyServiceFilters } from "@/components/buy/BuyS
 import { BuyFilterBar, BuyActiveFilters, type BuyFilters } from "@/components/buy/BuyFilterBar";
 import { BuyBrandRail } from "@/components/buy/BuyBrandRail";
 import { BuyListingCard } from "@/components/buy/BuyListingCard";
+import { BuyReelView } from "@/components/buy/BuyReelView";
 import { BuyServiceCard } from "@/components/buy/BuyServiceCard";
 import { MakeOfferDialog } from "@/components/buy/MakeOfferDialog";
 import { gateCustomerAction } from "@/lib/customer-gate";
@@ -41,6 +42,7 @@ import {
 } from "@/lib/buy-services";
 import { useShortlist } from "@/lib/shortlist";
 import { loadApprovedListings } from "@/lib/vehicle-approvals";
+import { markReelWatched } from "@/lib/garage";
 import type { LeadType } from "@/lib/leads";
 
 const TITLE = "Buy Pre-Owned Vehicles — Cars, Bikes, Trucks & Tractors | Motor Wallah";
@@ -145,6 +147,8 @@ function BuyPage() {
     defaultServiceFilters(),
   );
   const [shortlistedOnly, setShortlistedOnly] = useState(false);
+  /** Grid View (default) or Reel View for the vehicle results. */
+  const [view, setView] = useState<"grid" | "reel">("grid");
   // Approved dealer listings load after the first paint (RLS only exposes
   // Approved rows publicly) and then join the normal category grid.
   const [approvedListings, setApprovedListings] = useState<BuyListing[]>([]);
@@ -449,6 +453,31 @@ function BuyPage() {
                   </div>
                   {!service && (
                     <div className="mw-results-actions">
+                      <div className="mw-view-toggle" role="group" aria-label="Results view">
+                        <button
+                          type="button"
+                          className="mw-view-btn"
+                          data-active={view === "grid" || undefined}
+                          aria-pressed={view === "grid"}
+                          onClick={() => setView("grid")}
+                          data-testid="view-grid"
+                        >
+                          <LayoutGrid size={13} aria-hidden="true" /> Grid View
+                        </button>
+                        <button
+                          type="button"
+                          className="mw-view-btn"
+                          data-active={view === "reel" || undefined}
+                          aria-pressed={view === "reel"}
+                          onClick={() => {
+                            setView("reel");
+                            markReelWatched();
+                          }}
+                          data-testid="view-reel"
+                        >
+                          <Clapperboard size={13} aria-hidden="true" /> Reel View
+                        </button>
+                      </div>
                       <button
                         type="button"
                         className="mw-shortlist-toggle"
@@ -556,6 +585,15 @@ function BuyPage() {
                         </button>
                       </div>
                     </div>
+                  ) : view === "reel" ? (
+                    <BuyReelView
+                      listings={results}
+                      shortlistIds={shortlist.ids}
+                      onToggleShortlist={shortlist.toggle}
+                      onMakeOffer={(listing) =>
+                        gateCustomerAction("offer", () => setOfferListing(listing))
+                      }
+                    />
                   ) : (
                     <div className="mw-bento">
                       {results.map((listing, index) => (

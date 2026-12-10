@@ -7,6 +7,7 @@ import {
   BriefcaseBusiness,
   Building2,
   ClipboardList,
+  Images,
   Inbox,
   LayoutDashboard,
   ListChecks,
@@ -148,6 +149,7 @@ export function AdminShell({
     nav.push({ to: "/master-admin/payouts", label: "Payouts", icon: Wallet });
     nav.push({ to: "/master-admin/verifications", label: "Workshop KYC", icon: ShieldCheck });
     nav.push({ to: "/master-admin/banners", label: "Banners & Ads", icon: Megaphone });
+    nav.push({ to: "/master-admin/stories", label: "Stories Moderation", icon: Images });
     nav.push({ to: "/master-admin/ad-leads", label: "Ad Leads", icon: Inbox });
     nav.push({ to: "/master-admin/settings", label: "Site Settings", icon: Settings });
   }

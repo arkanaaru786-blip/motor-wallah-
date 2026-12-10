@@ -112,6 +112,10 @@ const HEADINGS: Record<string, { title: string; subtitle: string }> = {
     title: "Payouts & Commission",
     subtitle: "Commission per department — Parts, Decor, Service and Finance — with partner payouts.",
   },
+  stories: {
+    title: "Stories Moderation",
+    subtitle: "Customer photos and clips — approve before they appear on /stories.",
+  },
   verifications: {
     title: "Workshop KYC",
     subtitle: "Workshop verification queue: pending profiles move to verified before they take jobs.",
@@ -138,6 +142,7 @@ function headingFor(pathname: string) {
   if (pathname.startsWith("/master-admin/banners")) return HEADINGS["banners"]!;
   if (pathname.startsWith("/master-admin/ad-leads")) return HEADINGS["ad-leads"]!;
   if (pathname.startsWith("/master-admin/payouts")) return HEADINGS["payouts"]!;
+  if (pathname.startsWith("/master-admin/stories")) return HEADINGS["stories"]!;
   if (pathname.startsWith("/master-admin/verifications")) return HEADINGS["verifications"]!;
   if (pathname.startsWith("/master-admin/settings")) return HEADINGS["settings"]!;
   return HEADINGS["overview"]!;
