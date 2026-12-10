@@ -1,0 +1,694 @@
+/* Phase 4/5 growth styles — Spin & Win, loyalty, admin tabs, premium dealers.
+   Light glassmorphism only. Every class is new, so no existing route changes. */
+
+/* ------------------------------------------------------------ Spin & Win */
+.mw-spin-page {
+  background:
+    radial-gradient(1100px 520px at 12% -8%, rgba(217, 45, 32, 0.1), transparent 60%),
+    radial-gradient(900px 460px at 92% 4%, rgba(79, 141, 253, 0.1), transparent 62%),
+    var(--background, #f6f7fb);
+}
+
+.mw-spin-main {
+  padding: 2.2rem 0 3rem;
+}
+
+.mw-spin-inner {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+  gap: 2rem;
+  align-items: center;
+}
+
+.mw-spin-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin: 0 0 0.6rem;
+  padding: 0.3rem 0.7rem;
+  border-radius: 999px;
+  border: 1px solid rgba(217, 45, 32, 0.22);
+  background: rgba(255, 255, 255, 0.7);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--primary, #d92d20);
+}
+
+.mw-spin-title {
+  margin: 0 0 0.7rem;
+  font-size: clamp(1.7rem, 3.6vw, 2.5rem);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+  color: var(--foreground, #14161a);
+}
+
+.mw-spin-title em {
+  font-style: normal;
+  color: var(--primary, #d92d20);
+}
+
+.mw-spin-text {
+  margin: 0 0 1.2rem;
+  max-width: 34rem;
+  font-size: 0.92rem;
+  line-height: 1.6;
+  color: var(--muted-foreground, #5b6472);
+}
+
+.mw-spin-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: flex-end;
+  padding: 1rem;
+  border-radius: 1rem;
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  background: linear-gradient(150deg, rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0.62));
+  box-shadow: 0 12px 30px rgba(16, 24, 40, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.mw-spin-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  flex: 1 1 12rem;
+}
+
+.mw-spin-field span {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted-foreground, #5b6472);
+}
+
+.mw-spin-field input {
+  width: 100%;
+  padding: 0.6rem 0.75rem;
+  border-radius: 0.7rem;
+  border: 1px solid rgba(20, 22, 26, 0.16);
+  background: rgba(255, 255, 255, 0.92);
+  font-size: 0.95rem;
+  color: var(--foreground, #14161a);
+}
+
+.mw-spin-field input:focus {
+  outline: 2px solid rgba(217, 45, 32, 0.35);
+  outline-offset: 1px;
+}
+
+.mw-spin-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  padding: 0.68rem 1.1rem;
+  border-radius: 0.7rem;
+  border: 1px solid transparent;
+  background: var(--primary, #d92d20);
+  color: #fff;
+  font-size: 0.88rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.mw-spin-button:disabled {
+  opacity: 0.7;
+  cursor: progress;
+}
+
+.mw-spin-spinner {
+  animation: mw-spin-rotate 0.9s linear infinite;
+}
+
+.mw-spin-error {
+  margin: 0.7rem 0 0;
+  padding: 0.55rem 0.75rem;
+  border-radius: 0.6rem;
+  border: 1px solid rgba(217, 45, 32, 0.3);
+  background: rgba(217, 45, 32, 0.08);
+  font-size: 0.82rem;
+  color: var(--primary, #d92d20);
+}
+
+.mw-spin-result {
+  margin-top: 1rem;
+  padding: 1rem;
+  border-radius: 1rem;
+  border: 1px solid rgba(47, 185, 139, 0.32);
+  background: linear-gradient(150deg, rgba(255, 255, 255, 0.94), rgba(232, 250, 243, 0.8));
+  box-shadow: 0 12px 30px rgba(16, 24, 40, 0.08);
+}
+
+.mw-spin-result-title {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 800;
+  color: var(--foreground, #14161a);
+}
+
+.mw-spin-result-code {
+  margin: 0.55rem 0;
+  padding: 0.5rem 0.7rem;
+  border-radius: 0.6rem;
+  border: 1px dashed rgba(217, 45, 32, 0.4);
+  background: rgba(255, 255, 255, 0.85);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 1.05rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--primary, #d92d20);
+  text-align: center;
+}
+
+.mw-spin-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.45rem 0.8rem;
+  border-radius: 999px;
+  border: 1px solid rgba(20, 22, 26, 0.14);
+  background: rgba(255, 255, 255, 0.9);
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--foreground, #14161a);
+  cursor: pointer;
+}
+
+.mw-spin-result-note {
+  margin: 0.5rem 0 0;
+  font-size: 0.78rem;
+  line-height: 1.5;
+  color: var(--muted-foreground, #5b6472);
+}
+
+/* Stage + wheel */
+.mw-spin-stage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.8rem;
+  /* A rotated wheel reports a larger square box; clip it so the page never
+     scrolls sideways on a phone. */
+  overflow: hidden;
+}
+
+.mw-spin-pointer {
+  position: relative;
+  z-index: 2;
+  width: 0;
+  height: 0;
+  margin-bottom: -0.85rem;
+  border-left: 0.62rem solid transparent;
+  border-right: 0.62rem solid transparent;
+  border-top: 1.05rem solid var(--primary, #d92d20);
+  filter: drop-shadow(0 2px 3px rgba(16, 24, 40, 0.25));
+}
+
+.mw-spin-wheel {
+  position: relative;
+  width: min(22rem, 82vw);
+  aspect-ratio: 1 / 1;
+  border-radius: 50%;
+  border: 6px solid rgba(255, 255, 255, 0.9);
+  box-shadow:
+    0 26px 54px rgba(16, 24, 40, 0.18),
+    inset 0 0 0 2px rgba(20, 22, 26, 0.08);
+  transition: transform 2.5s cubic-bezier(0.17, 0.67, 0.12, 0.99);
+  will-change: transform;
+}
+
+.mw-spin-label {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.mw-spin-label b {
+  display: block;
+  margin-top: 0.85rem;
+  max-width: 5.2rem;
+  font-size: 0.6rem;
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: 0.01em;
+  text-align: center;
+  color: #10131a;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+
+.mw-spin-hub {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  place-items: center;
+  width: 3.4rem;
+  height: 3.4rem;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  border: 3px solid rgba(255, 255, 255, 0.92);
+  background: var(--foreground, #14161a);
+  color: #fff;
+  font-size: 0.82rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+.mw-spin-legend {
+  margin: 0;
+  max-width: 22rem;
+  font-size: 0.72rem;
+  line-height: 1.5;
+  text-align: center;
+  color: var(--muted-foreground, #5b6472);
+}
+
+.mw-spin-faq {
+  margin-top: 2rem;
+  padding: 1.2rem 1.3rem;
+  border-radius: 1rem;
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  background: rgba(255, 255, 255, 0.7);
+  box-shadow: 0 10px 26px rgba(16, 24, 40, 0.06);
+}
+
+.mw-spin-faq h2 {
+  margin: 0 0 0.6rem;
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: var(--foreground, #14161a);
+}
+
+.mw-spin-faq ul {
+  margin: 0;
+  padding-left: 1.1rem;
+  display: grid;
+  gap: 0.4rem;
+  font-size: 0.82rem;
+  line-height: 1.55;
+  color: var(--muted-foreground, #5b6472);
+}
+
+.mw-spin-faq a {
+  color: var(--primary, #d92d20);
+  font-weight: 700;
+}
+
+@keyframes mw-spin-rotate {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ------------------------------------------------------------- Loyalty */
+.mw-loyalty-checkout {
+  margin: 0.9rem 0;
+  padding: 0.9rem 1rem;
+  border-radius: 0.9rem;
+  border: 1px solid rgba(139, 107, 242, 0.28);
+  background: linear-gradient(150deg, rgba(255, 255, 255, 0.9), rgba(243, 239, 255, 0.72));
+  box-shadow: 0 10px 24px rgba(16, 24, 40, 0.07);
+}
+
+.mw-loyalty-head {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0 0 0.35rem;
+  font-size: 0.85rem;
+  font-weight: 800;
+  color: var(--foreground, #14161a);
+}
+
+.mw-loyalty-fee {
+  margin-left: auto;
+  padding: 0.12rem 0.5rem;
+  border-radius: 999px;
+  border: 1px solid rgba(20, 22, 26, 0.12);
+  background: rgba(255, 255, 255, 0.8);
+  font-size: 0.63rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted-foreground, #5b6472);
+}
+
+.mw-loyalty-copy,
+.mw-loyalty-note,
+.mw-loyalty-balance {
+  margin: 0 0 0.5rem;
+  font-size: 0.74rem;
+  line-height: 1.5;
+  color: var(--muted-foreground, #5b6472);
+}
+
+.mw-loyalty-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.mw-loyalty-row .mw-sell-input {
+  flex: 1 1 10rem;
+}
+
+.mw-loyalty-check,
+.mw-loyalty-apply {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.5rem 0.85rem;
+  border-radius: 0.65rem;
+  border: 1px solid rgba(139, 107, 242, 0.42);
+  background: rgba(255, 255, 255, 0.9);
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #5a3fd0;
+  cursor: pointer;
+}
+
+.mw-loyalty-apply {
+  margin-top: 0.5rem;
+  background: #6b4fe8;
+  border-color: transparent;
+  color: #fff;
+}
+
+.mw-loyalty-applied {
+  margin: 0.55rem 0 0;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--foreground, #14161a);
+}
+
+.mw-loyalty-remove {
+  border: none;
+  background: none;
+  padding: 0;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--primary, #d92d20);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.mw-parts-orderline-loyalty strong {
+  color: #5a3fd0;
+}
+
+/* Account wallet card */
+.mw-loyalty-card {
+  margin: 0 0 1.2rem;
+  padding: 1rem 1.1rem;
+  border-radius: 1rem;
+  border: 1px solid rgba(139, 107, 242, 0.26);
+  background: linear-gradient(150deg, rgba(255, 255, 255, 0.92), rgba(243, 239, 255, 0.7));
+  box-shadow: 0 12px 28px rgba(16, 24, 40, 0.07), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+.mw-loyalty-card-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0.75rem;
+  align-items: start;
+}
+
+.mw-loyalty-card-icon {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 0.7rem;
+  background: rgba(139, 107, 242, 0.14);
+  color: #5a3fd0;
+}
+
+.mw-loyalty-card-head h3 {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 800;
+  color: var(--foreground, #14161a);
+}
+
+.mw-loyalty-card-head p {
+  margin: 0.2rem 0 0;
+  font-size: 0.75rem;
+  line-height: 1.5;
+  color: var(--muted-foreground, #5b6472);
+}
+
+.mw-loyalty-card-value {
+  font-size: 1.35rem;
+  font-weight: 800;
+  color: #5a3fd0;
+}
+
+.mw-loyalty-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.7rem;
+  align-items: center;
+  margin-top: 0.8rem;
+}
+
+.mw-loyalty-card-btn,
+.mw-loyalty-card-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.4rem 0.75rem;
+  border-radius: 999px;
+  border: 1px solid rgba(139, 107, 242, 0.34);
+  background: rgba(255, 255, 255, 0.9);
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #5a3fd0;
+  cursor: pointer;
+}
+
+.mw-loyalty-card-flash {
+  margin: 0.6rem 0 0;
+  font-size: 0.76rem;
+  color: var(--foreground, #14161a);
+}
+
+.mw-loyalty-card-list {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mw-loyalty-card-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 0.6rem;
+  align-items: center;
+  padding-top: 0.35rem;
+  border-top: 1px solid rgba(20, 22, 26, 0.07);
+  font-size: 0.75rem;
+  color: var(--muted-foreground, #5b6472);
+}
+
+.mw-loyalty-card-list .is-plus {
+  font-weight: 700;
+  color: #12855f;
+}
+
+.mw-loyalty-card-list .is-minus {
+  font-weight: 700;
+  color: #5a3fd0;
+}
+
+.mw-loyalty-card-list time {
+  font-size: 0.68rem;
+  color: var(--muted-foreground, #5b6472);
+}
+
+.mw-loyalty-card-empty {
+  margin: 0.7rem 0 0;
+  font-size: 0.76rem;
+  line-height: 1.5;
+  color: var(--muted-foreground, #5b6472);
+}
+
+.mw-loyalty-card-empty a {
+  color: #5a3fd0;
+  font-weight: 700;
+}
+
+/* ---------------------------------------------------------- Home promo */
+.mw-home-spin {
+  padding: 1.1rem 0 1.6rem;
+}
+
+.mw-home-spin-card {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem 1.6rem;
+  align-items: center;
+  justify-content: space-between;
+  padding: 1.2rem 1.4rem;
+  border-radius: 1.2rem;
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  background:
+    radial-gradient(520px 220px at 8% 0%, rgba(217, 45, 32, 0.12), transparent 60%),
+    linear-gradient(150deg, rgba(255, 255, 255, 0.9), rgba(255, 250, 248, 0.7));
+  box-shadow: 0 14px 34px rgba(16, 24, 40, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.mw-home-spin-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  margin: 0 0 0.35rem;
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--primary, #d92d20);
+}
+
+.mw-home-spin-title {
+  margin: 0 0 0.3rem;
+  font-size: clamp(1.15rem, 2.4vw, 1.5rem);
+  font-weight: 800;
+  color: var(--foreground, #14161a);
+}
+
+.mw-home-spin-title em {
+  font-style: normal;
+  color: var(--primary, #d92d20);
+}
+
+.mw-home-spin-text {
+  margin: 0;
+  max-width: 34rem;
+  font-size: 0.82rem;
+  line-height: 1.5;
+  color: var(--muted-foreground, #5b6472);
+}
+
+.mw-home-spin-prizes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mw-home-spin-prizes li {
+  padding: 0.25rem 0.6rem;
+  border-radius: 999px;
+  border: 1px solid rgba(20, 22, 26, 0.1);
+  background: rgba(255, 255, 255, 0.85);
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--muted-foreground, #5b6472);
+}
+
+.mw-home-spin-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.62rem 1.05rem;
+  border-radius: 0.7rem;
+  background: var(--primary, #d92d20);
+  color: #fff;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.mw-home-spin-btn:hover {
+  filter: brightness(1.05);
+}
+
+/* -------------------------------------------------------- Admin tabs */
+.mw-admin-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin: 0 0 1rem;
+  padding: 0.4rem;
+  border-radius: 0.9rem;
+  border: 1px solid rgba(20, 22, 26, 0.08);
+  background: rgba(255, 255, 255, 0.72);
+}
+
+.mw-admin-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.45rem 0.85rem;
+  border-radius: 0.65rem;
+  border: 1px solid transparent;
+  background: transparent;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--muted-foreground, #5b6472);
+  cursor: pointer;
+}
+
+.mw-admin-tab:hover {
+  background: rgba(255, 255, 255, 0.9);
+}
+
+.mw-admin-tab.is-active {
+  border-color: rgba(217, 45, 32, 0.24);
+  background: rgba(217, 45, 32, 0.09);
+  color: var(--primary, #d92d20);
+}
+
+@media (max-width: 760px) {
+  .mw-spin-inner {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.6rem;
+  }
+
+  .mw-spin-stage {
+    order: -1;
+  }
+
+  .mw-spin-wheel {
+    width: min(18rem, 84vw);
+  }
+
+  .mw-spin-label b {
+    font-size: 0.53rem;
+    max-width: 4.2rem;
+    margin-top: 0.6rem;
+  }
+
+  .mw-spin-main {
+    padding: 1.4rem 0 2.2rem;
+  }
+
+  .mw-loyalty-card-head {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .mw-loyalty-card-value {
+    grid-column: 2;
+    font-size: 1.2rem;
+  }
+
+  .mw-home-spin-card {
+    padding: 1rem 1.05rem;
+  }
+}

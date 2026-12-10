@@ -48,6 +48,7 @@ import { Route as SearchRouteImport } from './routes/search'
 import { Route as SellYourCarRouteImport } from './routes/sell-your-car'
 import { Route as SellerRouteImport } from './routes/seller'
 import { Route as ServicesRouteImport } from './routes/services'
+import { Route as SpinWinRouteImport } from './routes/spin-win'
 import { Route as TermsRouteImport } from './routes/terms'
 import { Route as TrackRouteImport } from './routes/track'
 import { Route as ValueRouteImport } from './routes/value'
@@ -295,6 +296,11 @@ const SellerRoute = SellerRouteImport.update({
 const ServicesRoute = ServicesRouteImport.update({
   id: '/services',
   path: '/services',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SpinWinRoute = SpinWinRouteImport.update({
+  id: '/spin-win',
+  path: '/spin-win',
   getParentRoute: () => rootRouteImport,
 } as any)
 const TermsRoute = TermsRouteImport.update({
@@ -605,6 +611,7 @@ export interface FileRoutesByFullPath {
   '/sell-your-car': typeof SellYourCarRoute
   '/seller': typeof SellerRoute
   '/services': typeof ServicesRoute
+  '/spin-win': typeof SpinWinRoute
   '/terms': typeof TermsRoute
   '/track': typeof TrackRoute
   '/value': typeof ValueRoute
@@ -698,6 +705,7 @@ export interface FileRoutesByTo {
   '/sell-your-car': typeof SellYourCarRoute
   '/seller': typeof SellerRoute
   '/services': typeof ServicesRoute
+  '/spin-win': typeof SpinWinRoute
   '/terms': typeof TermsRoute
   '/track': typeof TrackRoute
   '/value': typeof ValueRoute
@@ -793,6 +801,7 @@ export interface FileRoutesById {
   '/sell-your-car': typeof SellYourCarRoute
   '/seller': typeof SellerRoute
   '/services': typeof ServicesRoute
+  '/spin-win': typeof SpinWinRoute
   '/terms': typeof TermsRoute
   '/track': typeof TrackRoute
   '/value': typeof ValueRoute
@@ -889,6 +898,7 @@ export interface FileRouteTypes {
     | '/sell-your-car'
     | '/seller'
     | '/services'
+    | '/spin-win'
     | '/terms'
     | '/track'
     | '/value'
@@ -982,6 +992,7 @@ export interface FileRouteTypes {
     | '/sell-your-car'
     | '/seller'
     | '/services'
+    | '/spin-win'
     | '/terms'
     | '/track'
     | '/value'
@@ -1076,6 +1087,7 @@ export interface FileRouteTypes {
     | '/sell-your-car'
     | '/seller'
     | '/services'
+    | '/spin-win'
     | '/terms'
     | '/track'
     | '/value'
@@ -1171,6 +1183,7 @@ export interface RootRouteChildren {
   SellYourCarRoute: typeof SellYourCarRoute
   SellerRoute: typeof SellerRoute
   ServicesRoute: typeof ServicesRoute
+  SpinWinRoute: typeof SpinWinRoute
   TermsRoute: typeof TermsRoute
   TrackRoute: typeof TrackRoute
   ValueRoute: typeof ValueRoute
@@ -1479,6 +1492,13 @@ declare module '@tanstack/react-router' {
       path: '/services'
       fullPath: '/services'
       preLoaderRoute: typeof ServicesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/spin-win': {
+      id: '/spin-win'
+      path: '/spin-win'
+      fullPath: '/spin-win'
+      preLoaderRoute: typeof SpinWinRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/terms': {
@@ -1955,6 +1975,7 @@ const rootRouteChildren: RootRouteChildren = {
   SellYourCarRoute: SellYourCarRoute,
   SellerRoute: SellerRoute,
   ServicesRoute: ServicesRoute,
+  SpinWinRoute: SpinWinRoute,
   TermsRoute: TermsRoute,
   TrackRoute: TrackRoute,
   ValueRoute: ValueRoute,

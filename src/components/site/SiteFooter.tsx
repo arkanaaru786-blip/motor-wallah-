@@ -26,6 +26,7 @@ const COLUMNS: { title: string; links: { label: string; to: string }[] }[] = [
       { label: "RTO", to: "/rto" },
       { label: "Workshop", to: "/workshop" },
       { label: "Warranty & RSA", to: "/warranty-rsa" },
+      { label: "Spin & Win", to: "/spin-win" },
     ],
   },
   {

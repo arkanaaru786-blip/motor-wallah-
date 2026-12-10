@@ -28,6 +28,7 @@
 @import "./styles/auth-flow.css";
 @import "./styles/site-chrome.css";
 @import "./styles/analytics-flow.css";
+@import "./styles/growth.css";
 
 @custom-variant dark (&:is(.dark *));
 

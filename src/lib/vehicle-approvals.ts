@@ -1,5 +1,6 @@
 import { describeSupabaseError, supabaseClient } from "@/lib/supabase";
 import { staffClient, staffSession } from "@/lib/staff-auth";
+import { isPremiumDealer } from "@/lib/dealer-premium";
 import { BUY_CATEGORY_LIST, type BuyCategoryId, type BuyListing } from "@/lib/buy-catalog";
 import type { DealerScope, DealerVehicle } from "@/lib/dealer-data";
 
@@ -295,6 +296,7 @@ export async function loadApprovedListings(): Promise<BuyListing[]> {
       status: "Available",
       demo: false,
       featured: approval.featured,
+      premium: isPremiumDealer(approval.dealerId),
       description:
         approval.description ||
         `Approved ${approval.dealerName === "Motor Wallah" ? "Motor Wallah" : "dealer"} listing from ${approval.dealerName || approval.dealerId}.`,

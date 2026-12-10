@@ -1,9 +1,17 @@
 import { useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { BadgeIndianRupee, CheckCircle2, HandCoins } from "lucide-react";
+import { BadgeIndianRupee, CheckCircle2, HandCoins, Landmark, ShieldCheck } from "lucide-react";
 
 import { useAdminSession } from "@/lib/admin-auth";
 import { departmentSummaries, markPayoutPaid, payoutRows, type PayoutRow } from "@/lib/payouts";
+import {
+  commissionFor,
+  commissionLeads,
+  commissionSummary,
+  recordCommission,
+  setCommissionStatus,
+} from "@/lib/commissions";
+import type { Lead } from "@/lib/leads";
 
 export const Route = createFileRoute("/master-admin/payouts")({
   head: () => ({
@@ -18,14 +26,33 @@ export const Route = createFileRoute("/master-admin/payouts")({
 const rupees = (value: number) =>
   `₹${value.toLocaleString("en-IN", { maximumFractionDigits: 0 })}`;
 
+const TABS = [
+  { id: "partners", label: "Partner payouts", icon: HandCoins },
+  { id: "finance", label: "Finance Commission", icon: Landmark },
+  { id: "insurance", label: "Insurance Commission", icon: ShieldCheck },
+] as const;
+
+type TabId = (typeof TABS)[number]["id"];
+
+const shortWhen = (iso: string) => {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+};
+
 function PayoutsRoute() {
   const { session } = useAdminSession();
   const [version, setVersion] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
+  const [tab, setTab] = useState<TabId>("partners");
 
   const summaries = useMemo(() => departmentSummaries(), [version]);
   const rows = useMemo(() => payoutRows(), [version]);
+  const financeLeads = useMemo(() => commissionLeads("finance_enquiry"), [version]);
+  const insuranceLeads = useMemo(() => commissionLeads("insurance_enquiry"), [version]);
+  const financeTotals = useMemo(() => commissionSummary("finance_enquiry"), [version]);
+  const insuranceTotals = useMemo(() => commissionSummary("insurance_enquiry"), [version]);
 
   if (!session) return null;
 
@@ -40,26 +67,196 @@ function PayoutsRoute() {
     setVersion((value) => value + 1);
   };
 
-  return (
-    <>
-      <section className="mw-dealer-kpis" data-testid="payout-summary">
-        {summaries.map((summary) => (
-          <article key={summary.department} className="mw-dealer-kpi">
+  /**
+   * Ask for the commission the partner has confirmed, then store it.
+   * The lead itself is never modified — the commission is kept beside it.
+   */
+  const askCommission = (lead: Lead) => {
+    const label = lead.type === "insurance_enquiry" ? "insurance" : "finance";
+    const typed = window.prompt(
+      `Enter Commission Amount (₹) received from the ${label} partner for ${
+        lead.vehicleName || lead.name || "this lead"
+      }`,
+      String(commissionFor(lead)?.amount ?? ""),
+    );
+    if (typed === null) return;
+    const amount = Number(typed.replace(/[^\d.]/g, ""));
+    if (!Number.isFinite(amount) || amount <= 0) {
+      setError("Enter the commission amount in rupees, for example 4500.");
+      return;
+    }
+    const result = recordCommission(lead, amount, commissionFor(lead)?.status ?? "Pending");
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+    setError(null);
+    setFlash(`${rupees(Math.round(amount))} commission recorded for ${lead.name || "the customer"}.`);
+    setVersion((value) => value + 1);
+  };
+
+  const markReceived = (lead: Lead) => {
+    const result = setCommissionStatus(lead, "Received");
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+    setError(null);
+    setFlash(`Commission from ${lead.name || "the partner"} marked received.`);
+    setVersion((value) => value + 1);
+  };
+
+  const commissionTab = (leadType: "finance_enquiry" | "insurance_enquiry") => {
+    const leads = leadType === "finance_enquiry" ? financeLeads : insuranceLeads;
+    const totals = leadType === "finance_enquiry" ? financeTotals : insuranceTotals;
+    const noun = leadType === "finance_enquiry" ? "Finance" : "Insurance";
+
+    return (
+      <>
+        <section className="mw-dealer-kpis" data-testid="commission-summary">
+          <article className="mw-dealer-kpi">
             <header>
               <span className="mw-dealer-kpi-icon">
                 <BadgeIndianRupee size={16} />
               </span>
-              <span className="mw-dealer-kpi-label">{summary.department}</span>
+              <span className="mw-dealer-kpi-label">{noun} commission</span>
             </header>
-            <strong className="mw-dealer-kpi-value">{rupees(summary.payable)}</strong>
+            <strong className="mw-dealer-kpi-value">{rupees(totals.total)}</strong>
             <footer>
-              {summary.count} sale{summary.count === 1 ? "" : "s"} · commission{" "}
-              {rupees(summary.commission)} · pending {rupees(summary.pending)} · paid{" "}
-              {rupees(summary.paid)}
+              {totals.count} recorded · pending {rupees(totals.pending)} · received{" "}
+              {rupees(totals.received)}
             </footer>
           </article>
-        ))}
-      </section>
+          <article className="mw-dealer-kpi">
+            <header>
+              <span className="mw-dealer-kpi-icon">
+                <Landmark size={16} />
+              </span>
+              <span className="mw-dealer-kpi-label">{noun} leads</span>
+            </header>
+            <strong className="mw-dealer-kpi-value">{leads.length}</strong>
+            <footer>
+              {leads.length - totals.count} waiting for a commission amount.
+            </footer>
+          </article>
+        </section>
+
+        <section className="mw-dealer-panel">
+          <div className="mw-dealer-panel-head">
+            <div>
+              <h2>
+                <Landmark size={15} /> {noun} commission ledger
+              </h2>
+              <p>
+                Record the commission after the {noun.toLowerCase()} partner confirms the case, then
+                mark it received when the bank transfer lands. The lead itself is not changed.
+              </p>
+            </div>
+          </div>
+
+          {leads.length === 0 ? (
+            <p className="mw-dealer-empty" data-testid="commission-empty">
+              No {noun.toLowerCase()} leads yet. They appear here as soon as a customer sends a{" "}
+              {noun.toLowerCase()} enquiry.
+            </p>
+          ) : (
+            <div className="mw-dealer-tablewrap">
+              <table className="mw-dealer-table" data-testid="commission-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Received</th>
+                    <th scope="col">Customer</th>
+                    <th scope="col">Vehicle / case</th>
+                    <th scope="col">Commission</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {leads.slice(0, 200).map((lead) => {
+                    const record = commissionFor(lead);
+                    const key = `${lead.type}|${lead.createdAt}|${lead.mobile ?? ""}`;
+                    return (
+                      <tr key={key} data-testid={`commission-row-${key}`}>
+                        <td className="is-muted">{shortWhen(lead.createdAt)}</td>
+                        <td>
+                          <strong>{lead.name || "Customer"}</strong>
+                          <div className="is-muted">{lead.mobile || "No mobile"}</div>
+                        </td>
+                        <td>{lead.vehicleName || "—"}</td>
+                        <td className="is-num">
+                          {record ? rupees(record.amount) : <span className="is-muted">—</span>}
+                        </td>
+                        <td>
+                          {record ? (
+                            <span
+                              className={`mw-dealer-chip ${
+                                record.status === "Received" ? "is-delivered" : "is-pending"
+                              }`}
+                            >
+                              {record.status}
+                            </span>
+                          ) : (
+                            <span className="is-muted">Not recorded</span>
+                          )}
+                        </td>
+                        <td>
+                          <div className="mw-dealer-actions">
+                            <button
+                              type="button"
+                              className="mw-dealer-btn is-small"
+                              onClick={() => askCommission(lead)}
+                              data-testid="commission-record"
+                            >
+                              {record ? "Edit amount" : "Record commission"}
+                            </button>
+                            {record && record.status === "Pending" ? (
+                              <button
+                                type="button"
+                                className="mw-dealer-btn is-small is-primary"
+                                onClick={() => markReceived(lead)}
+                                data-testid="commission-received"
+                              >
+                                Mark received
+                              </button>
+                            ) : null}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      </>
+    );
+  };
+
+  return (
+    <>
+      <nav className="mw-admin-tabs" aria-label="Payout sections" data-testid="payout-tabs">
+        {TABS.map((item) => {
+          const Icon = item.icon;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              className={`mw-admin-tab ${tab === item.id ? "is-active" : ""}`}
+              aria-pressed={tab === item.id}
+              onClick={() => {
+                setTab(item.id);
+                setError(null);
+                setFlash(null);
+              }}
+              data-testid={`payout-tab-${item.id}`}
+            >
+              <Icon size={14} /> {item.label}
+            </button>
+          );
+        })}
+      </nav>
 
       {flash ? (
         <p className="mw-dealer-flash" role="status" data-testid="payout-flash">
@@ -72,79 +269,105 @@ function PayoutsRoute() {
         </p>
       ) : null}
 
-      <section className="mw-dealer-panel">
-        <div className="mw-dealer-panel-head">
-          <div>
-            <h2>
-              <HandCoins size={15} /> Partner payout records
-            </h2>
-            <p>
-              Every line comes from a real sale: a parts or decor order, a paid workshop estimate, or
-              a finance lead. Marking a line paid never changes the sale itself.
-            </p>
-          </div>
-        </div>
+      {tab === "finance" ? commissionTab("finance_enquiry") : null}
+      {tab === "insurance" ? commissionTab("insurance_enquiry") : null}
 
-        {rows.length === 0 ? (
-          <p className="mw-dealer-empty" data-testid="payout-empty">
-            No sales yet, so there is nothing to pay out.
-          </p>
-        ) : (
-          <div className="mw-dealer-tablewrap">
-            <table className="mw-dealer-table" data-testid="payout-table">
-              <thead>
-                <tr>
-                  <th scope="col">Department</th>
-                  <th scope="col">Partner</th>
-                  <th scope="col">Reference</th>
-                  <th scope="col">Gross</th>
-                  <th scope="col">Commission</th>
-                  <th scope="col">Payable</th>
-                  <th scope="col">Status</th>
-                  <th scope="col" />
-                </tr>
-              </thead>
-              <tbody>
-                {rows.slice(0, 200).map((row) => (
-                  <tr key={row.id} data-testid={`payout-row-${row.id}`}>
-                    <td>
-                      <strong>{row.department}</strong>
-                    </td>
-                    <td>{row.partnerName}</td>
-                    <td>{row.reference}</td>
-                    <td className="is-num">{rupees(row.grossAmount)}</td>
-                    <td className="is-num">{rupees(row.commission)}</td>
-                    <td className="is-num">{rupees(row.payable)}</td>
-                    <td>
-                      <span
-                        className={`mw-dealer-chip ${
-                          row.status === "paid" ? "is-delivered" : "is-pending"
-                        }`}
-                      >
-                        {row.status}
-                      </span>
-                    </td>
-                    <td>
-                      {row.status === "paid" ? (
-                        <span className="is-muted">Paid</span>
-                      ) : (
-                        <button
-                          type="button"
-                          className="mw-dealer-btn is-small is-primary"
-                          onClick={() => pay(row)}
-                          data-testid={`payout-pay-${row.id}`}
-                        >
-                          Mark paid
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+      {tab === "partners" ? (
+        <>
+          <section className="mw-dealer-kpis" data-testid="payout-summary">
+            {summaries.map((summary) => (
+              <article key={summary.department} className="mw-dealer-kpi">
+                <header>
+                  <span className="mw-dealer-kpi-icon">
+                    <BadgeIndianRupee size={16} />
+                  </span>
+                  <span className="mw-dealer-kpi-label">{summary.department}</span>
+                </header>
+                <strong className="mw-dealer-kpi-value">{rupees(summary.payable)}</strong>
+                <footer>
+                  {summary.count} sale{summary.count === 1 ? "" : "s"} · commission{" "}
+                  {rupees(summary.commission)} · pending {rupees(summary.pending)} · paid{" "}
+                  {rupees(summary.paid)}
+                </footer>
+              </article>
+            ))}
+          </section>
+
+          <section className="mw-dealer-panel">
+            <div className="mw-dealer-panel-head">
+              <div>
+                <h2>
+                  <HandCoins size={15} /> Partner payout records
+                </h2>
+                <p>
+                  Every line comes from a real sale: a parts or decor order, a paid workshop
+                  estimate, or a finance lead. Marking a line paid never changes the sale itself.
+                </p>
+              </div>
+            </div>
+
+            {rows.length === 0 ? (
+              <p className="mw-dealer-empty" data-testid="payout-empty">
+                No sales yet, so there is nothing to pay out.
+              </p>
+            ) : (
+              <div className="mw-dealer-tablewrap">
+                <table className="mw-dealer-table" data-testid="payout-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Department</th>
+                      <th scope="col">Partner</th>
+                      <th scope="col">Reference</th>
+                      <th scope="col">Gross</th>
+                      <th scope="col">Commission</th>
+                      <th scope="col">Payable</th>
+                      <th scope="col">Status</th>
+                      <th scope="col" />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.slice(0, 200).map((row) => (
+                      <tr key={row.id} data-testid={`payout-row-${row.id}`}>
+                        <td>
+                          <strong>{row.department}</strong>
+                        </td>
+                        <td>{row.partnerName}</td>
+                        <td>{row.reference}</td>
+                        <td className="is-num">{rupees(row.grossAmount)}</td>
+                        <td className="is-num">{rupees(row.commission)}</td>
+                        <td className="is-num">{rupees(row.payable)}</td>
+                        <td>
+                          <span
+                            className={`mw-dealer-chip ${
+                              row.status === "paid" ? "is-delivered" : "is-pending"
+                            }`}
+                          >
+                            {row.status}
+                          </span>
+                        </td>
+                        <td>
+                          {row.status === "paid" ? (
+                            <span className="is-muted">Paid</span>
+                          ) : (
+                            <button
+                              type="button"
+                              className="mw-dealer-btn is-small is-primary"
+                              onClick={() => pay(row)}
+                              data-testid={`payout-pay-${row.id}`}
+                            >
+                              Mark paid
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        </>
+      ) : null}
     </>
   );
 }

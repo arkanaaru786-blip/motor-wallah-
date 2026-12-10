@@ -40,6 +40,11 @@ const RETRY_DELAYS_MS = [2_000, 8_000, 30_000];
 export const CLOUD_COLLECTIONS = [
   // Customer
   "mw_buy_shortlist",
+  /** Phase 5: loyalty wallets, Spin & Win leads, dealer tiers, commissions. */
+  "mw_loyalty_wallets_v1",
+  "mw_spin_leads_v1",
+  "mw_dealer_tiers_v1",
+  "mw_lead_commissions_v1",
   "mw_lead_queue",
   "mw_my_listing_status",
   "mw_customer_profiles",

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   CheckCircle2,
+  Gift,
   Inbox,
   Loader2,
   Mail,
@@ -26,6 +27,7 @@ import {
   type AdLead,
   type AdLeadStatus,
 } from "@/lib/ad-leads";
+import { readSpinLeads, setSpinLeadStatus, type SpinLead } from "@/lib/spin-win";
 
 type Filter = AdLeadStatus | "All";
 
@@ -48,6 +50,7 @@ export function AdLeadsPanel({ session }: { session: AdminSession }) {
   const allowed = isSuperAdmin(actor);
 
   const [leads, setLeads] = useState<AdLead[]>([]);
+  const [spinLeads, setSpinLeads] = useState<SpinLead[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [missing, setMissing] = useState(false);
@@ -60,6 +63,7 @@ export function AdLeadsPanel({ session }: { session: AdminSession }) {
   const load = useCallback(async () => {
     const result = await loadAdLeads();
     setLeads(result.leads);
+    setSpinLeads(readSpinLeads());
     setMissing(result.missing);
     setError(result.error);
     setLoading(false);
@@ -363,6 +367,78 @@ export function AdLeadsPanel({ session }: { session: AdminSession }) {
           creates the table. Add the advertiser’s email and WhatsApp in Banners &amp; Ads so their
           enquiries are delivered straight to them.
         </p>
+      </section>
+
+      <section className="mw-admin-panel" data-testid="spin-leads-panel">
+        <header className="mw-admin-panel-head">
+          <div>
+            <p className="mw-admin-eyebrow">Marketing</p>
+            <h2>
+              <Gift size={15} /> Spin &amp; Win Leads
+            </h2>
+            <p>
+              Every visitor who spun the wheel on <code>/spin-win</code>, with the mobile number
+              they gave, the prize they won and the coupon code they were shown.
+            </p>
+          </div>
+          <div className="mw-admin-inline">
+            <span className="mw-dealer-chip is-active">{spinLeads.length} spins</span>
+          </div>
+        </header>
+
+        {spinLeads.length === 0 ? (
+          <p className="mw-admin-empty" data-testid="spin-leads-empty">
+            No spins yet. They appear here the moment a visitor plays the wheel.
+          </p>
+        ) : (
+          <div className="mw-dealer-tablewrap">
+            <table className="mw-dealer-table" data-testid="spin-leads-table">
+              <thead>
+                <tr>
+                  <th scope="col">Received</th>
+                  <th scope="col">Mobile</th>
+                  <th scope="col">Prize</th>
+                  <th scope="col">Coupon code</th>
+                  <th scope="col">Points</th>
+                  <th scope="col">Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {spinLeads.slice(0, 200).map((lead) => (
+                  <tr key={lead.id} data-testid={`spin-lead-row-${lead.id}`}>
+                    <td className="is-muted">{shortAdLeadTime(lead.createdAt)}</td>
+                    <td>
+                      <a href={telHref(lead.mobile)}>{lead.mobile}</a>
+                    </td>
+                    <td>{lead.prize}</td>
+                    <td>
+                      {lead.code ? <code>{lead.code}</code> : <span className="is-muted">—</span>}
+                    </td>
+                    <td className="is-num">{lead.points > 0 ? `₹${lead.points}` : "—"}</td>
+                    <td>
+                      <select
+                        className="mw-admin-input mw-adleads-status"
+                        value={lead.status}
+                        aria-label={`Status for spin lead ${lead.mobile}`}
+                        onChange={(event) => {
+                          const status = event.target.value as SpinLead["status"];
+                          if (setSpinLeadStatus(lead.id, status)) {
+                            setSpinLeads(readSpinLeads());
+                          }
+                        }}
+                        data-testid={`spin-lead-status-${lead.id}`}
+                      >
+                        <option value="New">New</option>
+                        <option value="Contacted">Contacted</option>
+                        <option value="Closed">Closed</option>
+                      </select>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </section>
     </div>
   );

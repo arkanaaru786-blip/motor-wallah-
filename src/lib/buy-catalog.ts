@@ -136,6 +136,11 @@ export type BuyListing = {
   demo: boolean;
   /** Admin-picked listing that sorts above the rest of the category. */
   featured?: boolean;
+  /**
+   * The listing belongs to a Premium-subscription dealer: it carries the
+   * Featured badge and ranks above Free dealers in the BUY grid.
+   */
+  premium?: boolean;
   description: string | null;
   /** Honest caption for the photos that are actually attached. */
   photoNote: string;

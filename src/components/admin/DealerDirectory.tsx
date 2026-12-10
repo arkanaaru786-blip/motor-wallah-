@@ -3,6 +3,7 @@ import {
   BadgeCheck,
   Ban,
   CheckCircle2,
+  Crown,
   Filter,
   KeyRound,
   PlusCircle,
@@ -34,6 +35,7 @@ import {
   type DealerStatus,
 } from "@/lib/dealers";
 import { dealerLoginId } from "@/lib/partner-ids";
+import { dealerTier, setDealerTier } from "@/lib/dealer-premium";
 import { shortDate } from "@/lib/dealer-format";
 import { IssuedCredentials } from "@/components/admin/IssuedCredentials";
 
@@ -77,6 +79,8 @@ export function DealerDirectory({ session }: { session: AdminSession }) {
   // the fold.
   const [formOpen, setFormOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  // Bumped after a tier change so the table re-reads the subscription store.
+  const [tierVersion, setTierVersion] = useState(0);
   const formRef = useRef<HTMLElement | null>(null);
   // Plaintext credentials exist only here, once, so the admin can share them.
   const [issued, setIssued] = useState<{
@@ -429,11 +433,16 @@ export function DealerDirectory({ session }: { session: AdminSession }) {
           </div>
         ) : (
           <div className="mw-dealer-tablewrap">
-            <table className="mw-dealer-table" data-testid="dealer-admin-table">
+            <table
+              className="mw-dealer-table"
+              data-testid="dealer-admin-table"
+              data-tier-version={tierVersion}
+            >
               <thead>
                 <tr>
                   <th scope="col">Dealer</th>
                   <th scope="col">Category</th>
+                  <th scope="col">Subscription</th>
                   <th scope="col">Status</th>
                   <th scope="col">Contact</th>
                   <th scope="col">Last login</th>
@@ -479,6 +488,45 @@ export function DealerDirectory({ session }: { session: AdminSession }) {
                       ) : (
                         <span>{dealerCategoryLabel(dealer.category)}</span>
                       )}
+                    </td>
+                    <td>
+                      {(() => {
+                        const tier = dealerTier(dealer.id);
+                        const premium = tier === "Premium";
+                        return (
+                          <button
+                            type="button"
+                            className={`mw-dealer-btn is-small ${premium ? "is-primary" : ""}`}
+                            disabled={!mayManage}
+                            aria-pressed={premium}
+                            title={
+                              premium
+                                ? "Move this dealer back to the Free tier"
+                                : "Upgrade this dealer to Premium: Featured badge and top placement"
+                            }
+                            onClick={() => {
+                              const result = setDealerTier(
+                                dealer.id,
+                                premium ? "Free" : "Premium",
+                              );
+                              if (!result.ok) {
+                                setError(result.error ?? "The tier was not saved.");
+                                return;
+                              }
+                              setError(null);
+                              setFlash(
+                                premium
+                                  ? `${dealer.showroom} is back on the Free tier.`
+                                  : `${dealer.showroom} upgraded to Premium — their cars show as Featured and rank first.`,
+                              );
+                              setTierVersion((value) => value + 1);
+                            }}
+                            data-testid="dealer-tier-toggle"
+                          >
+                            {premium ? <Crown size={13} /> : <Store size={13} />} {tier}
+                          </button>
+                        );
+                      })()}
                     </td>
                     <td>
                       <span className={`mw-dealer-chip ${CHIP[dealer.status]}`}>

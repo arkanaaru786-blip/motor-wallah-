@@ -237,6 +237,8 @@ function BuyPage() {
       .filter((listing) => !shortlistedOnly || shortlist.ids.includes(listing.id))
       .sort(
         (a, b) =>
+          // Premium dealers rank above Free dealers; admin Featured stays on top.
+          Number(Boolean(b.premium)) - Number(Boolean(a.premium)) ||
           Number(Boolean(b.featured)) - Number(Boolean(a.featured)) ||
           b.year - a.year ||
           a.priceLakh - b.priceLakh,

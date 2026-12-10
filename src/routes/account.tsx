@@ -20,6 +20,7 @@ import {
   X,
 } from "lucide-react";
 import { SiteHeader } from "@/components/site/SiteHeader";
+import { LoyaltyWalletCard } from "@/components/site/LoyaltyWalletCard";
 import { SiteFooter } from "@/components/site/SiteFooter";
 import { StickyActions } from "@/components/site/StickyActions";
 import {
@@ -357,6 +358,8 @@ function ProfileTab({ customer }: { customer: CustomerProfile }) {
           </p>
         </div>
       </div>
+
+      <LoyaltyWalletCard mobile={customer.mobile} />
 
       <form className="mw-acct-form" onSubmit={submit} noValidate>
         <div className="mw-acct-field">

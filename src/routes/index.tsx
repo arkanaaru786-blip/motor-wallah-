@@ -5,6 +5,7 @@ import { StickyActions } from "@/components/site/StickyActions";
 import { SiteFooter } from "@/components/site/SiteFooter";
 import { BrowseCategories } from "@/components/site/BrowseCategories";
 import { LiveLeaderboard } from "@/components/site/LiveLeaderboard";
+import { SpinWinPromo } from "@/components/site/SpinWinPromo";
 import {
   HomeShowcase,
   HomeTopAd,
@@ -41,6 +42,7 @@ function Index() {
         <BrowseCategories />
         <HomeShowcase />
         <LiveLeaderboard id="home-live-leaderboard-title" />
+        <SpinWinPromo />
         <MarketplaceActions />
         <TrustStrip />
       </main>

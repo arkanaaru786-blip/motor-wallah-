@@ -53,7 +53,11 @@ export function BuyListingCard({
           loading="lazy"
         />
         <span className="mw-card-tags">
-          {listing.featured && <span className="mw-tag mw-tag--featured">Featured</span>}
+          {(listing.featured || listing.premium) && (
+            <span className="mw-tag mw-tag--featured">
+              {listing.premium ? "Featured dealer" : "Featured"}
+            </span>
+          )}
           {listing.verified && (
             <span className="mw-tag mw-tag--verified">
               <BadgeCheck size={12} aria-hidden="true" /> Verified

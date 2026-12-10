@@ -21,6 +21,8 @@ import {
   X,
 } from "lucide-react";
 import { PartChatDialog } from "@/components/parts/PartChatDialog";
+import { LoyaltyCheckout, commitLoyaltyRedemption } from "@/components/site/LoyaltyCheckout";
+import { earnFromOrder } from "@/lib/loyalty";
 import { SiteHeader } from "@/components/site/SiteHeader";
 import { SiteFooter } from "@/components/site/SiteFooter";
 import { StickyActions } from "@/components/site/StickyActions";
@@ -187,6 +189,8 @@ function Page() {
   const [paying, setPaying] = useState(false);
   // Rule 1 of the return policy: the customer checks the part at the door.
   const [inspectOk, setInspectOk] = useState(false);
+  // Rupees of platform fee the customer chose to waive with loyalty points.
+  const [loyaltyDiscount, setLoyaltyDiscount] = useState(0);
   const [chatListing, setChatListing] = useState<PartnerListing | null>(null);
   const pendingScroll = useRef<string | null>(null);
 
@@ -483,7 +487,9 @@ function Page() {
       );
     }
 
-    const total = cartTotal(cart);
+    // Points waive part of the platform fee; the gateway charges what is left.
+    const grossTotal = cartTotal(cart);
+    const total = Math.max(0, grossTotal - loyaltyDiscount);
     const id = newOrderId();
 
     // Razorpay order -> checkout modal -> signature check on the server. The
@@ -538,6 +544,15 @@ function Page() {
     });
     // New parts lose the units sold; a used part is marked Sold Out.
     consumeListingStock(cart.map((line) => ({ productId: line.productId, quantity: line.qty })));
+
+    // Loyalty: spend the waived fee against this order, then credit 2% of what
+    // was actually paid. Both calls are idempotent per order id, so a retried
+    // confirmation cannot spend or credit twice.
+    if (loyaltyDiscount > 0) {
+      commitLoyaltyRedemption(mobile, loyaltyDiscount, `parts:${id}`);
+    }
+    earnFromOrder({ mobile, amount: total, ref: `parts:${id}`, note: `Parts order ${id}` });
+    setLoyaltyDiscount(0);
 
     // Saved to the project's lead queue (and CRM endpoint when configured).
     await submitLead({
@@ -1373,11 +1388,22 @@ function Page() {
                       </button>
                     </li>
                   ))}
+                  {loyaltyDiscount > 0 ? (
+                    <li className="mw-parts-orderline-total mw-parts-orderline-loyalty">
+                      <span>Loyalty points waived</span>
+                      <strong data-testid="loyalty-discount">−{rupees(loyaltyDiscount)}</strong>
+                    </li>
+                  ) : null}
                   <li className="mw-parts-orderline-total">
                     <span>Order Total</span>
-                    <strong>{rupees(cartTotal(cart))}</strong>
+                    <strong>{rupees(Math.max(0, cartTotal(cart) - loyaltyDiscount))}</strong>
                   </li>
                 </ul>
+
+                <LoyaltyCheckout
+                  total={cartTotal(cart)}
+                  onDiscountChange={setLoyaltyDiscount}
+                />
 
                 <div className="mw-parts-payment" data-testid="prepaid-notice">
                   <strong>Payment: Prepaid only</strong>
@@ -1491,7 +1517,9 @@ function Page() {
                     data-testid="place-order"
                     disabled={paying}
                   >
-                    {paying ? "Opening secure payment…" : `Pay ${rupees(cartTotal(cart))} securely`}
+                    {paying
+                      ? "Opening secure payment…"
+                      : `Pay ${rupees(Math.max(0, cartTotal(cart) - loyaltyDiscount))} securely`}
                   </button>
                   <p className="mw-sell-form-sub">
                     UPI, card, net banking or wallet — paid through Razorpay. Your order is

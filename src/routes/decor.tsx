@@ -18,6 +18,8 @@ import {
   Wrench,
   X,
 } from "lucide-react";
+import { LoyaltyCheckout, commitLoyaltyRedemption } from "@/components/site/LoyaltyCheckout";
+import { earnFromOrder } from "@/lib/loyalty";
 import { SiteHeader } from "@/components/site/SiteHeader";
 import { SiteFooter } from "@/components/site/SiteFooter";
 import { StickyActions } from "@/components/site/StickyActions";
@@ -134,6 +136,8 @@ function Page() {
   const [error, setError] = useState<string | null>(null);
   const [order, setOrder] = useState<Order | null>(null);
   const [paying, setPaying] = useState(false);
+  // Rupees of platform fee the customer chose to waive with loyalty points.
+  const [loyaltyDiscount, setLoyaltyDiscount] = useState(0);
 
   // Decor must be fitted: checkout collects a registered fitter and shows the
   // fitting charge that fitter quoted.
@@ -378,7 +382,9 @@ function Page() {
       return setError("Choose the fitter who will install your decor before paying.");
     }
 
-    const total = cartTotal(cart);
+    // Points waive part of the platform fee; the gateway charges what is left.
+    const grossTotal = cartTotal(cart);
+    const total = Math.max(0, grossTotal - loyaltyDiscount);
     const id = newDecorOrderId();
 
     // Razorpay order -> checkout modal -> signature check on the server. The
@@ -439,6 +445,14 @@ function Page() {
           }
         : null,
     });
+
+    // Loyalty: spend the waived fee against this order, then credit 2% of what
+    // was actually paid. Idempotent per order id.
+    if (loyaltyDiscount > 0) {
+      commitLoyaltyRedemption(mobile, loyaltyDiscount, `decor:${id}`);
+    }
+    earnFromOrder({ mobile, amount: total, ref: `decor:${id}`, note: `Decor order ${id}` });
+    setLoyaltyDiscount(0);
 
     await submitLead({
       type: "decor_order",
@@ -934,11 +948,22 @@ function Page() {
                       </button>
                     </li>
                   ))}
+                  {loyaltyDiscount > 0 ? (
+                    <li className="mw-parts-orderline-total mw-parts-orderline-loyalty">
+                      <span>Loyalty points waived</span>
+                      <strong data-testid="loyalty-discount">−{rupees(loyaltyDiscount)}</strong>
+                    </li>
+                  ) : null}
                   <li className="mw-parts-orderline-total">
                     <span>Order Total</span>
-                    <strong>{rupees(cartTotal(cart))}</strong>
+                    <strong>{rupees(Math.max(0, cartTotal(cart) - loyaltyDiscount))}</strong>
                   </li>
                 </ul>
+
+                <LoyaltyCheckout
+                  total={cartTotal(cart)}
+                  onDiscountChange={setLoyaltyDiscount}
+                />
 
                 <div className="mw-parts-payment" data-testid="prepaid-notice">
                   <strong>Payment: Prepaid only</strong>
@@ -1049,7 +1074,9 @@ function Page() {
                     data-testid="place-order"
                     disabled={paying}
                   >
-                    {paying ? "Opening secure payment…" : `Pay ${rupees(cartTotal(cart))} securely`}
+                    {paying
+                      ? "Opening secure payment…"
+                      : `Pay ${rupees(Math.max(0, cartTotal(cart) - loyaltyDiscount))} securely`}
                   </button>
                   <p className="mw-sell-form-sub">
                     UPI, card, net banking or wallet — paid through Razorpay. Need help fitting it?
