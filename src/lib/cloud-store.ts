@@ -180,6 +180,21 @@ export function replicaWrite(key: string, value: unknown): boolean {
   return true;
 }
 
+/**
+ * Write a local-only cache copy of a collection that an admin screen assembled
+ * from several owners' rows. It never starts a cloud push, so the merged view
+ * is not written back as this browser's own row.
+ */
+export function replicaCache(key: string, value: unknown): boolean {
+  if (!isBrowser()) return false;
+  try {
+    window.localStorage.setItem(key, JSON.stringify(value));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Remove a collection from the replica and from the cloud. */
 export function replicaRemove(key: string): boolean {
   if (!isBrowser()) return false;
@@ -387,6 +402,14 @@ export function startCloudSync(): Promise<void> {
     bindBrowserEvents();
     try {
       await hydrate();
+      // Dealer tiers decide which listings are Featured, so every visitor needs
+      // the shared copy, not only the browser that set it.
+      try {
+        const { loadDealerTiers } = await import("@/lib/dealer-premium");
+        await loadDealerTiers();
+      } catch {
+        /* keep the cached tiers */
+      }
       const { loadSiteSettings } = await import("@/lib/site-settings");
       await loadSiteSettings();
     } catch {

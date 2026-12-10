@@ -692,3 +692,14 @@
     padding: 1rem 1.05rem;
   }
 }
+
+/* Platform fee line at checkout: always shown, the loyalty waiver sits under it. */
+.mw-parts-orderline-fee span {
+  color: #5b6478;
+  font-size: 0.86rem;
+}
+
+.mw-parts-orderline-fee strong {
+  color: #1f2a44;
+  font-size: 0.9rem;
+}

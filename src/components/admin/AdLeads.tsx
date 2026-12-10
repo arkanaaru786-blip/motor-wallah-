@@ -27,7 +27,7 @@ import {
   type AdLead,
   type AdLeadStatus,
 } from "@/lib/ad-leads";
-import { readSpinLeads, setSpinLeadStatus, type SpinLead } from "@/lib/spin-win";
+import { loadSpinLeads, saveSpinLeadStatus, type SpinLead } from "@/lib/spin-win";
 
 type Filter = AdLeadStatus | "All";
 
@@ -51,6 +51,9 @@ export function AdLeadsPanel({ session }: { session: AdminSession }) {
 
   const [leads, setLeads] = useState<AdLead[]>([]);
   const [spinLeads, setSpinLeads] = useState<SpinLead[]>([]);
+  const [spinMissing, setSpinMissing] = useState(false);
+  const [spinError, setSpinError] = useState<string | null>(null);
+  const [spinBusy, setSpinBusy] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [missing, setMissing] = useState(false);
@@ -63,7 +66,11 @@ export function AdLeadsPanel({ session }: { session: AdminSession }) {
   const load = useCallback(async () => {
     const result = await loadAdLeads();
     setLeads(result.leads);
-    setSpinLeads(readSpinLeads());
+    // Spins are read from the shared `spin_leads` table, not this browser.
+    const spins = await loadSpinLeads();
+    setSpinLeads(spins.leads);
+    setSpinMissing(spins.missing);
+    setSpinError(spins.error);
     setMissing(result.missing);
     setError(result.error);
     setLoading(false);
@@ -386,6 +393,20 @@ export function AdLeadsPanel({ session }: { session: AdminSession }) {
           </div>
         </header>
 
+        {spinMissing ? (
+          <p className="mw-admin-error" data-testid="spin-leads-setup">
+            The shared spin table is not in this project yet. Run{" "}
+            <code>supabase/phase45b-live-revenue-tables.sql</code> in the Supabase SQL editor so
+            every browser's spins reach this panel. Until then, only the spins saved in this
+            browser are shown.
+          </p>
+        ) : null}
+        {spinError && !spinMissing ? (
+          <p className="mw-admin-error" role="alert">
+            {spinError}
+          </p>
+        ) : null}
+
         {spinLeads.length === 0 ? (
           <p className="mw-admin-empty" data-testid="spin-leads-empty">
             No spins yet. They appear here the moment a visitor plays the wheel.
@@ -419,12 +440,24 @@ export function AdLeadsPanel({ session }: { session: AdminSession }) {
                       <select
                         className="mw-admin-input mw-adleads-status"
                         value={lead.status}
+                        disabled={spinBusy === lead.id}
                         aria-label={`Status for spin lead ${lead.mobile}`}
                         onChange={(event) => {
                           const status = event.target.value as SpinLead["status"];
-                          if (setSpinLeadStatus(lead.id, status)) {
-                            setSpinLeads(readSpinLeads());
-                          }
+                          setSpinBusy(lead.id);
+                          void saveSpinLeadStatus(lead.id, status).then((saved) => {
+                            setSpinBusy(null);
+                            if (!saved.ok) {
+                              setSpinError(saved.error ?? "Could not update this spin lead.");
+                              return;
+                            }
+                            setSpinError(null);
+                            setSpinLeads((current) =>
+                              current.map((row) =>
+                                row.id === lead.id ? { ...row, status } : row,
+                              ),
+                            );
+                          });
                         }}
                         data-testid={`spin-lead-status-${lead.id}`}
                       >

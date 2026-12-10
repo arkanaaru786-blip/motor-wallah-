@@ -35,7 +35,7 @@ import {
   type DealerStatus,
 } from "@/lib/dealers";
 import { dealerLoginId } from "@/lib/partner-ids";
-import { dealerTier, setDealerTier } from "@/lib/dealer-premium";
+import { dealerTier, loadDealerTiers, saveDealerTier } from "@/lib/dealer-premium";
 import { shortDate } from "@/lib/dealer-format";
 import { IssuedCredentials } from "@/components/admin/IssuedCredentials";
 
@@ -99,6 +99,11 @@ export function DealerDirectory({ session }: { session: AdminSession }) {
       setDealers(listDealers());
       setLoadError(dealersLoadError());
     });
+  }, []);
+
+  // Tiers live in the shared dealer_subscriptions table, not this browser.
+  useEffect(() => {
+    void loadDealerTiers().then(() => setTierVersion((value) => value + 1));
   }, []);
 
   const visible = useMemo(
@@ -505,21 +510,22 @@ export function DealerDirectory({ session }: { session: AdminSession }) {
                                 : "Upgrade this dealer to Premium: Featured badge and top placement"
                             }
                             onClick={() => {
-                              const result = setDealerTier(
+                              setError(null);
+                              void saveDealerTier(
                                 dealer.id,
                                 premium ? "Free" : "Premium",
-                              );
-                              if (!result.ok) {
-                                setError(result.error ?? "The tier was not saved.");
-                                return;
-                              }
-                              setError(null);
-                              setFlash(
-                                premium
-                                  ? `${dealer.showroom} is back on the Free tier.`
-                                  : `${dealer.showroom} upgraded to Premium — their cars show as Featured and rank first.`,
-                              );
-                              setTierVersion((value) => value + 1);
+                              ).then((result) => {
+                                if (!result.ok) {
+                                  setError(result.error ?? "The tier was not saved.");
+                                  return;
+                                }
+                                setFlash(
+                                  premium
+                                    ? `${dealer.showroom} is back on the Free tier.`
+                                    : `${dealer.showroom} upgraded to Premium — their cars show as Featured and rank first.`,
+                                );
+                                setTierVersion((value) => value + 1);
+                              });
                             }}
                             data-testid="dealer-tier-toggle"
                           >

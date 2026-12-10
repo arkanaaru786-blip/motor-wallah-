@@ -1,6 +1,14 @@
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { BadgeIndianRupee, CheckCircle2, HandCoins, Landmark, ShieldCheck } from "lucide-react";
+import {
+  BadgeIndianRupee,
+  CheckCircle2,
+  HandCoins,
+  Landmark,
+  Loader2,
+  RefreshCw,
+  ShieldCheck,
+} from "lucide-react";
 
 import { useAdminSession } from "@/lib/admin-auth";
 import { departmentSummaries, markPayoutPaid, payoutRows, type PayoutRow } from "@/lib/payouts";
@@ -8,10 +16,11 @@ import {
   commissionFor,
   commissionLeads,
   commissionSummary,
-  recordCommission,
-  setCommissionStatus,
+  loadCommissions,
+  saveCommission,
+  saveCommissionStatus,
 } from "@/lib/commissions";
-import type { Lead } from "@/lib/leads";
+import { syncLeadQueueFromCloud, type Lead } from "@/lib/leads";
 
 export const Route = createFileRoute("/master-admin/payouts")({
   head: () => ({
@@ -46,6 +55,26 @@ function PayoutsRoute() {
   const [error, setError] = useState<string | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
   const [tab, setTab] = useState<TabId>("partners");
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [commissionMissing, setCommissionMissing] = useState(false);
+
+  /**
+   * Pull the shared copies: every customer's finance/insurance leads and every
+   * recorded commission. Both live in Supabase, not in this browser.
+   */
+  const reload = useCallback(async () => {
+    await syncLeadQueueFromCloud();
+    const loaded = await loadCommissions();
+    setCommissionMissing(loaded.missing);
+    if (loaded.error) setError(loaded.error);
+    setVersion((value) => value + 1);
+    setLoading(false);
+  }, []);
+
+  useEffect(() => {
+    void reload();
+  }, [reload]);
 
   const summaries = useMemo(() => departmentSummaries(), [version]);
   const rows = useMemo(() => payoutRows(), [version]);
@@ -71,7 +100,7 @@ function PayoutsRoute() {
    * Ask for the commission the partner has confirmed, then store it.
    * The lead itself is never modified — the commission is kept beside it.
    */
-  const askCommission = (lead: Lead) => {
+  const askCommission = async (lead: Lead) => {
     const label = lead.type === "insurance_enquiry" ? "insurance" : "finance";
     const typed = window.prompt(
       `Enter Commission Amount (₹) received from the ${label} partner for ${
@@ -85,7 +114,7 @@ function PayoutsRoute() {
       setError("Enter the commission amount in rupees, for example 4500.");
       return;
     }
-    const result = recordCommission(lead, amount, commissionFor(lead)?.status ?? "Pending");
+    const result = await saveCommission(lead, amount, commissionFor(lead)?.status ?? "Pending");
     if (!result.ok) {
       setError(result.error);
       return;
@@ -95,8 +124,8 @@ function PayoutsRoute() {
     setVersion((value) => value + 1);
   };
 
-  const markReceived = (lead: Lead) => {
-    const result = setCommissionStatus(lead, "Received");
+  const markReceived = async (lead: Lead) => {
+    const result = await saveCommissionStatus(lead, "Received");
     if (!result.ok) {
       setError(result.error);
       return;
@@ -152,7 +181,34 @@ function PayoutsRoute() {
                 mark it received when the bank transfer lands. The lead itself is not changed.
               </p>
             </div>
+            <button
+              type="button"
+              className="mw-dealer-btn is-small"
+              disabled={refreshing}
+              onClick={() => {
+                setRefreshing(true);
+                void reload().finally(() => setRefreshing(false));
+              }}
+              data-testid="commission-refresh"
+            >
+              {refreshing ? <Loader2 size={13} /> : <RefreshCw size={13} />} Refresh
+            </button>
           </div>
+
+          {commissionMissing ? (
+            <p className="mw-dealer-error" data-testid="commission-setup">
+              The shared commission table is not in this project yet. Run{" "}
+              <code>supabase/phase45b-live-revenue-tables.sql</code> in the Supabase SQL editor so
+              every admin sees the same ledger. Until then, only records saved in this browser are
+              shown.
+            </p>
+          ) : null}
+
+          {loading ? (
+            <p className="mw-dealer-empty" aria-busy="true">
+              <Loader2 size={14} /> Loading finance and insurance leads…
+            </p>
+          ) : null}
 
           {leads.length === 0 ? (
             <p className="mw-dealer-empty" data-testid="commission-empty">
@@ -205,7 +261,7 @@ function PayoutsRoute() {
                             <button
                               type="button"
                               className="mw-dealer-btn is-small"
-                              onClick={() => askCommission(lead)}
+                              onClick={() => void askCommission(lead)}
                               data-testid="commission-record"
                             >
                               {record ? "Edit amount" : "Record commission"}
@@ -214,7 +270,7 @@ function PayoutsRoute() {
                               <button
                                 type="button"
                                 className="mw-dealer-btn is-small is-primary"
-                                onClick={() => markReceived(lead)}
+                                onClick={() => void markReceived(lead)}
                                 data-testid="commission-received"
                               >
                                 Mark received

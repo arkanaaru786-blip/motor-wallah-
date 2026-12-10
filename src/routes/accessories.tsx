@@ -22,7 +22,7 @@ import {
 } from "lucide-react";
 import { PartChatDialog } from "@/components/parts/PartChatDialog";
 import { LoyaltyCheckout, commitLoyaltyRedemption } from "@/components/site/LoyaltyCheckout";
-import { earnFromOrder } from "@/lib/loyalty";
+import { PLATFORM_FEE, earnFromOrder } from "@/lib/loyalty";
 import { SiteHeader } from "@/components/site/SiteHeader";
 import { SiteFooter } from "@/components/site/SiteFooter";
 import { StickyActions } from "@/components/site/StickyActions";
@@ -487,8 +487,9 @@ function Page() {
       );
     }
 
-    // Points waive part of the platform fee; the gateway charges what is left.
-    const grossTotal = cartTotal(cart);
+    // The platform fee is charged on every order, and points waive it — never
+    // the price of a part, so the platform's net revenue never drops.
+    const grossTotal = cartTotal(cart) + PLATFORM_FEE;
     const total = Math.max(0, grossTotal - loyaltyDiscount);
     const id = newOrderId();
 
@@ -1388,20 +1389,33 @@ function Page() {
                       </button>
                     </li>
                   ))}
+                  <li className="mw-parts-orderline-total">
+                    <span>Parts subtotal</span>
+                    <strong>{rupees(cartTotal(cart))}</strong>
+                  </li>
+                  <li
+                    className="mw-parts-orderline-total mw-parts-orderline-fee"
+                    data-testid="platform-fee-line"
+                  >
+                    <span>Platform fee</span>
+                    <strong>{rupees(PLATFORM_FEE)}</strong>
+                  </li>
                   {loyaltyDiscount > 0 ? (
                     <li className="mw-parts-orderline-total mw-parts-orderline-loyalty">
-                      <span>Loyalty points waived</span>
+                      <span>Platform fee waived with loyalty points</span>
                       <strong data-testid="loyalty-discount">−{rupees(loyaltyDiscount)}</strong>
                     </li>
                   ) : null}
                   <li className="mw-parts-orderline-total">
                     <span>Order Total</span>
-                    <strong>{rupees(Math.max(0, cartTotal(cart) - loyaltyDiscount))}</strong>
+                    <strong data-testid="order-total">
+                      {rupees(Math.max(0, cartTotal(cart) + PLATFORM_FEE - loyaltyDiscount))}
+                    </strong>
                   </li>
                 </ul>
 
                 <LoyaltyCheckout
-                  total={cartTotal(cart)}
+                  total={cartTotal(cart) + PLATFORM_FEE}
                   onDiscountChange={setLoyaltyDiscount}
                 />
 
@@ -1519,7 +1533,9 @@ function Page() {
                   >
                     {paying
                       ? "Opening secure payment…"
-                      : `Pay ${rupees(Math.max(0, cartTotal(cart) - loyaltyDiscount))} securely`}
+                      : `Pay ${rupees(
+                          Math.max(0, cartTotal(cart) + PLATFORM_FEE - loyaltyDiscount),
+                        )} securely`}
                   </button>
                   <p className="mw-sell-form-sub">
                     UPI, card, net banking or wallet — paid through Razorpay. Your order is
@@ -1676,8 +1692,8 @@ function Page() {
 
                 <div className="mw-parts-drawer-foot">
                   <p className="mw-parts-drawer-total">
-                    <span>Total payable</span>
-                    <strong>{rupees(cartTotal(cart))}</strong>
+                    <span>Total payable (incl. ₹{PLATFORM_FEE} platform fee)</span>
+                    <strong>{rupees(cartTotal(cart) + PLATFORM_FEE)}</strong>
                   </p>
                   <p className="mw-parts-drawer-prepaid" data-testid="prepaid-notice">
                     Prepaid only — no Cash on Delivery.
