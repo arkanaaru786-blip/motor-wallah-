@@ -33,6 +33,7 @@ import {
 } from "@/lib/partner-data";
 import type { PartnerSession } from "@/lib/partner-session";
 import { WORKSHOP_STATUS_LABEL, workshopEnquiries } from "@/lib/workshop-enquiries";
+import { workshopProfile } from "@/lib/workshop-services";
 
 const JOB_CHIP: Record<JobStatus, string> = {
   Pending: "is-pending",
@@ -148,6 +149,29 @@ export function WorkshopPortal({ session }: { session: PartnerSession }) {
 
       {tab === "overview" ? (
         <>
+          {(() => {
+            const profile = workshopProfile(session.partnerId);
+            const status = profile?.approvalStatus ?? "pending";
+            if (status === "pending") {
+              return (
+                <p className="mw-dealer-error" role="status" data-testid="workshop-approval-banner">
+                  Your account is under review. You will not receive leads until approved.
+                </p>
+              );
+            }
+            if (status === "rejected") {
+              return (
+                <p className="mw-dealer-error" role="alert" data-testid="workshop-approval-banner">
+                  Your account was rejected. Contact support for details.
+                </p>
+              );
+            }
+            return (
+              <p className="mw-dealer-flash" role="status" data-testid="workshop-approval-banner">
+                Live: You are receiving leads for {(profile?.skills ?? []).join(", ")}.
+              </p>
+            );
+          })()}
           <div className="mw-dealer-head">
             <div>
               <h1>Workshop overview</h1>

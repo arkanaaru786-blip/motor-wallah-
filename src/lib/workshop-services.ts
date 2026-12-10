@@ -19,6 +19,7 @@ import { replicaRead, replicaWrite } from "@/lib/cloud-store";
 export type WorkshopLevel = 1 | 2 | 3;
 export type WorkshopType = "Quick" | "Advanced";
 export type VerificationStatus = "pending" | "verified";
+export type ApprovalStatus = "pending" | "approved" | "rejected";
 
 export type TatLabel = "2-4 Hours" | "Same Day" | "2-5 Days" | "3-7 Days";
 
@@ -118,6 +119,9 @@ export type WorkshopProfile = {
   city: string;
   pincode: string;
   verificationStatus: VerificationStatus;
+  approvalStatus: ApprovalStatus;
+  areaSqft: number;
+  parkingCapacity: number;
   updatedAt: string;
 };
 
@@ -135,6 +139,9 @@ const DEMO_PROFILES: WorkshopProfile[] = [
     city: "Pune",
     pincode: "411001",
     verificationStatus: "verified",
+    approvalStatus: "approved",
+    areaSqft: 2000,
+    parkingCapacity: 10,
     updatedAt: new Date(0).toISOString(),
   },
   {
@@ -148,6 +155,9 @@ const DEMO_PROFILES: WorkshopProfile[] = [
     city: "Indore",
     pincode: "452001",
     verificationStatus: "verified",
+    approvalStatus: "approved",
+    areaSqft: 2000,
+    parkingCapacity: 10,
     updatedAt: new Date(0).toISOString(),
   },
   {
@@ -161,6 +171,9 @@ const DEMO_PROFILES: WorkshopProfile[] = [
     city: "Indore",
     pincode: "452010",
     verificationStatus: "pending",
+    approvalStatus: "pending",
+    areaSqft: 300,
+    parkingCapacity: 1,
     updatedAt: new Date(0).toISOString(),
   },
 ];
@@ -179,9 +192,18 @@ function seed(): WorkshopProfile[] {
 
 export function listWorkshopProfiles(): WorkshopProfile[] {
   const rows = seed();
-  return Array.isArray(rows)
-    ? rows.filter((row) => row && typeof row.partnerId === "string")
-    : [];
+  if (!Array.isArray(rows)) return [];
+  return rows
+    .filter((row) => row && typeof row.partnerId === "string")
+    .map((row) => ({
+      ...row,
+      approvalStatus: row.approvalStatus ?? (row.verificationStatus === "verified" ? "approved" : "pending"),
+      areaSqft: typeof row.areaSqft === "number" ? row.areaSqft : 0,
+      parkingCapacity: typeof row.parkingCapacity === "number" ? row.parkingCapacity : 0,
+      skills: Array.isArray(row.skills) ? row.skills : [],
+      vehicleCategories: Array.isArray(row.vehicleCategories) ? row.vehicleCategories : [],
+      serviceTypes: Array.isArray(row.serviceTypes) ? row.serviceTypes : [],
+    }));
 }
 
 export function workshopProfile(partnerId: string): WorkshopProfile | null {
@@ -190,7 +212,6 @@ export function workshopProfile(partnerId: string): WorkshopProfile | null {
 
 export function saveWorkshopProfile(input: WorkshopProfile): { ok: true } | { ok: false; error: string } {
   if (!input.partnerId) return { ok: false, error: "A workshop profile needs a partner ID." };
-  if (![1, 2, 3].includes(input.level)) return { ok: false, error: "Choose workshop level 1, 2 or 3." };
   if (!input.serviceTypes.length) return { ok: false, error: "Choose at least one service type." };
   if (!input.skills.length) return { ok: false, error: "Choose at least one skill." };
   if (!input.vehicleCategories.length) {
@@ -198,11 +219,25 @@ export function saveWorkshopProfile(input: WorkshopProfile): { ok: true } | { ok
   }
   if (!/^\d{6}$/.test(input.pincode)) return { ok: false, error: "Enter the 6-digit pincode." };
 
+  const areaSqft = Number.isFinite(input.areaSqft) ? Math.max(0, Math.round(input.areaSqft)) : 0;
+  const parkingCapacity = Number.isFinite(input.parkingCapacity)
+    ? Math.max(0, Math.round(input.parkingCapacity))
+    : 0;
+  // Level is forced by capacity, never chosen by hand.
+  const level = levelFromCapacity(areaSqft, parkingCapacity);
+
   const rows = listWorkshopProfiles();
+  const existing = rows.find((row) => row.partnerId === input.partnerId);
   const next: WorkshopProfile = {
     ...input,
+    level,
     name: input.name.trim().slice(0, 120),
     city: input.city.trim().slice(0, 80),
+    areaSqft,
+    parkingCapacity,
+    // A brand-new registration starts pending; an existing approval is preserved.
+    approvalStatus: existing ? existing.approvalStatus : (input.approvalStatus ?? "pending"),
+    verificationStatus: existing ? existing.verificationStatus : (input.verificationStatus ?? "pending"),
     updatedAt: new Date().toISOString(),
   };
   const exists = rows.some((row) => row.partnerId === next.partnerId);
@@ -233,28 +268,78 @@ export function setVerificationStatus(
   return { ok: true };
 }
 
+export function setApprovalStatus(
+  partnerId: string,
+  status: ApprovalStatus,
+): { ok: true } | { ok: false; error: string } {
+  const rows = listWorkshopProfiles();
+  const profile = rows.find((row) => row.partnerId === partnerId);
+  if (!profile) return { ok: false, error: "That workshop profile does not exist." };
+  const next = rows.map((row) =>
+    row.partnerId === partnerId
+      ? { ...row, approvalStatus: status, updatedAt: new Date().toISOString() }
+      : row,
+  );
+  if (!replicaWrite(PROFILES_KEY, next)) {
+    return { ok: false, error: "Storage is blocked, so the change was not saved." };
+  }
+  return { ok: true };
+}
+
+/** Compute the workshop level forced by its area and parking capacity. */
+export function levelFromCapacity(areaSqft: number, parkingCapacity: number): WorkshopLevel {
+  const area = Number.isFinite(areaSqft) ? areaSqft : 0;
+  const parking = Number.isFinite(parkingCapacity) ? parkingCapacity : 0;
+  if (area < 500 || parking < 2) return 1;
+  if (area > 1500 && parking > 5) return 3;
+  return 2;
+}
+
+/** Heavy work types that need a Level 3 workshop. */
+export const HEAVY_SKILLS = ["Engine", "Denting", "Painting"];
+
+/** True when a workshop profile may accept this service (skill + level + category + approval). */
+function skillMatchesService(profile: WorkshopProfile, service: { department: string }): boolean {
+  const skillMap: Record<string, string[]> = {
+    mechanical: ["Mechanical", "Engine", "Transmission", "Brakes", "Suspension", "Clutch", "General Service"],
+    painting: ["Denting", "Painting"],
+    electrical: ["Electrical", "AC", "CNG/LPG"],
+    "car-wash": ["Car Wash", "Detailing"],
+    detailing: ["Detailing"],
+  };
+  const required = skillMap[service.department] ?? [service.department];
+  return profile.skills.some((skill) =>
+    required.some((item) => item.toLowerCase() === skill.toLowerCase()),
+  );
+}
+
+/** Is this workshop approved to go live? */
+export function isWorkshopApproved(profile: WorkshopProfile | null): boolean {
+  if (!profile) return true;
+  return (
+    profile.approvalStatus === "approved" || profile.verificationStatus === "verified"
+  );
+}
+
 /**
  * Workshops that may accept this service: level high enough, skill present and
- * the vehicle category supported. Verified workshops are listed first.
+ * the vehicle category supported. Only approved workshops are shown.
  */
 export function workshopsForService(serviceType: string, vehicleCategory?: string): WorkshopProfile[] {
   const service = serviceDefinition(serviceType);
   return listWorkshopProfiles()
+    .filter((profile) => isWorkshopApproved(profile))
     .filter((profile) => profile.level >= service.requiredLevel)
-    .filter((profile) => profile.serviceTypes.some((item) => item.toLowerCase() === service.name.toLowerCase()) || profile.skills.some((skill) => service.department.toLowerCase().includes(skill.toLowerCase().split(" ")[0] ?? "")))
+    .filter((profile) => skillMatchesService(profile, service))
     .filter(
       (profile) =>
         !vehicleCategory ||
+        profile.vehicleCategories.length === 0 ||
         profile.vehicleCategories.some(
           (category) => category.toLowerCase() === vehicleCategory.toLowerCase(),
         ),
     )
-    .sort((a, b) => {
-      if (a.verificationStatus !== b.verificationStatus) {
-        return a.verificationStatus === "verified" ? -1 : 1;
-      }
-      return b.level - a.level;
-    });
+    .sort((a, b) => b.level - a.level);
 }
 
 /**
@@ -266,8 +351,11 @@ export function matchesWorkshop(
   job: { serviceType: string; category: string },
 ): boolean {
   if (!profile) return true; // an unregistered desk sees everything, as before
+  // A workshop that is not approved does not receive leads.
+  if (!isWorkshopApproved(profile)) return false;
   const service = serviceDefinition(job.serviceType);
   if (profile.level < service.requiredLevel) return false;
+  if (!skillMatchesService(profile, service)) return false;
   const category = job.category.trim().toLowerCase();
   const categoryOk =
     profile.vehicleCategories.length === 0 ||

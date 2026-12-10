@@ -109,6 +109,7 @@ export const CLOUD_COLLECTIONS = [
   "mw_shop_orders_v1",
   // Advanced workshop flow (customer enquiry → checklist → estimate)
   "mw_workshop_enquiries_v1",
+  "mw_work_types_v1",
   "mw_workshop_disputes_v1",
 ] as const;
 

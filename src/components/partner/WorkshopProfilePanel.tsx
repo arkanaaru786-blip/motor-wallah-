@@ -1,9 +1,12 @@
-import { useState } from "react";
-import { BadgeCheck, Save, ShieldCheck } from "lucide-react";
+import { useEffect, useState } from "react";
+import { AlertTriangle, BadgeCheck, Save, ShieldCheck } from "lucide-react";
 
 import type { PartnerSession } from "@/lib/partner-session";
 import {
+  HEAVY_SKILLS,
   SERVICES,
+  isWorkshopApproved,
+  levelFromCapacity,
   listWorkshopProfiles,
   saveWorkshopProfile,
   workshopProfile,
@@ -11,20 +14,9 @@ import {
   type WorkshopProfile,
   type WorkshopType,
 } from "@/lib/workshop-services";
+import { workTypeNames } from "@/lib/work-types";
 
-const SKILLS = [
-  "Engine",
-  "Transmission",
-  "Denting",
-  "Painting",
-  "Brakes",
-  "Suspension",
-  "Clutch",
-  "Electrical",
-  "AC",
-  "Car Wash",
-  "Detailing",
-];
+const SKILLS = workTypeNames().length ? workTypeNames() : ["Engine", "Transmission", "Denting", "Painting", "Brakes", "Suspension", "Clutch", "Electrical", "AC", "Car Wash", "Detailing"];
 
 const VEHICLE_CATEGORIES = [
   "Cars",
@@ -60,10 +52,18 @@ export function WorkshopProfilePanel({ session }: { session: PartnerSession }) {
     city: existing?.city ?? "",
     pincode: existing?.pincode ?? "",
     verificationStatus: existing?.verificationStatus ?? "pending",
+    approvalStatus: existing?.approvalStatus ?? "pending",
+    areaSqft: existing?.areaSqft ?? 0,
+    parkingCapacity: existing?.parkingCapacity ?? 0,
     updatedAt: existing?.updatedAt ?? new Date().toISOString(),
   });
   const [flash, setFlash] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const level = levelFromCapacity(draft.areaSqft, draft.parkingCapacity);
+    if (level !== draft.level) setDraft((prev) => ({ ...prev, level }));
+  }, [draft.areaSqft, draft.parkingCapacity]);
 
   const save = (event: React.FormEvent) => {
     event.preventDefault();
@@ -164,6 +164,34 @@ export function WorkshopProfilePanel({ session }: { session: PartnerSession }) {
             data-testid="workshop-pincode"
           />
         </label>
+
+        <label className="mw-dealer-field">
+          <span>Shop Area (sqft)</span>
+          <input
+            value={draft.areaSqft}
+            type="number"
+            min={0}
+            onChange={(event) =>
+              setDraft({ ...draft, areaSqft: Number(event.target.value) || 0 })
+            }
+            placeholder="500"
+            data-testid="workshop-area"
+          />
+        </label>
+
+        <label className="mw-dealer-field">
+          <span>Parking Space (vehicles)</span>
+          <input
+            value={draft.parkingCapacity}
+            type="number"
+            min={0}
+            onChange={(event) =>
+              setDraft({ ...draft, parkingCapacity: Number(event.target.value) || 0 })
+            }
+            placeholder="2"
+            data-testid="workshop-parking"
+          />
+        </label>
       </div>
 
       <fieldset className="mw-dealer-field" data-testid="workshop-skills">
@@ -220,6 +248,14 @@ export function WorkshopProfilePanel({ session }: { session: PartnerSession }) {
           ))}
         </div>
       </fieldset>
+
+      {draft.skills.some((skill) => HEAVY_SKILLS.includes(skill)) &&
+      levelFromCapacity(draft.areaSqft, draft.parkingCapacity) < 3 ? (
+        <p className="mw-dealer-error" role="alert" data-testid="heavy-skill-warning">
+          <AlertTriangle size={14} /> Your area/parking is low for heavy jobs (Engine, Denting,
+          Painting need Level 3).
+        </p>
+      ) : null}
 
       <button type="submit" className="mw-dealer-btn is-primary" data-testid="workshop-profile-save">
         <Save size={14} /> Save workshop profile

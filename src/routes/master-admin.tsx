@@ -120,6 +120,10 @@ const HEADINGS: Record<string, { title: string; subtitle: string }> = {
     title: "Workshop KYC",
     subtitle: "Workshop verification queue: pending profiles move to verified before they take jobs.",
   },
+  "work-types": {
+    title: "Work Types",
+    subtitle: "Manage the work types and skills used in workshop registration.",
+  },
   settings: {
     title: "Site Settings",
     subtitle: "The support number and inbox shown across the public site.",
@@ -144,6 +148,7 @@ function headingFor(pathname: string) {
   if (pathname.startsWith("/master-admin/payouts")) return HEADINGS["payouts"]!;
   if (pathname.startsWith("/master-admin/stories")) return HEADINGS["stories"]!;
   if (pathname.startsWith("/master-admin/verifications")) return HEADINGS["verifications"]!;
+  if (pathname.startsWith("/master-admin/work-types")) return HEADINGS["work-types"]!;
   if (pathname.startsWith("/master-admin/settings")) return HEADINGS["settings"]!;
   return HEADINGS["overview"]!;
 }

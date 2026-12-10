@@ -5,7 +5,9 @@ import { BadgeCheck, ShieldCheck } from "lucide-react";
 import { useAdminSession } from "@/lib/admin-auth";
 import {
   listWorkshopProfiles,
+  setApprovalStatus,
   setVerificationStatus,
+  type ApprovalStatus,
   type WorkshopProfile,
 } from "@/lib/workshop-services";
 
@@ -41,6 +43,17 @@ function VerificationsRoute() {
 
   const pending = profiles.filter((profile) => profile.verificationStatus === "pending");
   const verified = profiles.filter((profile) => profile.verificationStatus === "verified");
+
+  const approveWorkshop = (profile: WorkshopProfile, status: ApprovalStatus) => {
+    const result = setApprovalStatus(profile.partnerId, status);
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+    setError(null);
+    setFlash(`${profile.name} is now ${status}.`);
+    setVersion((value) => value + 1);
+  };
 
   return (
     <>
@@ -163,6 +176,79 @@ function VerificationsRoute() {
             </table>
           </div>
         )}
+      </section>
+
+      <section className="mw-dealer-panel" data-testid="workshop-approvals">
+        <div className="mw-dealer-panel-head">
+          <div>
+            <h2>
+              <ShieldCheck size={15} /> Workshop Approvals
+            </h2>
+            <p>Approve or reject workshops. Only approved workshops go live and receive leads.</p>
+          </div>
+        </div>
+        <div className="mw-dealer-tablewrap">
+          <table className="mw-dealer-table" data-testid="workshop-approval-table">
+            <thead>
+              <tr>
+                <th scope="col">Workshop</th>
+                <th scope="col">Level</th>
+                <th scope="col">Area</th>
+                <th scope="col">Parking</th>
+                <th scope="col">Skills</th>
+                <th scope="col">Status</th>
+                <th scope="col" />
+              </tr>
+            </thead>
+            <tbody>
+              {profiles.map((profile) => (
+                <tr key={profile.partnerId} data-testid={`workshop-approval-row-${profile.partnerId}`}>
+                  <td>
+                    <strong>{profile.name}</strong>
+                    <div className="is-muted">{profile.partnerId}</div>
+                  </td>
+                  <td>{profile.level}</td>
+                  <td>{profile.areaSqft}</td>
+                  <td>{profile.parkingCapacity}</td>
+                  <td>{profile.skills.join(", ") || "—"}</td>
+                  <td>
+                    <span
+                      className={`mw-dealer-chip ${
+                        profile.approvalStatus === "approved"
+                          ? "is-delivered"
+                          : profile.approvalStatus === "rejected"
+                            ? "is-cancelled"
+                            : "is-pending"
+                      }`}
+                    >
+                      {profile.approvalStatus}
+                    </span>
+                  </td>
+                  <td>
+                    <div className="mw-dealer-actions">
+                      <button
+                        type="button"
+                        className="mw-dealer-btn is-small is-primary"
+                        onClick={() => approveWorkshop(profile, "approved")}
+                        data-testid={`workshop-approve-${profile.partnerId}`}
+                      >
+                        Approve
+                      </button>
+                      <button
+                        type="button"
+                        className="mw-dealer-btn is-small is-danger"
+                        onClick={() => approveWorkshop(profile, "rejected")}
+                        data-testid={`workshop-reject-${profile.partnerId}`}
+                      >
+                        Reject
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </section>
     </>
   );

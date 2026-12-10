@@ -98,6 +98,7 @@ import { Route as MasterAdminStoriesRouteImport } from './routes/master-admin.st
 import { Route as MasterAdminTrackerRouteImport } from './routes/master-admin.tracker'
 import { Route as MasterAdminVehicleApprovalsRouteImport } from './routes/master-admin.vehicle-approvals'
 import { Route as MasterAdminVerificationsRouteImport } from './routes/master-admin.verifications'
+import { Route as MasterAdminWorkTypesRouteImport } from './routes/master-admin.work-types'
 import { Route as MasterAdminLoginRouteImport } from './routes/master-admin_.login'
 import { Route as ApiOrdersIndexRouteImport } from './routes/api/orders/index'
 import { Route as ApiOtpSendRouteImport } from './routes/api/otp/send'
@@ -554,6 +555,11 @@ const MasterAdminVerificationsRoute =
     path: '/verifications',
     getParentRoute: () => MasterAdminRoute,
   } as any)
+const MasterAdminWorkTypesRoute = MasterAdminWorkTypesRouteImport.update({
+  id: '/work-types',
+  path: '/work-types',
+  getParentRoute: () => MasterAdminRoute,
+} as any)
 const MasterAdminLoginRoute = MasterAdminLoginRouteImport.update({
   id: '/master-admin_/login',
   path: '/master-admin/login',
@@ -682,6 +688,7 @@ export interface FileRoutesByFullPath {
   '/master-admin/tracker': typeof MasterAdminTrackerRoute
   '/master-admin/vehicle-approvals': typeof MasterAdminVehicleApprovalsRoute
   '/master-admin/verifications': typeof MasterAdminVerificationsRoute
+  '/master-admin/work-types': typeof MasterAdminWorkTypesRoute
   '/master-admin/login': typeof MasterAdminLoginRoute
   '/buy/': typeof BuyIndexRoute
   '/cars/': typeof CarsIndexRoute
@@ -780,6 +787,7 @@ export interface FileRoutesByTo {
   '/master-admin/tracker': typeof MasterAdminTrackerRoute
   '/master-admin/vehicle-approvals': typeof MasterAdminVehicleApprovalsRoute
   '/master-admin/verifications': typeof MasterAdminVerificationsRoute
+  '/master-admin/work-types': typeof MasterAdminWorkTypesRoute
   '/master-admin/login': typeof MasterAdminLoginRoute
   '/buy': typeof BuyIndexRoute
   '/cars': typeof CarsIndexRoute
@@ -880,6 +888,7 @@ export interface FileRoutesById {
   '/master-admin/tracker': typeof MasterAdminTrackerRoute
   '/master-admin/vehicle-approvals': typeof MasterAdminVehicleApprovalsRoute
   '/master-admin/verifications': typeof MasterAdminVerificationsRoute
+  '/master-admin/work-types': typeof MasterAdminWorkTypesRoute
   '/master-admin_/login': typeof MasterAdminLoginRoute
   '/buy/': typeof BuyIndexRoute
   '/cars/': typeof CarsIndexRoute
@@ -981,6 +990,7 @@ export interface FileRouteTypes {
     | '/master-admin/tracker'
     | '/master-admin/vehicle-approvals'
     | '/master-admin/verifications'
+    | '/master-admin/work-types'
     | '/master-admin/login'
     | '/buy/'
     | '/cars/'
@@ -1079,6 +1089,7 @@ export interface FileRouteTypes {
     | '/master-admin/tracker'
     | '/master-admin/vehicle-approvals'
     | '/master-admin/verifications'
+    | '/master-admin/work-types'
     | '/master-admin/login'
     | '/buy'
     | '/cars'
@@ -1178,6 +1189,7 @@ export interface FileRouteTypes {
     | '/master-admin/tracker'
     | '/master-admin/vehicle-approvals'
     | '/master-admin/verifications'
+    | '/master-admin/work-types'
     | '/master-admin_/login'
     | '/buy/'
     | '/cars/'
@@ -1895,6 +1907,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof MasterAdminVerificationsRouteImport
       parentRoute: typeof MasterAdminRoute
     }
+    '/master-admin/work-types': {
+      id: '/master-admin/work-types'
+      path: '/work-types'
+      fullPath: '/master-admin/work-types'
+      preLoaderRoute: typeof MasterAdminWorkTypesRouteImport
+      parentRoute: typeof MasterAdminRoute
+    }
     '/master-admin_/login': {
       id: '/master-admin_/login'
       path: '/master-admin/login'
@@ -1986,6 +2005,7 @@ interface MasterAdminRouteChildren {
   MasterAdminTrackerRoute: typeof MasterAdminTrackerRoute
   MasterAdminVehicleApprovalsRoute: typeof MasterAdminVehicleApprovalsRoute
   MasterAdminVerificationsRoute: typeof MasterAdminVerificationsRoute
+  MasterAdminWorkTypesRoute: typeof MasterAdminWorkTypesRoute
   MasterAdminIndexRoute: typeof MasterAdminIndexRoute
 }
 
@@ -2009,6 +2029,7 @@ const MasterAdminRouteChildren: MasterAdminRouteChildren = {
   MasterAdminTrackerRoute: MasterAdminTrackerRoute,
   MasterAdminVehicleApprovalsRoute: MasterAdminVehicleApprovalsRoute,
   MasterAdminVerificationsRoute: MasterAdminVerificationsRoute,
+  MasterAdminWorkTypesRoute: MasterAdminWorkTypesRoute,
   MasterAdminIndexRoute: MasterAdminIndexRoute,
 }
 
