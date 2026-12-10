@@ -51,6 +51,11 @@ import { submitLead } from "@/lib/leads";
 import { PHONE_DISPLAY, PHONE_HREF, whatsappLink } from "@/lib/site";
 import { clearFormStart, evaluateBotSignals, markFormStart } from "@/lib/analytics";
 import { FormShield, useRecaptchaToken } from "@/components/site/FormShield";
+import {
+  LeadLoginNotice,
+  leadAccountFields,
+  useLeadLoginGate,
+} from "@/components/site/LeadLoginGate";
 
 const TITLE = "Vehicle Finance — Banks & NBFCs | Motor Wallah";
 const DESCRIPTION =
@@ -123,6 +128,8 @@ function Page() {
   const navigate = useNavigate();
   const { view, cat } = Route.useSearch();
   const { containerRef: recaptchaRef, getToken } = useRecaptchaToken();
+  // Finance carries KYC details, so only a signed-in customer may submit.
+  const leadGate = useLeadLoginGate();
 
   // Step 2 — KYC & vehicle details.
   const [brand, setBrand] = useState("");
@@ -197,6 +204,8 @@ function Page() {
     event.preventDefault();
     const activeCategory = category;
     if (!activeCategory) return;
+    // Stop the submit for a visitor with no account and send them to /login.
+    if (!leadGate.requireLogin()) return;
 
     const data = new FormData(event.currentTarget);
     const value = (key: string) =>
@@ -204,8 +213,8 @@ function Page() {
         .trim()
         .slice(0, 200);
 
-    const name = value("name");
-    const mobile = value("mobile");
+    const name = value("name") || leadGate.customer?.name || "";
+    const mobile = value("mobile") || leadGate.mobile || "";
     const pan = value("pan").toUpperCase();
     const aadhaar = value("aadhaar").replace(/\s+/g, "");
     const occupation = value("occupation");
@@ -252,12 +261,13 @@ function Page() {
 
     // Saved through the project's lead capture — local lead queue first, CRM
     // endpoint (VITE_LEAD_ENDPOINT) second — so the team receives the request.
+    const account = leadAccountFields(leadGate.customer);
     await submitLead({
       type: "finance_enquiry",
       source: "finance",
       vehicleName,
       name,
-      mobile,
+      mobile: leadGate.mobile || mobile,
       isSuspicious: botCheck.suspicious,
       suspicionReason: botCheck.reason ?? undefined,
       submitDurationMs: botCheck.durationMs,
@@ -278,6 +288,7 @@ function Page() {
         loanRequired: String(expectedPrice - downPayment),
         name,
         mobile,
+        ...account,
       },
     });
     clearFormStart("finance_form");
@@ -458,6 +469,7 @@ function Page() {
                         required
                         maxLength={80}
                         placeholder="As per PAN"
+                        defaultValue={leadGate.customer?.name ?? ""}
                       />
                     </label>
 
@@ -471,6 +483,7 @@ function Page() {
                         maxLength={15}
                         pattern="[0-9+ ]{10,15}"
                         placeholder="10-digit mobile"
+                        defaultValue={leadGate.mobile ?? ""}
                       />
                     </label>
 
@@ -668,6 +681,10 @@ function Page() {
                   <button type="submit" className="mw-sell-submit">
                     Submit Finance Application
                   </button>
+                  <LeadLoginNotice
+                    signedIn={leadGate.signedIn}
+                    blocked={leadGate.blocked}
+                  />
                   <p className="mw-sell-form-note">
                     Your KYC and vehicle details are saved to Motor Wallah's lead queue so our
                     finance team can match you with the right lender. Submissions are protected with

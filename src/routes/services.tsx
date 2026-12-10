@@ -50,6 +50,11 @@ import { toUploadedFile, type UploadedFile } from "@/lib/uploads";
 import { PHONE_DISPLAY, PHONE_HREF, whatsappLink } from "@/lib/site";
 import { clearFormStart, evaluateBotSignals, markFormStart } from "@/lib/analytics";
 import { FormShield, useRecaptchaToken } from "@/components/site/FormShield";
+import {
+  LeadLoginNotice,
+  leadAccountFields,
+  useLeadLoginGate,
+} from "@/components/site/LeadLoginGate";
 
 const TITLE = "Book a Vehicle Service — Car, Bike & Truck Service | Motor Wallah";
 const DESCRIPTION =
@@ -215,6 +220,9 @@ function Page() {
   const navigate = useNavigate();
   const { view, cat, dept } = Route.useSearch();
   const { containerRef: recaptchaRef, getToken } = useRecaptchaToken();
+  // A workshop booking carries vehicle and contact details, so only a
+  // signed-in customer may send it.
+  const leadGate = useLeadLoginGate();
 
   const [brand, setBrand] = useState("");
   const [selectedService, setSelectedService] = useState("");
@@ -331,6 +339,8 @@ function Page() {
     event.preventDefault();
     const activeCategory = category;
     if (!activeCategory) return;
+    // Stop the submit for a visitor with no account and send them to /login.
+    if (!leadGate.requireLogin()) return;
 
     const data = new FormData(event.currentTarget);
     const value = (key: string) =>
@@ -349,8 +359,8 @@ function Page() {
     const location = value("location");
     const date = value("date");
     const time = value("time");
-    const name = value("name");
-    const mobile = value("mobile");
+    const name = value("name") || leadGate.customer?.name || "";
+    const mobile = value("mobile") || leadGate.mobile || "";
     const description = value("description");
 
     if (
@@ -411,7 +421,7 @@ function Page() {
       type: "workshop_enquiry",
       source: "services",
       name,
-      mobile,
+      mobile: leadGate.mobile || mobile,
       location,
       isSuspicious: botCheck.suspicious,
       suspicionReason: botCheck.reason ?? undefined,
@@ -435,6 +445,7 @@ function Page() {
         enquiryId: created.enquiry.id,
         name,
         mobile,
+        ...leadAccountFields(leadGate.customer),
       },
       photos,
     });
@@ -870,6 +881,7 @@ function Page() {
                       required
                       maxLength={80}
                       placeholder="Your full name"
+                      defaultValue={leadGate.customer?.name ?? ""}
                     />
                   </label>
                   <label className="mw-sell-field">
@@ -882,6 +894,7 @@ function Page() {
                       maxLength={15}
                       pattern="[0-9+ ]{10,15}"
                       placeholder="10-digit mobile"
+                      defaultValue={leadGate.mobile ?? ""}
                     />
                   </label>
                 </div>
@@ -963,6 +976,10 @@ function Page() {
                   <button type="submit" className="mw-sell-submit">
                     Send Workshop Enquiry
                   </button>
+                  <LeadLoginNotice
+                    signedIn={leadGate.signedIn}
+                    blocked={leadGate.blocked}
+                  />
                   <p className="mw-sell-form-note">
                     Your enquiry — {department.label}, vehicle, issue, pickup location and preferred
                     slot — is sent to the workshop desk. Protected with reCAPTCHA and bot checks.

@@ -66,6 +66,11 @@ import { readLeadQueue, submitLead, type Lead } from "@/lib/leads";
 import { PHONE_DISPLAY, PHONE_HREF, whatsappLink } from "@/lib/site";
 import { clearFormStart, evaluateBotSignals, markFormStart } from "@/lib/analytics";
 import { FormShield, useRecaptchaToken } from "@/components/site/FormShield";
+import {
+  LeadLoginNotice,
+  leadAccountFields,
+  useLeadLoginGate,
+} from "@/components/site/LeadLoginGate";
 
 const TITLE = "Vehicle Insurance — Instant Quote & Compare | Motor Wallah";
 const DESCRIPTION =
@@ -146,6 +151,8 @@ function Page() {
   const navigate = useNavigate();
   const { view, cat, ref } = Route.useSearch();
   const { containerRef: recaptchaRef, getToken } = useRecaptchaToken();
+  // A policy request is a KYC lead, so only a signed-in customer may send it.
+  const leadGate = useLeadLoginGate();
 
   // Step 2 — vehicle + policy choices.
   const [brand, setBrand] = useState("");
@@ -285,14 +292,22 @@ function Page() {
   const onConfirmPlan = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!plan || !category || !quoteInput) return;
+    // Stop the submit for a visitor with no account and send them to /login.
+    if (!leadGate.requireLogin()) return;
 
     const data = new FormData(event.currentTarget);
-    const name = String(data.get("name") ?? "")
-      .trim()
-      .slice(0, 80);
-    const mobile = String(data.get("mobile") ?? "")
-      .trim()
-      .slice(0, 15);
+    const name =
+      String(data.get("name") ?? "")
+        .trim()
+        .slice(0, 80) ||
+      leadGate.customer?.name ||
+      "";
+    const mobile =
+      String(data.get("mobile") ?? "")
+        .trim()
+        .slice(0, 15) ||
+      leadGate.mobile ||
+      "";
 
     if (name.length < 2) {
       setLeadError("Please enter your full name.");
@@ -317,7 +332,7 @@ function Page() {
       source: "insurance",
       vehicleName,
       name,
-      mobile,
+      mobile: leadGate.mobile || mobile,
       isSuspicious: botCheck.suspicious,
       suspicionReason: botCheck.reason ?? undefined,
       submitDurationMs: botCheck.durationMs,
@@ -337,6 +352,7 @@ function Page() {
         idv: String(breakdown?.idv ?? 0),
         name,
         mobile,
+        ...leadAccountFields(leadGate.customer),
       },
     });
     clearFormStart("insurance_form");
@@ -1158,6 +1174,7 @@ function Page() {
                 required
                 maxLength={80}
                 placeholder="Your name"
+                defaultValue={leadGate.customer?.name ?? ""}
                 data-testid="lead-name"
               />
             </label>
@@ -1171,6 +1188,7 @@ function Page() {
                 maxLength={15}
                 pattern="[0-9+ ]{10,15}"
                 placeholder="10-digit mobile"
+                defaultValue={leadGate.mobile ?? ""}
                 data-testid="lead-mobile"
               />
             </label>
@@ -1182,6 +1200,8 @@ function Page() {
             )}
 
             <FormShield containerRef={recaptchaRef} ready={true} />
+
+            <LeadLoginNotice signedIn={leadGate.signedIn} blocked={leadGate.blocked} />
 
             <button
               type="submit"

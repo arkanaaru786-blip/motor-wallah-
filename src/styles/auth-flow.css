@@ -587,3 +587,25 @@
   border-color: color-mix(in oklab, var(--primary) 45%, transparent);
   color: var(--primary);
 }
+
+/* Login guard shown next to lead-form submit buttons (finance, insurance, service). */
+.mw-lead-login-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 10px 0 0;
+  padding: 8px 11px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in oklab, #d97706 35%, transparent);
+  background: color-mix(in oklab, #f59e0b 12%, transparent);
+  font-size: 0.75rem;
+  line-height: 1.5;
+  color: color-mix(in oklab, #92400e 88%, var(--foreground));
+}
+
+.mw-lead-login-notice--stop {
+  border-color: color-mix(in oklab, #dc2626 40%, transparent);
+  background: color-mix(in oklab, #dc2626 10%, transparent);
+  color: color-mix(in oklab, #b91c1c 88%, var(--foreground));
+  font-weight: 600;
+}
