@@ -183,27 +183,39 @@ function SpinWinPage() {
 
           <section className="mw-spin-stage" aria-label="Prize wheel">
             <div className="mw-spin-pointer" aria-hidden="true" />
-            <div
-              className="mw-spin-wheel"
-              style={{ background: wheelBackground, transform: `rotate(${rotation}deg)` }}
-              role="img"
-              aria-label={`Prize wheel with ${SPIN_PRIZES.length} prizes: ${SPIN_PRIZES.map(
-                (prize) => prize.label,
-              ).join(", ")}`}
-              data-testid="spin-wheel"
-            >
-              {SPIN_PRIZES.map((prize, index) => (
-                <span
-                  key={prize.id}
-                  className="mw-spin-label"
-                  style={{ transform: `rotate(${index * SLICE + SLICE / 2}deg)` }}
+            <div className="mw-spin-3d">
+              <div className="mw-spin-tilt">
+                <div
+                  className="mw-spin-wheel"
+                  style={{ background: wheelBackground, transform: `rotate(${rotation}deg)` }}
+                  role="img"
+                  aria-label={`Prize wheel with ${SPIN_PRIZES.length} prizes: ${SPIN_PRIZES.map(
+                    (prize) => prize.label,
+                  ).join(", ")}`}
+                  data-testid="spin-wheel"
                 >
-                  <b>{prize.label}</b>
-                </span>
-              ))}
-              <span className="mw-spin-hub" aria-hidden="true">
-                MW
-              </span>
+                  {SPIN_PRIZES.map((prize, index) => {
+                    const angle = index * SLICE;
+                    // Text sits on the slice centre, reading from the centre out.
+                    // Slices in the lower half are turned over so the words stay upright.
+                    const flipped = angle > 90 && angle < 270;
+                    return (
+                      <span
+                        key={prize.id}
+                        className="mw-spin-label"
+                        style={{ transform: `rotate(${angle}deg)` }}
+                      >
+                        <b style={flipped ? { transform: "rotate(180deg)" } : undefined}>
+                          {prize.label}
+                        </b>
+                      </span>
+                    );
+                  })}
+                  <span className="mw-spin-hub" aria-hidden="true">
+                    MW
+                  </span>
+                </div>
+              </div>
             </div>
             <p className="mw-spin-legend">
               Six prizes. The needle decides. Every coupon is checked against your mobile number.

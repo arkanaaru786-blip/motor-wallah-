@@ -432,25 +432,31 @@ function Page() {
                           </button>
                         </div>
                       ) : (
-                        <div className="mw-ai-rec">
-                          <button
-                            type="button"
-                            className={`mw-ai-btn${recording ? " mw-ai-btn-stop" : ""}`}
-                            onClick={recording ? stopRecording : startRecording}
-                            data-testid="ai-record-audio"
-                          >
-                            {recording ? <Square size={14} /> : <Mic size={15} />}
-                            {recording ? "Stop recording" : "Record sound"}
-                          </button>
-                          <button
-                            type="button"
-                            className="mw-ai-btn mw-ai-btn-ghost"
-                            onClick={() => audioRef.current?.click()}
-                            data-testid="ai-upload-audio"
-                          >
-                            <Upload size={15} /> Upload audio
-                          </button>
-                        </div>
+                        <>
+                          <div className="mw-ai-rec">
+                            <button
+                              type="button"
+                              className={`mw-ai-btn${recording ? " mw-ai-btn-stop" : ""}`}
+                              onClick={recording ? stopRecording : startRecording}
+                              data-testid="ai-record-audio"
+                            >
+                              {recording ? <Square size={14} /> : <Mic size={15} />}
+                              {recording ? "Stop recording" : "Record sound"}
+                            </button>
+                            <button
+                              type="button"
+                              className="mw-ai-btn mw-ai-btn-ghost"
+                              onClick={() => audioRef.current?.click()}
+                              data-testid="ai-upload-audio"
+                            >
+                              <Upload size={15} /> Upload audio
+                            </button>
+                          </div>
+                          <p className="mw-ai-mic-hint" data-testid="ai-mic-hint">
+                            If mic is blocked, click the lock icon in your browser URL bar and
+                            allow Microphone.
+                          </p>
+                        </>
                       )}
                       <input
                         ref={audioRef}

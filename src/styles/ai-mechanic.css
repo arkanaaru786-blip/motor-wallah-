@@ -428,6 +428,12 @@
   gap: 8px;
   margin-top: 10px;
 }
+.mw-ai-mic-hint {
+  margin: 8px 0 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: color-mix(in oklab, var(--primary) 78%, #43484f);
+}
 
 /* --- Analyzing ------------------------------------------------------------ */
 .mw-ai-analyzing {
