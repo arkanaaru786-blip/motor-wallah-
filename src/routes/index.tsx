@@ -1,19 +1,20 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { SiteHeader } from "@/components/site/SiteHeader";
-import { Hero } from "@/components/site/Hero";
 import { StickyActions } from "@/components/site/StickyActions";
 import { SiteFooter } from "@/components/site/SiteFooter";
-import { BrowseCategories } from "@/components/site/BrowseCategories";
-import { HomeStoriesRail } from "@/components/site/HomeStoriesRail";
-import { AiMechanicPromo } from "@/components/site/AiMechanicPromo";
-import { LiveLeaderboard } from "@/components/site/LiveLeaderboard";
-import { SpinWinPromo } from "@/components/site/SpinWinPromo";
+import { TrustStrip, HomeTopAd } from "@/components/site/HomeMarketplaceSections";
 import {
-  HomeShowcase,
-  HomeTopAd,
-  MarketplaceActions,
-  TrustStrip,
-} from "@/components/site/HomeMarketplaceSections";
+  ExploreServices,
+  FranchisePartnerBanner,
+  HomeContactBar,
+  HomeHeader,
+  PopularVehicles2026,
+  PrestigeHero,
+  PristineBrands,
+  PristineCategories,
+  ServiceRanking,
+  SlimAdBanner,
+  StoriesAndActions,
+} from "@/components/site/HomeRefresh";
 
 const TITLE = "Motor Wallah | Every Vehicle. One Marketplace.";
 const DESCRIPTION =
@@ -36,19 +37,21 @@ export const Route = createFileRoute("/")({
 function Index() {
   return (
     <div id="top" className="mw-home min-h-screen bg-background pb-16 md:pb-0">
-      <SiteHeader homepage />
+      <HomeHeader />
       <main>
+        <PrestigeHero />
+        <PristineBrands />
+        <PristineCategories />
+        <StoriesAndActions />
+        <PopularVehicles2026 />
+        <ExploreServices />
         {/* The single full-width homepage banner slot. Silent until live. */}
         <HomeTopAd />
-        <Hero />
-        <BrowseCategories />
-        <HomeStoriesRail />
-        <AiMechanicPromo />
-        <HomeShowcase />
-        <LiveLeaderboard id="home-live-leaderboard-title" />
-        <SpinWinPromo />
-        <MarketplaceActions />
+        <SlimAdBanner />
+        <ServiceRanking />
+        <FranchisePartnerBanner />
         <TrustStrip />
+        <HomeContactBar />
       </main>
       <SiteFooter />
       <StickyActions />
