@@ -14,6 +14,8 @@ import { Route as AboutRouteImport } from './routes/about'
 import { Route as AccessoriesRouteImport } from './routes/accessories'
 import { Route as AccountRouteImport } from './routes/account'
 import { Route as AiMechanicRouteImport } from './routes/ai-mechanic'
+import { Route as AllBrandsRouteImport } from './routes/all-brands'
+import { Route as AllServicesRouteImport } from './routes/all-services'
 import { Route as BookServiceRouteImport } from './routes/book-service'
 import { Route as CareersRouteImport } from './routes/careers'
 import { Route as CompareRouteImport } from './routes/compare'
@@ -131,6 +133,16 @@ const AccountRoute = AccountRouteImport.update({
 const AiMechanicRoute = AiMechanicRouteImport.update({
   id: '/ai-mechanic',
   path: '/ai-mechanic',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AllBrandsRoute = AllBrandsRouteImport.update({
+  id: '/all-brands',
+  path: '/all-brands',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AllServicesRoute = AllServicesRouteImport.update({
+  id: '/all-services',
+  path: '/all-services',
   getParentRoute: () => rootRouteImport,
 } as any)
 const BookServiceRoute = BookServiceRouteImport.update({
@@ -607,6 +619,8 @@ export interface FileRoutesByFullPath {
   '/accessories': typeof AccessoriesRoute
   '/account': typeof AccountRoute
   '/ai-mechanic': typeof AiMechanicRoute
+  '/all-brands': typeof AllBrandsRoute
+  '/all-services': typeof AllServicesRoute
   '/book-service': typeof BookServiceRoute
   '/careers': typeof CareersRoute
   '/compare': typeof CompareRoute
@@ -707,6 +721,8 @@ export interface FileRoutesByTo {
   '/accessories': typeof AccessoriesRoute
   '/account': typeof AccountRoute
   '/ai-mechanic': typeof AiMechanicRoute
+  '/all-brands': typeof AllBrandsRoute
+  '/all-services': typeof AllServicesRoute
   '/book-service': typeof BookServiceRoute
   '/careers': typeof CareersRoute
   '/compare': typeof CompareRoute
@@ -807,6 +823,8 @@ export interface FileRoutesById {
   '/accessories': typeof AccessoriesRoute
   '/account': typeof AccountRoute
   '/ai-mechanic': typeof AiMechanicRoute
+  '/all-brands': typeof AllBrandsRoute
+  '/all-services': typeof AllServicesRoute
   '/book-service': typeof BookServiceRoute
   '/careers': typeof CareersRoute
   '/compare': typeof CompareRoute
@@ -909,6 +927,8 @@ export interface FileRouteTypes {
     | '/accessories'
     | '/account'
     | '/ai-mechanic'
+    | '/all-brands'
+    | '/all-services'
     | '/book-service'
     | '/careers'
     | '/compare'
@@ -1009,6 +1029,8 @@ export interface FileRouteTypes {
     | '/accessories'
     | '/account'
     | '/ai-mechanic'
+    | '/all-brands'
+    | '/all-services'
     | '/book-service'
     | '/careers'
     | '/compare'
@@ -1108,6 +1130,8 @@ export interface FileRouteTypes {
     | '/accessories'
     | '/account'
     | '/ai-mechanic'
+    | '/all-brands'
+    | '/all-services'
     | '/book-service'
     | '/careers'
     | '/compare'
@@ -1209,6 +1233,8 @@ export interface RootRouteChildren {
   AccessoriesRoute: typeof AccessoriesRoute
   AccountRoute: typeof AccountRoute
   AiMechanicRoute: typeof AiMechanicRoute
+  AllBrandsRoute: typeof AllBrandsRoute
+  AllServicesRoute: typeof AllServicesRoute
   BookServiceRoute: typeof BookServiceRoute
   CareersRoute: typeof CareersRoute
   CompareRoute: typeof CompareRoute
@@ -1317,6 +1343,20 @@ declare module '@tanstack/react-router' {
       path: '/ai-mechanic'
       fullPath: '/ai-mechanic'
       preLoaderRoute: typeof AiMechanicRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/all-brands': {
+      id: '/all-brands'
+      path: '/all-brands'
+      fullPath: '/all-brands'
+      preLoaderRoute: typeof AllBrandsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/all-services': {
+      id: '/all-services'
+      path: '/all-services'
+      fullPath: '/all-services'
+      preLoaderRoute: typeof AllServicesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/book-service': {
@@ -2043,6 +2083,8 @@ const rootRouteChildren: RootRouteChildren = {
   AccessoriesRoute: AccessoriesRoute,
   AccountRoute: AccountRoute,
   AiMechanicRoute: AiMechanicRoute,
+  AllBrandsRoute: AllBrandsRoute,
+  AllServicesRoute: AllServicesRoute,
   BookServiceRoute: BookServiceRoute,
   CareersRoute: CareersRoute,
   CompareRoute: CompareRoute,

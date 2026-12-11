@@ -1227,3 +1227,319 @@
     height: 108px;
   }
 }
+
+/* --- Navbar: icon + label pills, scroll on small screens ---------------- */
+.mwh-nav-pill svg {
+  flex-shrink: 0;
+  color: var(--primary);
+}
+.mwh-nav-pill--active svg {
+  color: oklch(1 0 0);
+}
+@media (max-width: 640px) {
+  .mwh-nav {
+    gap: 6px;
+    margin-inline: -2px;
+    padding-inline: 2px;
+  }
+  .mwh-nav-pill {
+    gap: 5px;
+    min-height: 34px;
+    padding-inline: 12px;
+    font-size: 11px;
+  }
+  .mwh-nav-pill svg {
+    width: 12px;
+    height: 12px;
+  }
+}
+
+/* --- Brand strip: mixed vehicles with a type label ---------------------- */
+.mwh-brand {
+  flex-direction: column;
+  gap: 3px;
+  height: auto;
+  min-height: 62px;
+  padding: 8px 14px;
+  scroll-snap-align: start;
+}
+.mwh-brand small {
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+}
+.mwh-brands-rail {
+  scroll-snap-type: x proximity;
+}
+.mwh-brand--all {
+  flex-direction: row;
+  align-items: center;
+  min-height: 62px;
+  scroll-snap-align: end;
+}
+
+/* --- Slim ad with a live creative --------------------------------------- */
+.mwh-ad--live {
+  position: relative;
+  display: block;
+  padding: 0;
+  min-height: 0;
+  height: 92px;
+  overflow: hidden;
+  border: 1px solid var(--mwh-line);
+  border-left: 4px solid var(--primary);
+}
+.mwh-ad--live .mwh-ad-link {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.mwh-ad-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.mwh-ad-tag {
+  position: absolute;
+  top: 8px;
+  left: 10px;
+  z-index: 2;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: oklch(0 0 0 / 0.72);
+  color: oklch(1 0 0);
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  pointer-events: none;
+}
+.mwh-ad-image-title {
+  position: absolute;
+  inset: auto 0 0 0;
+  padding: 14px 16px 12px;
+  background: linear-gradient(to top, oklch(0 0 0 / 0.78), oklch(0 0 0 / 0));
+  color: oklch(1 0 0);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  pointer-events: none;
+}
+@media (max-width: 640px) {
+  .mwh-ad--live {
+    height: 84px;
+  }
+}
+
+/* --- All services & all brands pages ------------------------------------ */
+.mwh-all {
+  --mwh-line: color-mix(in oklab, var(--ink) 10%, transparent);
+  --mwh-glass: color-mix(in oklab, var(--background) 78%, transparent);
+  --mwh-shadow: 0 1px 2px oklch(0 0 0 / 0.05), 0 14px 30px -22px oklch(0 0 0 / 0.45);
+  background: var(--background);
+}
+.mwh-all-hero {
+  position: relative;
+  isolation: isolate;
+  padding-block: 40px 30px;
+  border-bottom: 1px solid var(--mwh-line);
+  background:
+    radial-gradient(760px 320px at 8% -20%, color-mix(in oklab, var(--primary) 14%, transparent), transparent 62%),
+    radial-gradient(700px 300px at 92% 0%, color-mix(in oklab, var(--primary) 7%, transparent), transparent 60%),
+    var(--background);
+}
+.mwh-all-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in oklab, var(--primary) 28%, transparent);
+  background: color-mix(in oklab, var(--background) 78%, transparent);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--primary);
+}
+.mwh-all-hero h1 {
+  margin-top: 14px;
+  font-family: var(--font-display, var(--font-sans));
+  font-size: clamp(26px, 4.4vw, 44px);
+  font-weight: 800;
+  line-height: 1.02;
+  letter-spacing: -0.01em;
+  text-transform: uppercase;
+  color: var(--foreground);
+}
+.mwh-all-hero h1 span {
+  color: var(--primary);
+}
+.mwh-all-hero p {
+  margin-top: 10px;
+  max-width: 640px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--muted-foreground);
+}
+.mwh-all-body {
+  padding-block: 26px 46px;
+}
+.mwh-all-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.mwh-all-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 16px;
+  border-radius: 16px;
+  background: var(--mwh-glass);
+  border: 1px solid var(--mwh-line);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  box-shadow: var(--mwh-shadow);
+  color: var(--foreground);
+  transition:
+    transform 0.2s ease,
+    border-color 0.2s ease;
+}
+.mwh-all-card:hover {
+  transform: translateY(-3px);
+  border-color: color-mix(in oklab, var(--primary) 45%, transparent);
+}
+.mwh-all-icon {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  margin-bottom: 4px;
+  border-radius: 12px;
+  background: color-mix(in oklab, var(--primary) 9%, transparent);
+  color: var(--primary);
+}
+.mwh-all-card strong {
+  font-size: 14px;
+  font-weight: 800;
+}
+.mwh-all-text {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--muted-foreground);
+}
+.mwh-all-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--primary);
+}
+.mwh-all-group {
+  padding-block: 6px 26px;
+}
+.mwh-all-group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  margin-bottom: 12px;
+}
+.mwh-all-group-head h2 {
+  position: relative;
+  padding-left: 12px;
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--foreground);
+}
+.mwh-all-group-head h2::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 4px;
+  height: 1.1em;
+  border-radius: 2px;
+  background: var(--primary);
+  transform: translateY(-50%);
+}
+.mwh-all-group-head p {
+  font-size: 11.5px;
+  color: var(--muted-foreground);
+}
+.mwh-brand-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.mwh-brand-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px;
+  border-radius: 14px;
+  background: var(--background);
+  border: 1px solid var(--mwh-line);
+  box-shadow: var(--mwh-shadow);
+  color: var(--foreground);
+  transition:
+    transform 0.2s ease,
+    border-color 0.2s ease;
+}
+.mwh-brand-card:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in oklab, var(--primary) 45%, transparent);
+}
+.mwh-brand-tile {
+  display: grid;
+  place-items: center;
+  height: 62px;
+  border-radius: 10px;
+  background: color-mix(in oklab, var(--ink) 3%, var(--background));
+  padding: 10px;
+}
+.mwh-brand-tile img {
+  max-height: 34px;
+  max-width: 100%;
+  width: auto;
+  object-fit: contain;
+}
+.mwh-brand-card strong {
+  font-size: 12.5px;
+  font-weight: 800;
+}
+.mwh-brand-go {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--primary);
+}
+@media (min-width: 720px) {
+  .mwh-all-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .mwh-brand-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@media (min-width: 1040px) {
+  .mwh-all-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .mwh-brand-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}

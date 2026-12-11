@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { StickyActions } from "@/components/site/StickyActions";
 import { SiteFooter } from "@/components/site/SiteFooter";
-import { TrustStrip, HomeTopAd } from "@/components/site/HomeMarketplaceSections";
+import { TrustStrip } from "@/components/site/HomeMarketplaceSections";
 import {
   ExploreServices,
   FranchisePartnerBanner,
@@ -45,8 +45,7 @@ function Index() {
         <StoriesAndActions />
         <PopularVehicles2026 />
         <ExploreServices />
-        {/* The single full-width homepage banner slot. Silent until live. */}
-        <HomeTopAd />
+        {/* The single homepage ad slot — the live banner artwork shows inside it. */}
         <SlimAdBanner />
         <ServiceRanking />
         <FranchisePartnerBanner />

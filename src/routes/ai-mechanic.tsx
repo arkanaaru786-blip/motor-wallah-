@@ -5,8 +5,10 @@ import {
   ArrowRight,
   BadgeCheck,
   Bike,
+  Bus,
   Camera,
   Car,
+  CarTaxiFront,
   CheckCircle2,
   Loader2,
   Mic,
@@ -14,7 +16,9 @@ import {
   Sparkles,
   Square,
   Stethoscope,
+  Tractor,
   Trash2,
+  Truck,
   Upload,
   Video,
   Wrench,
@@ -24,6 +28,7 @@ import { SiteFooter } from "@/components/site/SiteFooter";
 import { currentCustomer } from "@/lib/account-store";
 import {
   MEDIA_RULES,
+  VEHICLE_TYPE_LABEL,
   diagnose,
   inr,
   saveDiagnosis,
@@ -251,8 +256,12 @@ function Page() {
                   <div className="mw-ai-choices" role="radiogroup" aria-label="Vehicle type">
                     {(
                       [
-                        { id: "car", label: "Car", hint: "Car, SUV, taxi or commercial vehicle", icon: Car },
+                        { id: "car", label: "Car", hint: "Hatchback, sedan, SUV or taxi", icon: Car },
                         { id: "bike", label: "Bike", hint: "Motorcycle, scooter or moped", icon: Bike },
+                        { id: "three-wheeler", label: "3-Wheeler", hint: "Auto rickshaw or cargo auto", icon: CarTaxiFront },
+                        { id: "truck", label: "Truck", hint: "Truck, SCV or mini truck", icon: Truck },
+                        { id: "bus", label: "Bus", hint: "Bus or school van", icon: Bus },
+                        { id: "tractor", label: "Tractor", hint: "Farm tractor or implement", icon: Tractor },
                       ] as const
                     ).map(({ id, label, hint, icon: Icon }) => (
                       <button
@@ -497,7 +506,7 @@ function Page() {
                     />
                   </label>
                   <p className="mw-ai-note">
-                    {vehicleType === "car" ? "Car" : "Bike"}
+                    {VEHICLE_TYPE_LABEL[vehicleType]}
                     {brand.trim() ? ` · ${brand.trim()}` : ""}
                     {model.trim() ? ` ${model.trim()}` : ""} ·{" "}
                     {media.length > 0
@@ -582,7 +591,7 @@ function Page() {
 
               <div className="mw-ai-result-meta">
                 <span>
-                  {saved.vehicleType === "bike" ? "Bike" : "Car"}
+                  {VEHICLE_TYPE_LABEL[saved.vehicleType] ?? saved.vehicleType}
                   {saved.brand ? ` · ${saved.brand}` : ""}
                   {saved.model ? ` ${saved.model}` : ""}
                 </span>

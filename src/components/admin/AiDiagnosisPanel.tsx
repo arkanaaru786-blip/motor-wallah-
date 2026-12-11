@@ -1,6 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { Camera, Mic, Stethoscope, Video } from "lucide-react";
-import { inr, listDiagnoses, type AiDiagnosis } from "@/lib/ai-diagnoses";
+import {
+  VEHICLE_TYPE_LABEL,
+  inr,
+  listDiagnoses,
+  type AiDiagnosis,
+} from "@/lib/ai-diagnoses";
 
 const MEDIA_ICON = { photo: Camera, video: Video, audio: Mic } as const;
 
@@ -76,7 +81,7 @@ export function AiDiagnosisPanel({ refreshKey = 0 }: { refreshKey?: number }) {
                   <strong className="mw-admin-caseid">{row.id}</strong>
                 </td>
                 <td data-label="Vehicle">
-                  {row.vehicleType === "bike" ? "Bike" : "Car"}
+                  {VEHICLE_TYPE_LABEL[row.vehicleType] ?? row.vehicleType}
                   {row.brand ? <small className="mw-admin-vehicle">{`${row.brand} ${row.model}`.trim()}</small> : null}
                 </td>
                 <td data-label="Reported issue">{row.issue}</td>

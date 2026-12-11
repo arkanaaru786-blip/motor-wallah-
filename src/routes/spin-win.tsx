@@ -98,6 +98,18 @@ function SpinWinPage() {
               show it to the team when you redeem it.
             </p>
 
+            <ol className="mw-spin-steps" aria-label="How to spin">
+              <li>
+                <b>1</b> Enter your mobile number
+              </li>
+              <li>
+                <b>2</b> Spin the wheel once
+              </li>
+              <li>
+                <b>3</b> Copy your coupon code
+              </li>
+            </ol>
+
             <form className="mw-spin-form" onSubmit={spin} data-testid="spin-form">
               <label className="mw-spin-field">
                 <span>Mobile number</span>

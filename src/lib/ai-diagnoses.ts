@@ -22,7 +22,23 @@ const TABLE = "ai_diagnoses";
 
 /* ------------------------------------------------------------------- types */
 
-export type DiagnosisVehicleType = "car" | "bike";
+export type DiagnosisVehicleType =
+  | "car"
+  | "bike"
+  | "three-wheeler"
+  | "truck"
+  | "bus"
+  | "tractor";
+
+/** Human label for every vehicle type, shared by the wizard and the admin list. */
+export const VEHICLE_TYPE_LABEL: Record<DiagnosisVehicleType, string> = {
+  car: "Car",
+  bike: "Bike",
+  "three-wheeler": "3-Wheeler",
+  truck: "Truck",
+  bus: "Bus",
+  tractor: "Tractor",
+};
 
 export type DiagnosisMediaKind = "photo" | "video" | "audio";
 
@@ -227,7 +243,7 @@ const RULES: Rule[] = [
     level: 2,
     range: { car: [2400, 8200], bike: [0, 0] },
     summary: "Weak cooling. Leak-test the circuit, refill gas and check the compressor clutch.",
-    vehicles: ["car"],
+    vehicles: ["car", "three-wheeler", "truck", "bus"],
   },
   {
     test: /light|wiring|horn|meter|indicator|fuse|short/i,
@@ -277,6 +293,26 @@ function describeMedia(media: DiagnosisMedia[]): string {
   return `Checked with ${labels.join(", ")}.`;
 }
 
+/* The rule ranges are written for a car and a bike. Larger vehicles scale the
+   car range with these factors, rounded to the nearest ₹100. */
+const VEHICLE_COST_FACTOR: Record<DiagnosisVehicleType, number> = {
+  car: 1,
+  bike: 1,
+  "three-wheeler": 0.8,
+  truck: 1.7,
+  bus: 2,
+  tractor: 1.1,
+};
+
+const VEHICLE_CATEGORY: Record<DiagnosisVehicleType, BuyCategoryId> = {
+  car: "cars",
+  bike: "bikes",
+  "three-wheeler": "three-wheelers",
+  truck: "trucks",
+  bus: "buses",
+  tractor: "tractors",
+};
+
 /**
  * Turn the wizard answers into a mock diagnosis.
  * Deterministic: the same words always give the same answer.
@@ -292,16 +328,17 @@ export function diagnose(input: {
       (item) =>
         item.test.test(text) && (!item.vehicles || item.vehicles.includes(input.vehicleType)),
     ) ?? FALLBACK;
-  const range = rule.range[input.vehicleType];
-  const category: BuyCategoryId = input.vehicleType === "bike" ? "bikes" : "cars";
+  const base = input.vehicleType === "bike" ? rule.range.bike : rule.range.car;
+  const factor = VEHICLE_COST_FACTOR[input.vehicleType];
+  const scaled = (value: number) => Math.round((value * factor) / 100) * 100;
   return {
     issue: rule.issue,
-    costLow: range[0],
-    costHigh: range[1],
+    costLow: scaled(base[0]),
+    costHigh: scaled(base[1]),
     workshopLevel: rule.level,
     skill: rule.skill,
     summary: `${rule.summary} ${describeMedia(input.media)}`.trim(),
-    category,
+    category: VEHICLE_CATEGORY[input.vehicleType],
     department: rule.department,
   };
 }

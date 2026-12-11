@@ -12,8 +12,11 @@ import {
   Plus,
   Recycle,
   ShieldCheck,
+  ShoppingBag,
   Sparkles,
   Star,
+  Stethoscope,
+  Tag,
   Timer,
   UserRound,
   Users,
@@ -23,6 +26,10 @@ import {
 } from "lucide-react";
 import { BrandLogo } from "@/components/site/BrandLogo";
 import { SmartSearch } from "@/components/site/SmartSearch";
+import { BannerMedia, bannerLinkProps } from "@/components/site/BannerAd";
+import { useAdLeadDialog } from "@/components/site/AdLeadDialog";
+import { activeBanner, useBanners } from "@/lib/banners";
+import { FEATURED_BRANDS } from "@/lib/brand-directory";
 import { approvedStories, type Story } from "@/lib/stories";
 import { useShortlist } from "@/lib/shortlist";
 import { HOME_POPULAR_LISTINGS, lakhLabel, type BuyListing } from "@/lib/buy-catalog";
@@ -45,12 +52,6 @@ import busImage from "@/assets/homepage/Bus.png";
 import taxiImage from "@/assets/homepage/Taxi.png";
 import scvImage from "@/assets/homepage/SCV.png";
 import tractorImage from "@/assets/homepage/Tractor.png";
-import maruti from "@/assets/brands/maruti.svg";
-import hyundai from "@/assets/brands/hyundai.png";
-import tata from "@/assets/brands/tata.png";
-import mahindra from "@/assets/brands/mahindra.webp";
-import toyota from "@/assets/brands/toyota.png";
-import kia from "@/assets/brands/kia.png";
 
 /* ------------------------------------------------------------------ */
 /* Header: logo left, location + search middle, login right.           */
@@ -58,25 +59,16 @@ import kia from "@/assets/brands/kia.png";
 
 const CITIES = ["Indore", "Bhopal", "Ujjain", "Jabalpur", "Gwalior"] as const;
 
-const MORE_LINKS = [
-  { label: "New Spare Parts", to: "/accessories", search: { type: "new" as const } },
-  { label: "Used Spare Parts", to: "/accessories", search: { type: "used" as const } },
-  { label: "Finance", to: "/finance" },
-  { label: "Insurance", to: "/insurance" },
-  { label: "Service", to: "/services" },
-  { label: "Scrap", to: "/scrap" },
-  { label: "AI Mechanic", to: "/ai-mechanic" },
-  { label: "Resale Value", to: "/resale-value" },
-  { label: "Stories", to: "/stories" },
-  { label: "Franchise", to: "/franchise" },
-] as const;
-
+/* Core services stay in the open navbar — nothing important hides in a menu. */
 const NAV = [
-  { label: "Buy", to: "/buy" },
-  { label: "Sell", to: "/sell-your-car" },
-  { label: "Exchange", to: "/exchange" },
-  { label: "Value", to: "/value" },
-  { label: "Compare", to: "/compare" },
+  { label: "Buy", to: "/buy", icon: ShoppingBag },
+  { label: "Sell", to: "/sell-your-car", icon: Tag },
+  { label: "Service", to: "/services", icon: Wrench },
+  { label: "New Parts", to: "/accessories", search: { type: "new" as const }, icon: Package },
+  { label: "Used Parts", to: "/accessories", search: { type: "used" as const }, icon: Recycle },
+  { label: "Finance", to: "/finance", icon: IndianRupee },
+  { label: "Insurance", to: "/insurance", icon: ShieldCheck },
+  { label: "AI Mechanic", to: "/ai-mechanic", icon: Stethoscope },
 ] as const;
 
 export function HomeHeader() {
@@ -112,32 +104,25 @@ export function HomeHeader() {
         </div>
 
         <nav className="mwh-nav" aria-label="Homepage navigation">
-          <Link to="/buy" className="mwh-nav-pill mwh-nav-pill--active">
-            Buy <ChevronDown size={12} aria-hidden="true" />
-          </Link>
-          {NAV.slice(1).map((item) => (
-            <Link key={item.label} to={item.to} className="mwh-nav-pill">
-              {item.label}
-            </Link>
-          ))}
-          <details className="mwh-more">
-            <summary className="mwh-nav-pill">
-              More <ChevronDown size={12} aria-hidden="true" />
-            </summary>
-            <div className="mwh-more-menu">
-              {MORE_LINKS.map((item) =>
-                "search" in item ? (
-                  <Link key={item.label} to={item.to} search={item.search}>
-                    {item.label}
-                  </Link>
-                ) : (
-                  <Link key={item.label} to={item.to}>
-                    {item.label}
-                  </Link>
-                ),
-              )}
-            </div>
-          </details>
+          {NAV.map((item) => {
+            const Icon = item.icon;
+            const className = `mwh-nav-pill${item.label === "Buy" ? " mwh-nav-pill--active" : ""}`;
+            const body = (
+              <>
+                <Icon size={13} aria-hidden="true" />
+                <span>{item.label}</span>
+              </>
+            );
+            return "search" in item ? (
+              <Link key={item.label} to={item.to} search={item.search} className={className}>
+                {body}
+              </Link>
+            ) : (
+              <Link key={item.label} to={item.to} className={className}>
+                {body}
+              </Link>
+            );
+          })}
         </nav>
       </div>
     </div>
@@ -193,31 +178,31 @@ export function PrestigeHero() {
 /* Brand logos                                                         */
 /* ------------------------------------------------------------------ */
 
-const BRANDS = [
-  { name: "Maruti Suzuki", logo: maruti },
-  { name: "Hyundai", logo: hyundai },
-  { name: "Tata", logo: tata },
-  { name: "Mahindra", logo: mahindra },
-  { name: "Toyota", logo: toyota },
-  { name: "Kia", logo: kia },
-] as const;
+const GROUP_LABEL = {
+  cars: "Cars",
+  bikes: "Bikes",
+  commercial: "Trucks",
+  tractors: "Tractors",
+  "three-wheelers": "3-Wheelers",
+} as const;
 
 export function PristineBrands() {
   return (
     <section className="mwh-brands" aria-label="Featured vehicle brands">
       <div className="home-container mwh-brands-rail">
-        {BRANDS.map((brand) => (
+        {FEATURED_BRANDS.map((brand) => (
           <Link
             key={brand.name}
             to="/buy"
-            search={{ category: "cars" }}
+            search={{ category: brand.category }}
             className="mwh-brand"
-            aria-label={`Browse ${brand.name} cars`}
+            aria-label={`Browse ${brand.name} ${GROUP_LABEL[brand.group]}`}
           >
             <img src={brand.logo} alt={`${brand.name} logo`} loading="lazy" />
+            <small>{GROUP_LABEL[brand.group]}</small>
           </Link>
         ))}
-        <Link to="/buy" search={{ category: "cars" }} className="mwh-brand mwh-brand--all">
+        <Link to="/all-brands" className="mwh-brand mwh-brand--all">
           &amp; More Brands <ArrowRight size={14} aria-hidden="true" />
         </Link>
       </div>
@@ -515,7 +500,7 @@ export function ExploreServices() {
       <div className="home-container">
         <div className="mwh-head">
           <h2 id="mwh-services-title">Explore Services</h2>
-          <Link to="/services">
+          <Link to="/all-services">
             View All <ArrowRight size={14} aria-hidden="true" />
           </Link>
         </div>
@@ -559,23 +544,51 @@ export function ExploreServices() {
 /* Slim advertisement banner                                           */
 /* ------------------------------------------------------------------ */
 
+/**
+ * Slim homepage ad (80–100 px). The live artwork from the control room is
+ * shown with object-fit: cover and an ADVERTISEMENT label. When no banner is
+ * live, the house ad keeps the slot in place.
+ */
 export function SlimAdBanner() {
+  const { banners } = useBanners();
+  const banner = activeBanner("home_top", banners);
+  const { captureAdLead, adLeadDialog } = useAdLeadDialog();
+  const link = banner ? bannerLinkProps(banner, captureAdLead) : null;
+
   return (
     <section className="mwh-section" aria-label="Advertisement">
       <div className="home-container">
-        <div className="mwh-ad">
-          <span className="mwh-ad-mark" aria-hidden="true">
-            <Wrench size={18} />
-          </span>
-          <div className="mwh-ad-copy">
-            <strong>Aman Diesel — Fuel Injector Service</strong>
-            <small>All Vehicles | Expert Service | Genuine Parts</small>
+        {banner ? (
+          <div className="mwh-ad mwh-ad--live" data-testid="ad-home_top">
+            <span className="mwh-ad-tag">ADVERTISEMENT</span>
+            {link ? (
+              <a className="mwh-ad-link" {...link}>
+                <BannerMedia banner={banner} className="mwh-ad-image" />
+                {banner.title ? <span className="mwh-ad-image-title">{banner.title}</span> : null}
+              </a>
+            ) : (
+              <div className="mwh-ad-link">
+                <BannerMedia banner={banner} className="mwh-ad-image" />
+                {banner.title ? <span className="mwh-ad-image-title">{banner.title}</span> : null}
+              </div>
+            )}
           </div>
-          <Link to="/contact" className="mwh-btn mwh-btn--red mwh-btn--sm">
-            Visit Now <ArrowRight size={13} aria-hidden="true" />
-          </Link>
-        </div>
+        ) : (
+          <div className="mwh-ad">
+            <span className="mwh-ad-mark" aria-hidden="true">
+              <Wrench size={18} />
+            </span>
+            <div className="mwh-ad-copy">
+              <strong>Aman Diesel — Fuel Injector Service</strong>
+              <small>All Vehicles | Expert Service | Genuine Parts</small>
+            </div>
+            <Link to="/contact" className="mwh-btn mwh-btn--red mwh-btn--sm">
+              Visit Now <ArrowRight size={13} aria-hidden="true" />
+            </Link>
+          </div>
+        )}
       </div>
+      {adLeadDialog}
     </section>
   );
 }
