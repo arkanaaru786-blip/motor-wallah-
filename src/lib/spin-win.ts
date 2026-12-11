@@ -18,6 +18,13 @@ import { allOwnerValues, isMissingTable } from "@/lib/shared-live";
 const SPIN_KEY = "mw_spin_leads_v1";
 
 export type SpinPrizeId =
+  | "points-10"
+  | "points-20"
+  | "points-50-a"
+  | "points-50-b"
+  | "points-100"
+  | "points-200"
+  /* Legacy ids: leads saved before the points-only wheel still load. */
   | "car-wash"
   | "service-100"
   | "parts-10"
@@ -39,54 +46,58 @@ export type SpinPrize = {
   color: string;
 };
 
+/**
+ * Every slice pays loyalty points. No free service, wash or discount.
+ * Two 50-point slices keep the wheel even at six prizes.
+ */
 export const SPIN_PRIZES: SpinPrize[] = [
   {
-    id: "car-wash",
-    label: "Free Car Wash",
-    result: "Free Car Wash",
-    points: 0,
-    coupon: true,
+    id: "points-10",
+    label: "10 Points",
+    result: "10 loyalty points",
+    points: 10,
+    coupon: false,
     color: "#f97362",
   },
   {
-    id: "service-100",
-    label: "₹100 Off Service",
-    result: "₹100 off your next service",
-    points: 0,
-    coupon: true,
+    id: "points-20",
+    label: "20 Points",
+    result: "20 loyalty points",
+    points: 20,
+    coupon: false,
     color: "#4f8dfd",
   },
   {
-    id: "parts-10",
-    label: "10% Off Parts",
-    result: "10% off parts (up to ₹300)",
-    points: 0,
-    coupon: true,
+    id: "points-50-a",
+    label: "50 Points",
+    result: "50 loyalty points",
+    points: 50,
+    coupon: false,
     color: "#f4b942",
   },
   {
-    id: "inspection",
-    label: "Free Inspection",
-    result: "Free 25-point vehicle inspection",
-    points: 0,
-    coupon: true,
+    id: "points-50-b",
+    label: "50 Points",
+    result: "50 loyalty points",
+    points: 50,
+    coupon: false,
     color: "#2fb98b",
   },
   {
-    id: "loyalty-50",
-    label: "₹50 Loyalty Points",
-    result: "₹50 in loyalty points",
-    points: 50,
-    coupon: true,
+    id: "points-100",
+    label: "100 Points",
+    result: "100 loyalty points",
+    points: 100,
+    coupon: false,
     color: "#8b6bf2",
   },
   {
-    id: "try-again",
-    label: "Better Luck Next Time",
-    result: "No prize this time",
-    points: 0,
+    id: "points-200",
+    label: "200 Points",
+    result: "200 loyalty points",
+    points: 200,
     coupon: false,
-    color: "#c7cbd6",
+    color: "#d92d20",
   },
 ];
 
@@ -101,6 +112,76 @@ export type SpinLead = {
   /** "New" until the admin desk has spoken to the customer. */
   status: "New" | "Contacted" | "Closed";
 };
+
+/** One spin per mobile number per day. */
+const DAILY_KEY = "mw_spin_daily_v1";
+const DAILY_TABLE = "spin_daily";
+
+export const SPIN_DAILY_MESSAGE =
+  "You have already used your spin today. Come back tomorrow!";
+
+/** Today in India, as YYYY-MM-DD. */
+export function spinDay(now: Date = new Date()): string {
+  const india = new Date(now.getTime() + 5.5 * 60 * 60 * 1000);
+  return india.toISOString().slice(0, 10);
+}
+
+function readDaily(): Record<string, string> {
+  const raw = replicaRead<unknown>(DAILY_KEY, {});
+  return raw && typeof raw === "object" ? (raw as Record<string, string>) : {};
+}
+
+function markDaily(mobile: string, day: string = spinDay()): boolean {
+  return replicaWrite(DAILY_KEY, { ...readDaily(), [mobile]: day });
+}
+
+/** The last day this mobile number spun, or null. */
+export function lastSpinDay(mobile: string): string | null {
+  const key = normaliseMobile(mobile);
+  return key ? (readDaily()[key] ?? null) : null;
+}
+
+/** True when this mobile number already used today's spin. */
+export function spunToday(mobile: string): boolean {
+  return lastSpinDay(mobile) === spinDay();
+}
+
+const isSpinMobile = (mobile: string): boolean => /^[6-9]\d{9}$/.test(mobile);
+
+/**
+ * Reserve today's spin in the shared `spin_daily` table (one row per mobile per
+ * day). A duplicate row means the number already spun today, on this device or
+ * any other. When the table is not there yet the on-device date still guards it.
+ */
+export async function claimSpinSlot(
+  mobileInput: string,
+): Promise<{ ok: boolean; error?: string }> {
+  const mobile = normaliseMobile(mobileInput);
+  if (!isSpinMobile(mobile)) {
+    return { ok: false, error: "Enter a valid 10-digit Indian mobile number." };
+  }
+  if (spunToday(mobile)) return { ok: false, error: SPIN_DAILY_MESSAGE };
+
+  const client = supabaseClient();
+  if (client && supabaseConfigured) {
+    try {
+      const { error } = await client
+        .from(DAILY_TABLE)
+        .insert({ mobile, spin_date: spinDay() });
+      if (error) {
+        const message = describeSupabaseError(error);
+        const duplicate = `${error.code ?? ""} ${message}`.match(/23505|duplicate|unique/i);
+        if (duplicate) {
+          markDaily(mobile);
+          return { ok: false, error: SPIN_DAILY_MESSAGE };
+        }
+      }
+    } catch {
+      /* no shared table yet: the on-device date guard below still blocks a repeat */
+    }
+  }
+  return { ok: true };
+}
 
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
@@ -288,9 +369,10 @@ export type SpinFailure = { ok: false; error: string };
  */
 export function playSpin(mobileInput: string): SpinResult | SpinFailure {
   const mobile = normaliseMobile(mobileInput);
-  if (!/^[6-9]\d{9}$/.test(mobile)) {
+  if (!isSpinMobile(mobile)) {
     return { ok: false, error: "Enter a valid 10-digit Indian mobile number." };
   }
+  if (spunToday(mobile)) return { ok: false, error: SPIN_DAILY_MESSAGE };
 
   const slice = randomIndex(SPIN_PRIZES.length);
   const prize = SPIN_PRIZES[slice]!;
@@ -323,6 +405,9 @@ export function playSpin(mobileInput: string): SpinResult | SpinFailure {
   if (!saved) {
     return { ok: false, error: "This browser blocked storage, so the spin could not be saved." };
   }
+
+  // Today's spin is used up, on this device and in the shared table.
+  markDaily(mobile);
 
   // Shared copy for the admin desk; the spin does not wait on this.
   void publishSpinLead(lead);

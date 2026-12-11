@@ -14,11 +14,11 @@ export function SpinWinPromo() {
               <Sparkles size={14} aria-hidden="true" /> Motor Wallah rewards
             </p>
             <h2 id="home-spin-title" className="mw-home-spin-title">
-              Spin the wheel, <em>win a coupon</em>
+              Spin the wheel, <em>win loyalty points</em>
             </h2>
             <p className="mw-home-spin-text">
-              Free car wash, money off a service or parts, a free inspection, or loyalty points — one
-              spin with your mobile number.
+              Every slice pays loyalty points, from 10 up to the 200-point jackpot. One spin a day
+              with your mobile number.
             </p>
           </div>
           <ul className="mw-home-spin-prizes" aria-label="Prizes on the wheel">

@@ -375,7 +375,7 @@
   transition: transform 0.3s ease;
 }
 
-/* Metallic hub button. */
+/* Metallic hub with the Motor Wallah logo in the middle. */
 .mw-spin-hub {
   position: absolute;
   top: 50%;
@@ -383,23 +383,39 @@
   z-index: 2;
   display: grid;
   place-items: center;
-  width: 4rem;
-  height: 4rem;
+  width: 4.8rem;
+  height: 4.8rem;
   transform: translate(-50%, -50%);
   border-radius: 50%;
   border: 0;
   background: radial-gradient(circle at 34% 26%, #fff 0%, #eef1f6 26%, #c3cad7 64%, #949eaf 100%);
-  color: #14161a;
-  font-size: 0.88rem;
-  font-weight: 900;
-  letter-spacing: 0.06em;
-  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.95);
   box-shadow:
     0 0 0 4px rgba(217, 45, 32, 0.92),
     0 0 0 7px rgba(255, 255, 255, 0.6),
     0 10px 20px rgba(16, 24, 40, 0.38),
     inset 0 3px 4px rgba(255, 255, 255, 0.95),
     inset 0 -7px 12px rgba(16, 24, 40, 0.28);
+}
+
+/* White disc behind the shield, so the logo sits on one clean circle. */
+.mw-spin-hub::before {
+  content: "";
+  position: absolute;
+  inset: 5px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: inset 0 2px 5px rgba(16, 24, 40, 0.16);
+}
+
+.mw-spin-hub img {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  padding: 4px;
+  object-fit: cover;
+  object-position: center;
+  display: block;
 }
 
 .mw-spin-legend {
@@ -440,6 +456,165 @@
 .mw-spin-faq a {
   color: var(--primary, #d92d20);
   font-weight: 700;
+}
+
+/* Congratulation popup with falling confetti */
+.mw-win-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 130;
+  display: grid;
+  place-items: center;
+  padding: 1.2rem;
+  overflow: hidden;
+  background: rgba(16, 24, 40, 0.52);
+  -webkit-backdrop-filter: blur(12px) saturate(1.2);
+  backdrop-filter: blur(12px) saturate(1.2);
+  animation: mw-win-fade 0.25s ease both;
+}
+
+.mw-win-confetti {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.mw-win-confetti span {
+  position: absolute;
+  top: -14vh;
+  border-radius: 2px;
+  opacity: 0.95;
+  animation-name: mw-confetti-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+.mw-win-card {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 26rem;
+  padding: 1.6rem 1.3rem 1.3rem;
+  border-radius: 1.4rem;
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0.8));
+  -webkit-backdrop-filter: blur(20px) saturate(1.25);
+  backdrop-filter: blur(20px) saturate(1.25);
+  box-shadow:
+    0 40px 80px -30px rgba(16, 24, 40, 0.62),
+    inset 0 1px 0 #fff;
+  text-align: center;
+  animation: mw-win-pop 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+}
+
+.mw-win-banner {
+  margin: 0 0 0.6rem;
+  font-family: var(--font-display, "Oswald", system-ui, sans-serif);
+  font-size: 1.35rem;
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: 0.01em;
+  color: var(--primary, #d92d20);
+}
+
+.mw-win-coin {
+  display: inline-grid;
+  place-items: center;
+  width: 3.6rem;
+  height: 3.6rem;
+  margin-bottom: 0.5rem;
+  border-radius: 50%;
+  border: 3px solid rgba(255, 255, 255, 0.9);
+  background: radial-gradient(circle at 34% 26%, #ffe9a8 0%, #f7c948 45%, #d9a306 100%);
+  color: #6b4a00;
+  box-shadow:
+    0 0 0 4px rgba(217, 160, 6, 0.25),
+    0 10px 20px rgba(16, 24, 40, 0.28),
+    inset 0 3px 5px rgba(255, 255, 255, 0.85),
+    inset 0 -6px 10px rgba(120, 80, 0, 0.28);
+}
+
+.mw-win-points {
+  margin: 0;
+  font-family: var(--font-display, "Oswald", system-ui, sans-serif);
+  font-size: 2.6rem;
+  font-weight: 800;
+  line-height: 1;
+  color: #14161a;
+}
+
+.mw-win-points span {
+  display: block;
+  margin-top: 0.15rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--muted-foreground, #5b6472);
+}
+
+.mw-win-text {
+  margin: 0.7rem 0 1rem;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: #1f2430;
+}
+
+.mw-win-claim {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 46px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--primary, #d92d20);
+  color: #fff;
+  font-size: 0.95rem;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 12px 24px -12px rgba(217, 45, 32, 0.85);
+}
+
+.mw-win-claim:hover {
+  filter: brightness(1.06);
+}
+
+.mw-win-note {
+  margin: 0.7rem 0 0;
+  font-size: 0.76rem;
+  line-height: 1.5;
+  color: var(--muted-foreground, #5b6472);
+}
+
+@keyframes mw-confetti-fall {
+  0% {
+    transform: translate3d(0, -14vh, 0) rotate(0deg);
+  }
+  100% {
+    transform: translate3d(0, 116vh, 0) rotate(var(--mw-turn, 540deg));
+  }
+}
+
+@keyframes mw-win-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes mw-win-pop {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
 @keyframes mw-spin-rotate {
@@ -828,9 +1003,8 @@
   }
 
   .mw-spin-hub {
-    width: 3.1rem;
-    height: 3.1rem;
-    font-size: 0.74rem;
+    width: 3.7rem;
+    height: 3.7rem;
     box-shadow:
       0 0 0 3px rgba(217, 45, 32, 0.92),
       0 0 0 5px rgba(255, 255, 255, 0.6),
@@ -844,6 +1018,27 @@
     border-left-width: 0.75rem;
     border-right-width: 0.75rem;
     border-top-width: 1.45rem;
+  }
+
+  .mw-win-overlay {
+    padding: 0.9rem;
+  }
+
+  .mw-win-card {
+    padding: 1.3rem 1.05rem 1.1rem;
+  }
+
+  .mw-win-banner {
+    font-size: 1.1rem;
+  }
+
+  .mw-win-points {
+    font-size: 2.15rem;
+  }
+
+  .mw-win-coin {
+    width: 3.1rem;
+    height: 3.1rem;
   }
 
   .mw-spin-main {
