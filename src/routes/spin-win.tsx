@@ -79,6 +79,7 @@ function SpinWinPage() {
   };
 
   const won = result?.ok ? result : null;
+  const wonSlice = won ? won.slice : null;
 
   return (
     <div className="mw-spin-page min-h-screen pb-16 md:pb-0">
@@ -199,13 +200,21 @@ function SpinWinPage() {
                     // Text sits on the slice centre, reading from the centre out.
                     // Slices in the lower half are turned over so the words stay upright.
                     const flipped = angle > 90 && angle < 270;
+                    // The winning slice stops under the needle: undo the wheel's own
+                    // turn so its words read upright at the top.
+                    const isWinner = !spinning && wonSlice === index;
+                    const labelTransform = isWinner
+                      ? `rotate(${-(angle + rotation)}deg)`
+                      : flipped
+                        ? "rotate(180deg)"
+                        : undefined;
                     return (
                       <span
                         key={prize.id}
                         className="mw-spin-label"
                         style={{ transform: `rotate(${angle}deg)` }}
                       >
-                        <b style={flipped ? { transform: "rotate(180deg)" } : undefined}>
+                        <b style={labelTransform ? { transform: labelTransform } : undefined}>
                           {prize.label}
                         </b>
                       </span>
