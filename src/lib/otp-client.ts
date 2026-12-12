@@ -53,7 +53,7 @@ export async function confirmLoginOtp(
   return result.ok ? { ok: true } : result;
 }
 
-export type WorkshopOtpPurpose = "approval" | "final";
+export type WorkshopOtpPurpose = "handover" | "approval" | "final";
 
 /**
  * Ask the server for a random 4-digit approval / handover code (30 min).

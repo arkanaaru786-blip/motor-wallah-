@@ -19,6 +19,7 @@ import {
 import { SiteHeader } from "@/components/site/SiteHeader";
 import { SiteFooter } from "@/components/site/SiteFooter";
 import { StickyActions } from "@/components/site/StickyActions";
+import { WorkshopReviewForm } from "@/components/site/WorkshopReviewForm";
 import { PHONE_DISPLAY, PHONE_HREF, whatsappLink } from "@/lib/site";
 import {
   directionsUrl,
@@ -155,7 +156,11 @@ function Page() {
               </p>
               <div className="mw-wp-rating">
                 <Stars rating={showcase.rating} />
-                <b>{showcase.rating.toFixed(1)}</b>
+                {showcase.reviewCount > 0 ? (
+                  <b>{showcase.rating.toFixed(1)}</b>
+                ) : (
+                  <b>New</b>
+                )}
                 <span data-testid="workshop-review-count">
                   {showcase.reviewCount} review{showcase.reviewCount === 1 ? "" : "s"}
                 </span>
@@ -188,7 +193,12 @@ function Page() {
             >
               <MapPin size={15} aria-hidden="true" /> Get Directions
             </a>
-            <Link to="/services" className="mw-wp-book" data-testid="workshop-book">
+            <Link
+              to="/services"
+              search={{ workshop: profile.partnerId }}
+              className="mw-wp-book"
+              data-testid="workshop-book"
+            >
               Book Service
             </Link>
           </div>
@@ -312,8 +322,12 @@ function Page() {
                   Customer reviews
                 </h2>
                 <div className="mw-wp-score">
-                  <b>{showcase.rating.toFixed(1)}</b>
-                  <Stars rating={showcase.rating} size={13} />
+                  {showcase.reviewCount > 0 ? (
+                    <>
+                      <b>{showcase.rating.toFixed(1)}</b>
+                      <Stars rating={showcase.rating} size={13} />
+                    </>
+                  ) : null}
                   <span>{showcase.reviewCount} reviews</span>
                 </div>
               </div>
@@ -336,6 +350,11 @@ function Page() {
                               year: "numeric",
                             })}
                           </span>
+                          {review.live ? (
+                            <span className="mw-rv-tag">
+                              {review.verified ? "Verified job" : "Customer review"}
+                            </span>
+                          ) : null}
                         </p>
                       </div>
                     </div>
@@ -366,6 +385,18 @@ function Page() {
                   </li>
                 ))}
               </ul>
+
+              {showcase.reviews.length === 0 ? (
+                <p className="mw-wp-text" data-testid="workshop-no-reviews">
+                  No reviews yet. Be the first to review this workshop.
+                </p>
+              ) : null}
+
+              <WorkshopReviewForm
+                partnerId={profile.partnerId}
+                workshopName={profile.name}
+                onSaved={() => setData(workshopShowcase(id))}
+              />
             </section>
           </div>
         </div>

@@ -9,6 +9,7 @@ import {
   Phone,
   Plus,
   Search,
+  Star,
   Trash2,
   Truck,
   Wrench,
@@ -17,6 +18,7 @@ import {
 import { PartnerShell, type PartnerTab } from "@/components/partner/PartnerShell";
 import { WorkshopEnquiries } from "@/components/partner/WorkshopEnquiries";
 import { WorkshopProfilePanel } from "@/components/partner/WorkshopProfilePanel";
+import { WorkshopReviews } from "@/components/partner/WorkshopReviews";
 import { relativeTime, rupees, shortDate } from "@/lib/dealer-format";
 import {
   addJobNote,
@@ -47,6 +49,7 @@ const TABS: PartnerTab[] = [
   { id: "overview", label: "Overview", icon: Gauge },
   { id: "enquiries", label: "Service Enquiries", icon: Inbox },
   { id: "jobs", label: "Job Cards", icon: ClipboardList },
+  { id: "reviews", label: "Reviews", icon: Star },
   { id: "notes", label: "Workshop Notes", icon: Wrench },
   { id: "profile", label: "Workshop Profile", icon: Gauge },
 ];
@@ -517,6 +520,8 @@ export function WorkshopPortal({ session }: { session: PartnerSession }) {
       ) : null}
 
       {tab === "profile" ? <WorkshopProfilePanel session={session} /> : null}
+
+      {tab === "reviews" ? <WorkshopReviews session={session} /> : null}
 
       {tab === "notes" ? (
         <>

@@ -123,11 +123,11 @@ export const CUSTOMER_STATUS_LABEL: Record<EnquiryStatus, string> = {
   "Vehicle Received": "Vehicle in workshop",
   "Estimate Sent": "Estimate sent",
   Approved: "Approval OTP sent",
-  "Estimate Locked": "Estimate locked — payment pending",
-  Paid: "Vehicle Received for Service",
-  "Ready for Delivery": "Vehicle ready — inspect & share final OTP",
-  Delivered: "Vehicle delivered",
-  Completed: "Completed",
+  "Estimate Locked": "Estimate locked — 80% advance pending",
+  Paid: "80% advance paid — work in progress",
+  "Ready for Delivery": "Vehicle ready — share completion OTP",
+  Delivered: "Vehicle delivered — 20% balance pending",
+  Completed: "Completed — balance paid",
   Rejected: "Estimate rejected",
   Cancelled: "Cancelled",
 };
@@ -142,8 +142,8 @@ export const WORKSHOP_STATUS_LABEL: Record<EnquiryStatus, string> = {
   "Estimate Locked": "Estimate Locked — payment pending",
   Paid: "Vehicle Received for Service",
   "Ready for Delivery": "Ready for Delivery",
-  Delivered: "Completed",
-  Completed: "Completed",
+  Delivered: "Delivered — balance pending",
+  Completed: "Completed — balance paid",
   Rejected: "Rejected by customer",
   Cancelled: "Cancelled",
 };
@@ -207,6 +207,18 @@ export type EnquiryApproval = {
   lockedTotal: number | null;
 };
 
+/** Handover OTP: the workshop locks the vehicle before any work or money. */
+export type EnquiryHandover = {
+  otpCode: string | null;
+  otpSentAt: string | null;
+  otpVerifiedAt: string | null;
+  lockedAt: string | null;
+};
+
+/**
+ * Money is split 80 / 20. The advance opens the job; the balance closes it.
+ * `status`, `amount`, `paidAt`, `orderId` and `paymentId` describe the advance.
+ */
 export type EnquiryPayment = {
   status: "Pending" | "Paid";
   /** "Preview" exists only on the development server when Razorpay keys are absent. */
@@ -215,6 +227,11 @@ export type EnquiryPayment = {
   paymentId: string | null;
   amount: number | null;
   paidAt: string | null;
+  advanceAmount: number | null;
+  advancePaidAt: string | null;
+  balanceAmount: number | null;
+  balancePaidAt: string | null;
+  balanceStatus: "Pending" | "Paid";
 };
 
 export type EnquiryDelivery = {
@@ -252,7 +269,29 @@ const emptyPayment = (): EnquiryPayment => ({
   paymentId: null,
   amount: null,
   paidAt: null,
+  advanceAmount: null,
+  advancePaidAt: null,
+  balanceAmount: null,
+  balancePaidAt: null,
+  balanceStatus: "Pending",
 });
+
+const emptyHandover = (): EnquiryHandover => ({
+  otpCode: null,
+  otpSentAt: null,
+  otpVerifiedAt: null,
+  lockedAt: null,
+});
+
+/**
+ * 80% advance, 20% balance. Rupees, rounded, and the two parts always add up to
+ * the locked total. A one-rupee job still gives a payable advance.
+ */
+export function paymentSplit(total: number): { advance: number; balance: number } {
+  const clean = Math.max(0, Math.round(total));
+  const advance = clean > 0 ? Math.min(clean, Math.max(1, Math.round(clean * 0.8))) : 0;
+  return { advance, balance: clean - advance };
+}
 
 const emptyDelivery = (): EnquiryDelivery => ({
   readyAt: null,
@@ -289,9 +328,12 @@ export type WorkshopEnquiry = {
   preferredDate: string;
   preferredTime: string;
   photoCount: number;
+  /** Optional: added at booking or at the job card. */
+  chassisNumber: string;
   status: EnquiryStatus;
   assignment: EnquiryAssignment | null;
   vehicleReceivedAt: string | null;
+  handover: EnquiryHandover;
   checklist: {
     repairItems: EnquiryLine[];
     replaceItems: EnquiryLine[];
@@ -356,8 +398,14 @@ function normaliseEnquiry(row: WorkshopEnquiry): WorkshopEnquiry {
   return {
     ...row,
     approval: { ...emptyApproval(), ...(row.approval ?? {}) },
-    payment: { ...emptyPayment(), ...(row.payment ?? {}) },
     delivery: { ...emptyDelivery(), ...(row.delivery ?? {}) },
+    handover: { ...emptyHandover(), ...(row.handover ?? {}) },
+    chassisNumber: typeof row.chassisNumber === "string" ? row.chassisNumber : "",
+    // Jobs paid before the 80/20 split: treat the old full amount as the advance.
+    payment:
+      row.payment?.status === "Paid" && (row.payment.advanceAmount ?? null) === null
+        ? { ...emptyPayment(), ...row.payment, advanceAmount: row.payment.amount ?? null }
+        : { ...emptyPayment(), ...(row.payment ?? {}) },
   };
 }
 
@@ -429,6 +477,11 @@ export type NewEnquiryInput = {
   preferredDate: string;
   preferredTime: string;
   photoCount: number;
+  chassisNumber?: string | undefined;
+  /** Booking started from a workshop profile is pre-assigned to that workshop. */
+  partnerId?: string | undefined;
+  workshopName?: string | undefined;
+  workshopMobile?: string | undefined;
 };
 
 const mobileOk = (value: string) => /^[0-9+ ]{10,15}$/.test(value.trim());
@@ -455,15 +508,16 @@ export function createWorkshopEnquiry(input: NewEnquiryInput): CreateEnquiryResu
   const enquiry: WorkshopEnquiry = {
     id: newEnquiryId(rows),
     trackingId: newTrackingId(),
-    partnerId: null,
-    workshopName: null,
-    workshopMobile: null,
+    partnerId: input.partnerId ?? null,
+    workshopName: input.workshopName ?? null,
+    workshopMobile: input.workshopMobile ?? null,
     customerName: name,
     mobile,
     category: input.category,
     department: input.department,
     serviceType: input.serviceType,
     vehicleNumber: input.vehicleNumber.trim().toUpperCase(),
+    chassisNumber: (input.chassisNumber ?? "").trim().toUpperCase().slice(0, 30),
     vehicle: input.vehicle.trim(),
     brand: input.brand,
     model: input.model,
@@ -481,6 +535,7 @@ export function createWorkshopEnquiry(input: NewEnquiryInput): CreateEnquiryResu
     status: "New",
     assignment: null,
     vehicleReceivedAt: null,
+    handover: emptyHandover(),
     checklist: {
       repairItems: [],
       replaceItems: [],
@@ -581,6 +636,103 @@ export function markVehicleReceived(partnerId: string, enquiryId: string): Enqui
     vehicleReceivedAt: now,
     updatedAt: now,
     timeline: [...enquiry.timeline, { status: "Vehicle Received", at: now }],
+  });
+}
+
+/* ------------------------------------------------------- handover OTP */
+
+/**
+ * Step 1: "Take Vehicle". The server issues a fresh 4-digit handover code to
+ * the customer. The vehicle is not locked until the workshop enters it.
+ */
+export async function requestHandoverOtp(
+  partnerId: string,
+  enquiryId: string,
+): Promise<EnquiryResult> {
+  const rows = readAll();
+  const enquiry = rows.find((row) => row.id === enquiryId);
+  if (!enquiry || enquiry.partnerId !== partnerId) {
+    return { ok: false, error: "That enquiry is not assigned to this workshop." };
+  }
+  if (enquiry.status !== "Accepted") {
+    return {
+      ok: false,
+      error:
+        enquiry.handover.lockedAt || enquiry.handover.otpVerifiedAt
+          ? "The vehicle is already locked for this job."
+          : "Accept the enquiry before taking the vehicle.",
+    };
+  }
+
+  const { requestWorkshopOtp } = await import("@/lib/otp-client");
+  const issued = await requestWorkshopOtp(enquiry.id, "handover", enquiry.mobile);
+  if (!issued.ok) return { ok: false, error: issued.error };
+
+  const now = new Date().toISOString();
+  return replaceEnquiry(rows, {
+    ...enquiry,
+    handover: {
+      ...emptyHandover(),
+      ...enquiry.handover,
+      otpCode: issued.previewCode ?? OTP_SENT_MARKER,
+      otpSentAt: now,
+    },
+    updatedAt: now,
+  });
+}
+
+/** Step 1: the workshop enters the customer's code. The vehicle is locked. */
+export async function verifyHandoverOtp(
+  partnerId: string,
+  enquiryId: string,
+  otp: string,
+): Promise<EnquiryResult> {
+  const rows = readAll();
+  const enquiry = rows.find((row) => row.id === enquiryId);
+  if (!enquiry || enquiry.partnerId !== partnerId) {
+    return { ok: false, error: "That enquiry is not assigned to this workshop." };
+  }
+  if (enquiry.status !== "Accepted") {
+    return { ok: false, error: "This job is not waiting for a handover OTP." };
+  }
+  if (!enquiry.handover.otpSentAt) {
+    return { ok: false, error: "Take the vehicle first, so the customer gets the OTP." };
+  }
+
+  const { confirmWorkshopOtp } = await import("@/lib/otp-client");
+  const checked = await confirmWorkshopOtp(enquiry.id, "handover", otp);
+  if (!checked.ok) return { ok: false, error: checked.error };
+
+  const now = new Date().toISOString();
+  return replaceEnquiry(rows, {
+    ...enquiry,
+    status: "Vehicle Received",
+    vehicleReceivedAt: now,
+    handover: {
+      ...enquiry.handover,
+      otpVerifiedAt: now,
+      lockedAt: now,
+    },
+    updatedAt: now,
+    timeline: [...enquiry.timeline, { status: "Vehicle Received", at: now }],
+  });
+}
+
+/** Chassis number is optional and stays editable on the job card. */
+export function setChassisNumber(
+  partnerId: string,
+  enquiryId: string,
+  chassisNumber: string,
+): EnquiryResult {
+  const rows = readAll();
+  const enquiry = rows.find((row) => row.id === enquiryId);
+  if (!enquiry || enquiry.partnerId !== partnerId) {
+    return { ok: false, error: "That enquiry is not assigned to this workshop." };
+  }
+  return replaceEnquiry(rows, {
+    ...enquiry,
+    chassisNumber: chassisNumber.trim().toUpperCase().slice(0, 30),
+    updatedAt: new Date().toISOString(),
   });
 }
 
@@ -904,7 +1056,12 @@ export async function verifyEnquiryOtp(
   });
 }
 
-/** Called only after Razorpay confirms the signature on the server. */
+/**
+ * Called only after Razorpay confirms the signature on the server.
+ *
+ * `advance` is the 80% payment that starts the job. `balance` is the last 20%,
+ * paid after the completion OTP, and it closes the job.
+ */
 export function confirmEnquiryPayment(
   enquiryId: string,
   mobile: string,
@@ -914,33 +1071,81 @@ export function confirmEnquiryPayment(
     amount: number;
     provider?: "Razorpay" | "Preview" | undefined;
   },
+  kind: "advance" | "balance" = "advance",
 ): EnquiryResult {
   const rows = readAll();
   const enquiry = customerEnquiry(enquiryId, mobile);
   if (!enquiry) return { ok: false, error: "This booking could not be found." };
+  const now = new Date().toISOString();
+
+  if (kind === "balance") {
+    if (enquiry.payment.balanceStatus === "Paid") return { ok: true };
+    if (enquiry.payment.status !== "Paid") {
+      return { ok: false, error: "The 80% advance has not been paid for this job." };
+    }
+    if (enquiry.status !== "Delivered" && enquiry.status !== "Completed") {
+      return {
+        ok: false,
+        error: "The workshop must verify the completion OTP before the final payment.",
+      };
+    }
+
+    const split = paymentSplit(
+      enquiry.approval.lockedTotal ?? estimateTotals(enquiry).total,
+    );
+    const expected =
+      enquiry.payment.advanceAmount !== null
+        ? Math.max(0, Math.round((enquiry.approval.lockedTotal ?? estimateTotals(enquiry).total) - enquiry.payment.advanceAmount))
+        : split.balance;
+    if (Math.round(paid.amount) !== Math.round(expected)) {
+      return {
+        ok: false,
+        error:
+          "The paid amount does not match the remaining balance. Contact support with your payment ID.",
+      };
+    }
+
+    return replaceEnquiry(rows, {
+      ...enquiry,
+      status: "Completed",
+      payment: {
+        ...enquiry.payment,
+        balanceStatus: "Paid",
+        balanceAmount: Math.round(expected),
+        balancePaidAt: now,
+      },
+      updatedAt: now,
+      timeline: [...enquiry.timeline, { status: "Completed", at: now }],
+    });
+  }
+
   if (enquiry.status !== "Estimate Locked") {
     return { ok: false, error: "The workshop must verify the OTP before payment." };
   }
-  const expected = enquiry.approval.lockedTotal ?? estimateTotals(enquiry).total;
-  if (Math.round(paid.amount) !== Math.round(expected)) {
+  const lockedTotal = enquiry.approval.lockedTotal ?? estimateTotals(enquiry).total;
+  const split = paymentSplit(lockedTotal);
+  if (Math.round(paid.amount) !== split.advance) {
     return {
       ok: false,
       error:
-        "The paid amount does not match the locked estimate. Contact support with your payment ID.",
+        "The paid amount does not match the 80% advance. Contact support with your payment ID.",
     };
   }
 
-  const now = new Date().toISOString();
   const next: WorkshopEnquiry = {
     ...enquiry,
     status: "Paid",
     payment: {
+      ...emptyPayment(),
       status: "Paid",
       provider: paid.provider ?? "Razorpay",
       orderId: paid.orderId,
       paymentId: paid.paymentId,
-      amount: Math.round(expected),
+      amount: split.advance,
       paidAt: now,
+      advanceAmount: split.advance,
+      advancePaidAt: now,
+      balanceAmount: split.balance,
     },
     delivery: emptyDelivery(),
     updatedAt: now,

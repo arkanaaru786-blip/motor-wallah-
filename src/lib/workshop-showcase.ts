@@ -9,6 +9,7 @@
  * Photos are local files under /images/workshop so the page works offline.
  */
 import { workshopProfile, type WorkshopProfile } from "@/lib/workshop-services";
+import { allWorkshopReviews, listWorkshopReviews } from "@/lib/workshop-reviews";
 
 export type ShowcaseMedia = {
   id: string;
@@ -27,6 +28,9 @@ export type ShowcaseReview = {
   vehicle: string;
   text: string;
   media: ShowcaseMedia[];
+  /** Live reviews say whether the customer had a booking on record. */
+  live?: boolean;
+  verified?: boolean;
 };
 
 export type WorkshopShowcase = {
@@ -167,13 +171,37 @@ export function workshopShowcase(partnerId: string): {
   const profile = workshopProfile(partnerId);
   if (!profile) return null;
 
-  const reviews = reviewsFor(profile);
+  // Live reviews come first. Until a workshop has one, the seeded reviews keep
+  // the page readable; the badge on each card says which kind it is.
+  const live: ShowcaseReview[] = listWorkshopReviews(profile.partnerId).map((review) => ({
+    id: review.id,
+    author: review.author,
+    rating: review.rating,
+    date: review.createdAt.slice(0, 10),
+    serviceType: review.serviceType || "Workshop service",
+    vehicle: review.vehicle,
+    text: review.text,
+    live: true,
+    verified: review.verified,
+    media: review.media.map((item) => ({
+      id: item.id,
+      src: item.dataUrl,
+      type: item.type,
+      caption: item.name || `${review.author} review media`,
+    })),
+  }));
+  // Once a workshop has a review record, the page shows only real reviews —
+  // hidden ones included in the count, so hiding never brings samples back.
+  const hasReviewRecords = allWorkshopReviews(profile.partnerId).length > 0;
+  const reviews = hasReviewRecords ? live : reviewsFor(profile);
   const address = ADDRESS[profile.partnerId] ?? {
     line: "Service Road, Main Market",
     locality: profile.city,
   };
   const rating =
-    Math.round((reviews.reduce((sum, row) => sum + row.rating, 0) / reviews.length) * 10) / 10;
+    reviews.length > 0
+      ? Math.round((reviews.reduce((sum, row) => sum + row.rating, 0) / reviews.length) * 10) / 10
+      : 0;
 
   return {
     profile,

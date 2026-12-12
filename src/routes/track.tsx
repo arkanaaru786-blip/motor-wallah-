@@ -22,6 +22,7 @@ import {
 import { SiteHeader } from "@/components/site/SiteHeader";
 import { SiteFooter } from "@/components/site/SiteFooter";
 import { StickyActions } from "@/components/site/StickyActions";
+import { WorkshopReviewForm } from "@/components/site/WorkshopReviewForm";
 import { rupees } from "@/lib/dealer-format";
 import { readLeadQueue } from "@/lib/leads";
 import {
@@ -40,6 +41,7 @@ import {
   estimateTotals,
   findEnquiryByTracking,
   OTP_SENT_MARKER,
+  paymentSplit,
   PREPAID_ONLY_NOTICE,
   rejectEnquiryEstimate,
   shareFinalOtp,
@@ -437,7 +439,7 @@ function CustomerEnquiryCard({
   const [flash, setFlash] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [paying, setPaying] = useState(false);
-  const [previewCheckout, setPreviewCheckout] = useState(false);
+  const [previewCheckout, setPreviewCheckout] = useState<"advance" | "balance" | null>(null);
   const [reporting, setReporting] = useState(false);
   const [inspected, setInspected] = useState(false);
   const [sharingOtp, setSharingOtp] = useState(false);
@@ -449,6 +451,8 @@ function CustomerEnquiryCard({
   const totals = estimateTotals(enquiry);
   const sent = Boolean(enquiry.checklist.sentAt);
   const lockedAmount = enquiry.approval.lockedTotal ?? totals.total;
+  const split = paymentSplit(lockedAmount);
+  const balanceDue = enquiry.payment.balanceAmount ?? split.balance;
   const assignedPhone =
     enquiry.assignment?.mode === "pickup" ? enquiry.assignment.employeeMobile : null;
   const workshopPhone = enquiry.workshopMobile ?? enquiry.assignment?.employeeMobile ?? null;
@@ -476,20 +480,24 @@ function CustomerEnquiryCard({
       "Estimate rejected. The workshop has been informed.",
     );
 
-  const pay = async () => {
+  const pay = async (kind: "advance" | "balance" = "advance") => {
     setError(null);
     setFlash(null);
     setPaying(true);
+    const amount = kind === "advance" ? split.advance : balanceDue;
     const payment = await payPrepaid({
-      amount: lockedAmount,
-      receipt: enquiry.trackingId,
-      description: `Workshop estimate · ${enquiry.vehicleNumber}`,
+      amount,
+      receipt: `${enquiry.trackingId}-${kind}`,
+      description:
+        kind === "advance"
+          ? `80% advance · ${enquiry.vehicleNumber}`
+          : `20% final payment · ${enquiry.vehicleNumber}`,
       customer: {
         name: enquiry.customerName,
         mobile: enquiry.mobile,
         city: enquiry.location,
       },
-      notes: { enquiryId: enquiry.id, trackingId: enquiry.trackingId },
+      notes: { enquiryId: enquiry.id, trackingId: enquiry.trackingId, part: kind },
     });
     setPaying(false);
 
@@ -502,7 +510,7 @@ function CustomerEnquiryCard({
       // first choice, and offer a no-money preview checkout only while running
       // the Vite development server. A production build never shows this.
       if (import.meta.env.DEV && /not switched on/i.test(payment.message)) {
-        setPreviewCheckout(true);
+        setPreviewCheckout(kind);
         setError(null);
         return;
       }
@@ -510,34 +518,52 @@ function CustomerEnquiryCard({
       return;
     }
 
-    const saved = confirmEnquiryPayment(enquiry.id, enquiry.mobile, {
-      orderId: payment.orderId,
-      paymentId: payment.paymentId,
-      amount: payment.amount,
-    });
+    const saved = confirmEnquiryPayment(
+      enquiry.id,
+      enquiry.mobile,
+      {
+        orderId: payment.orderId,
+        paymentId: payment.paymentId,
+        amount: payment.amount,
+      },
+      kind,
+    );
     if (!saved.ok) {
       setError(`${saved.error} Razorpay payment ID: ${payment.paymentId}`);
       return;
     }
     onChanged();
-    setFlash("Payment successful. Your vehicle is now received for service.");
+    setFlash(
+      kind === "advance"
+        ? "80% advance paid. The workshop has started the job."
+        : "Final 20% paid. The job is complete — please rate the workshop below.",
+    );
   };
 
-  const completePreviewPayment = () => {
+  const completePreviewPayment = (kind: "advance" | "balance") => {
     const stamp = Date.now();
-    const saved = confirmEnquiryPayment(enquiry.id, enquiry.mobile, {
-      orderId: `order_preview_${stamp}`,
-      paymentId: `pay_preview_${stamp}`,
-      amount: lockedAmount,
-      provider: "Preview",
-    });
+    const saved = confirmEnquiryPayment(
+      enquiry.id,
+      enquiry.mobile,
+      {
+        orderId: `order_preview_${stamp}`,
+        paymentId: `pay_preview_${stamp}`,
+        amount: kind === "advance" ? split.advance : balanceDue,
+        provider: "Preview",
+      },
+      kind,
+    );
     if (!saved.ok) {
       setError(saved.error);
       return;
     }
-    setPreviewCheckout(false);
+    setPreviewCheckout(null);
     onChanged();
-    setFlash("Preview payment successful. Your vehicle is now received for service.");
+    setFlash(
+      kind === "advance"
+        ? "Preview advance paid. The workshop has started the job."
+        : "Preview final payment done. Please rate the workshop below.",
+    );
   };
 
   const shareOtp = async () => {
@@ -668,6 +694,23 @@ function CustomerEnquiryCard({
         </div>
       ) : null}
 
+      {enquiry.status === "Accepted" && enquiry.handover.otpSentAt ? (
+        <div className="mw-trk-otp" data-testid="track-handover-otp">
+          <span className="mw-trk-demo-kicker">Handover OTP</span>
+          <p>
+            {enquiry.workshopName ?? "The workshop"} is taking your vehicle. Share this 4-digit
+            OTP with the workshop. They enter it to lock the vehicle, then you pay the 80%
+            advance.
+          </p>
+          <strong className="mw-trk-otp-code" data-testid="track-handover-otp-code">
+            {enquiry.handover.otpCode === OTP_SENT_MARKER
+              ? "Sent by SMS"
+              : enquiry.handover.otpCode}
+          </strong>
+          <small>This code is generated on the server and expires in 30 minutes.</small>
+        </div>
+      ) : null}
+
       {sent ? (
         <div className="mw-trk-estimate" data-testid="track-estimate">
           <div className="mw-trk-estimate-head">
@@ -786,33 +829,47 @@ function CustomerEnquiryCard({
             <div className="mw-trk-payment" data-testid="track-payment">
               <div className="mw-trk-payment-head">
                 <span>
-                  <CreditCard size={15} /> Razorpay secure checkout
+                  <CreditCard size={15} /> Step 2 · 80% advance · Razorpay secure checkout
                 </span>
-                <strong>{rupees(lockedAmount)}</strong>
+                <strong>{rupees(split.advance)}</strong>
               </div>
+              <dl className="mw-trk-split">
+                <div>
+                  <dt>Estimate total</dt>
+                  <dd>{rupees(lockedAmount)}</dd>
+                </div>
+                <div>
+                  <dt>Pay now (80%)</dt>
+                  <dd>{rupees(split.advance)}</dd>
+                </div>
+                <div>
+                  <dt>After completion (20%)</dt>
+                  <dd>{rupees(split.balance)}</dd>
+                </div>
+              </dl>
               <p className="mw-trk-prepaid-notice">
                 <ShieldCheck size={15} /> {PREPAID_ONLY_NOTICE}
               </p>
               <button
                 type="button"
                 className="mw-trk-pay-btn"
-                onClick={() => void pay()}
+                onClick={() => void pay("advance")}
                 disabled={paying}
                 data-testid="track-pay"
               >
                 {paying ? <Loader2 className="mw-spin" size={15} /> : <CreditCard size={15} />}
-                {paying ? "Opening Razorpay…" : `Pay ${rupees(lockedAmount)} securely`}
+                {paying ? "Opening Razorpay…" : `Pay 80% · ${rupees(split.advance)} securely`}
               </button>
               <small>
-                UPI, cards, net banking and wallets. Razorpay verifies the payment before the job
-                starts.
+                UPI, cards, net banking and wallets. The workshop starts the job only after this
+                payment.
               </small>
 
-              {previewCheckout ? (
+              {previewCheckout === "advance" ? (
                 <div className="mw-trk-preview-pay" data-testid="track-preview-checkout">
                   <div className="mw-trk-preview-head">
                     <span>Razorpay preview checkout</span>
-                    <strong>{rupees(lockedAmount)}</strong>
+                    <strong>{rupees(split.advance)}</strong>
                   </div>
                   <p className="mw-trk-preview-badge">
                     Preview mode — no real money is charged. Add RAZORPAY_KEY_SECRET to use live
@@ -827,7 +884,7 @@ function CustomerEnquiryCard({
                   <button
                     type="button"
                     className="mw-trk-pay-btn"
-                    onClick={completePreviewPayment}
+                    onClick={() => completePreviewPayment("advance")}
                     data-testid="track-preview-pay"
                   >
                     <ShieldCheck size={15} /> Complete preview payment
@@ -841,13 +898,14 @@ function CustomerEnquiryCard({
             <div className="mw-trk-paid" data-testid="track-paid">
               <BadgeCheck size={20} />
               <div>
-                <strong>Vehicle Received for Service</strong>
+                <strong>80% advance paid — job started</strong>
                 <p>
-                  {rupees(enquiry.payment.amount ?? lockedAmount)}{" "}
+                  {rupees(enquiry.payment.amount ?? split.advance)}{" "}
                   {enquiry.payment.provider === "Preview"
                     ? "paid in the preview checkout (no real money charged)."
                     : "paid online via Razorpay."}{" "}
-                  The workshop has been notified and your vehicle is received for service.
+                  The workshop has started the work. The last {rupees(balanceDue)} (20%) is paid
+                  after the completion OTP.
                 </p>
                 <small>
                   Payment ID <b>{enquiry.payment.paymentId}</b>
@@ -925,8 +983,10 @@ function CustomerEnquiryCard({
               <div>
                 <strong>Vehicle Delivered</strong>
                 <p>
-                  The workshop verified your final OTP and handed over the vehicle. This job is now
-                  completed.
+                  The workshop verified your completion OTP and handed over the vehicle.
+                  {enquiry.payment.balanceStatus === "Paid"
+                    ? " Your final 20% is paid and the job is complete."
+                    : ` The last ${rupees(balanceDue)} (20%) is still due.`}
                 </p>
                 <small>
                   {enquiry.delivery.deliveredAt
@@ -939,6 +999,80 @@ function CustomerEnquiryCard({
                     : "Vehicle handover confirmed by the workshop."}
                 </small>
               </div>
+            </div>
+          ) : null}
+
+          {enquiry.status === "Delivered" && enquiry.payment.balanceStatus !== "Paid" ? (
+            <div className="mw-trk-payment" data-testid="track-balance-payment">
+              <div className="mw-trk-payment-head">
+                <span>
+                  <CreditCard size={15} /> Step 4 · final 20% payment
+                </span>
+                <strong>{rupees(balanceDue)}</strong>
+              </div>
+              <p>
+                The vehicle is delivered. Pay the remaining {rupees(balanceDue)} to close the job,
+                then rate the workshop.
+              </p>
+              <p className="mw-trk-prepaid-notice">
+                <ShieldCheck size={15} /> {PREPAID_ONLY_NOTICE}
+              </p>
+              <button
+                type="button"
+                className="mw-trk-pay-btn"
+                onClick={() => void pay("balance")}
+                disabled={paying}
+                data-testid="track-pay-balance"
+              >
+                {paying ? <Loader2 className="mw-spin" size={15} /> : <CreditCard size={15} />}
+                {paying ? "Opening Razorpay…" : `Pay 20% · ${rupees(balanceDue)} securely`}
+              </button>
+
+              {previewCheckout === "balance" ? (
+                <div className="mw-trk-preview-pay" data-testid="track-preview-checkout-balance">
+                  <div className="mw-trk-preview-head">
+                    <span>Razorpay preview checkout</span>
+                    <strong>{rupees(balanceDue)}</strong>
+                  </div>
+                  <p className="mw-trk-preview-badge">
+                    Preview mode — no real money is charged. Add RAZORPAY_KEY_SECRET to use live
+                    Razorpay checkout.
+                  </p>
+                  <button
+                    type="button"
+                    className="mw-trk-pay-btn"
+                    onClick={() => completePreviewPayment("balance")}
+                    data-testid="track-preview-pay-balance"
+                  >
+                    <ShieldCheck size={15} /> Complete preview payment
+                  </button>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+
+          {enquiry.payment.balanceStatus === "Paid" && enquiry.workshopName ? (
+            <div className="mw-trk-review" data-testid="track-review">
+              <div className="mw-trk-review-head">
+                <BadgeCheck size={18} />
+                <div>
+                  <strong>Payment complete — rate the workshop</strong>
+                  <p>
+                    Your review and photos go live on the {enquiry.workshopName} profile at once.
+                  </p>
+                </div>
+              </div>
+              <WorkshopReviewForm
+                partnerId={enquiry.partnerId ?? ""}
+                workshopName={enquiry.workshopName}
+                defaultName={enquiry.customerName}
+                defaultMobile={enquiry.mobile}
+                serviceType={enquiry.serviceType}
+                vehicle={`${enquiry.vehicle} · ${enquiry.vehicleNumber}`}
+                enquiryId={enquiry.id}
+                verified
+                compact
+              />
             </div>
           ) : null}
 

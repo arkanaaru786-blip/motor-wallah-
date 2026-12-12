@@ -191,7 +191,8 @@ export async function verifyCustomerOtp(rawMobile: string, rawCode: string): Pro
 
 /* ------------------------------------------------------ workshop handover */
 
-export type WorkshopOtpPurpose = "approval" | "final";
+/** `handover` locks the vehicle, `approval` locks the estimate, `final` closes the job. */
+export type WorkshopOtpPurpose = "handover" | "approval" | "final";
 
 const workshopKey = (enquiryId: string, purpose: WorkshopOtpPurpose) =>
   `otp:workshop:${purpose}:${enquiryId}`;

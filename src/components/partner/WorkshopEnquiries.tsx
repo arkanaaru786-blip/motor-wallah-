@@ -40,16 +40,19 @@ import {
   ENQUIRY_CHIP,
   estimateTotals,
   markReadyForDelivery,
-  markVehicleReceived,
   MW_AUTO_PARTS,
+  paymentSplit,
   removeEnquiryLine,
+  requestHandoverOtp,
   sendEstimate,
+  setChassisNumber,
   PREPAID_ONLY_NOTICE,
   setEnquiryDiscount,
   setEnquiryNotes,
   VEHICLE_READY_NOTICE,
   verifyEnquiryOtp,
   verifyFinalOtp,
+  verifyHandoverOtp,
   WORKSHOP_DEPARTMENTS,
   WORKSHOP_STATUS_LABEL,
   WORKSHOP_TEAM,
@@ -420,6 +423,12 @@ function EnquiryDetail({
           <strong>{enquiry.vehicle}</strong>
         </div>
         <div>
+          <span>Chassis number (optional)</span>
+          <strong data-testid="enquiry-chassis">
+            {enquiry.chassisNumber || "Not added"}
+          </strong>
+        </div>
+        <div>
           <span>Department</span>
           <strong>{departmentLabel(enquiry)}</strong>
         </div>
@@ -451,25 +460,16 @@ function EnquiryDetail({
             Customer has been asked to visit {enquiry.workshopName ?? session.business}.
           </span>
         ) : null}
-        {enquiry.status === "Accepted" ? (
-          <button
-            type="button"
-            className="mw-dealer-btn is-small"
-            onClick={() =>
-              run(
-                markVehicleReceived(session.partnerId, enquiry.id),
-                "Vehicle marked as received. The checklist is ready.",
-              )
-            }
-            data-testid="enquiry-receive"
-          >
-            <Truck size={14} /> Mark vehicle received
-          </button>
-        ) : null}
       </div>
+
+      <ChassisEditor enquiry={enquiry} session={session} run={run} />
 
       {enquiry.status === "New" ? (
         <AcceptPanel enquiry={enquiry} session={session} run={run} />
+      ) : null}
+
+      {enquiry.status === "Accepted" ? (
+        <HandoverPanel enquiry={enquiry} session={session} run={run} onDone={onDone} />
       ) : null}
 
       {enquiry.assignment ? (
@@ -676,6 +676,155 @@ function AcceptPanel({
       >
         <CheckCircle2 size={15} /> Accept &amp; assign
       </button>
+    </div>
+  );
+}
+
+/** Optional chassis number, editable at any stage of the job card. */
+function ChassisEditor({
+  enquiry,
+  session,
+  run,
+}: {
+  enquiry: WorkshopEnquiry;
+  session: PartnerSession;
+  run: (result: EnquiryResult, message: string) => void;
+}) {
+  const [value, setValue] = useState(enquiry.chassisNumber);
+
+  return (
+    <div className="mw-enq-chassis-row" data-testid="enquiry-chassis-editor">
+      <label className="mw-dealer-field">
+        <span>Chassis number (optional)</span>
+        <input
+          value={value}
+          onChange={(event) => setValue(event.target.value)}
+          maxLength={30}
+          placeholder="Leave blank if the customer does not have it"
+          data-testid="enquiry-chassis-input"
+        />
+      </label>
+      <button
+        type="button"
+        className="mw-dealer-btn is-small"
+        onClick={() =>
+          run(setChassisNumber(session.partnerId, enquiry.id, value), "Chassis number saved.")
+        }
+        data-testid="enquiry-chassis-save"
+      >
+        Save chassis
+      </button>
+    </div>
+  );
+}
+
+/**
+ * Step 1 of the job card: the workshop takes the vehicle, the server sends a
+ * handover OTP to the customer, and the workshop enters it to lock the vehicle.
+ */
+function HandoverPanel({
+  enquiry,
+  session,
+  run,
+  onDone,
+}: {
+  enquiry: WorkshopEnquiry;
+  session: PartnerSession;
+  run: (result: EnquiryResult, message: string) => void;
+  onDone: (message: string) => void;
+}) {
+  const [otp, setOtp] = useState("");
+  const [busy, setBusy] = useState(false);
+  const sent = Boolean(enquiry.handover.otpSentAt);
+
+  const take = async () => {
+    setBusy(true);
+    run(
+      await requestHandoverOtp(session.partnerId, enquiry.id),
+      "Handover OTP sent to the customer. Ask for the 4-digit code to take the vehicle.",
+    );
+    setBusy(false);
+  };
+
+  const verify = async () => {
+    setBusy(true);
+    const result = await verifyHandoverOtp(session.partnerId, enquiry.id, otp);
+    setBusy(false);
+    if (!result.ok) {
+      run(result, "");
+      return;
+    }
+    onDone("Handover OTP verified. Vehicle locked and the checklist is ready.");
+  };
+
+  return (
+    <div className="mw-enq-accept" data-testid="enquiry-handover-panel">
+      <div className="mw-enq-section-head">
+        <div>
+          <span className="mw-enq-section-kicker">Step 1 · Handover OTP</span>
+          <h3>{sent ? "Enter the customer's OTP to lock the vehicle" : "Take the vehicle"}</h3>
+        </div>
+        <span className={`mw-dealer-chip ${sent ? "is-progress" : "is-pending"}`}>
+          <KeyRound size={12} /> {sent ? "OTP sent" : "Vehicle not locked"}
+        </span>
+      </div>
+
+      {sent ? (
+        <>
+          <p className="mw-dealer-field-hint">
+            A 4-digit handover OTP was sent to {enquiry.customerName} on {enquiry.mobile}. The
+            vehicle stays unlocked until you enter it. The job starts only after the 80% payment.
+          </p>
+          <div className="mw-enq-otp-row">
+            <label className="mw-dealer-field">
+              <span>Handover OTP</span>
+              <input
+                value={otp}
+                onChange={(event) => setOtp(event.target.value.replace(/\D/g, "").slice(0, 4))}
+                inputMode="numeric"
+                maxLength={4}
+                placeholder="4-digit OTP"
+                autoComplete="one-time-code"
+                data-testid="enquiry-handover-otp-input"
+              />
+            </label>
+            <button
+              type="button"
+              className="mw-dealer-btn is-primary"
+              disabled={otp.length !== 4 || busy}
+              onClick={() => void verify()}
+              data-testid="enquiry-verify-handover-otp"
+            >
+              <LockKeyhole size={15} /> Verify OTP &amp; lock vehicle
+            </button>
+            <button
+              type="button"
+              className="mw-dealer-btn is-small"
+              disabled={busy}
+              onClick={() => void take()}
+              data-testid="enquiry-resend-handover-otp"
+            >
+              Resend OTP
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          <p className="mw-dealer-field-hint">
+            Taking the vehicle sends a 4-digit OTP to {enquiry.customerName}. Enter that code here
+            to lock the vehicle to this job.
+          </p>
+          <button
+            type="button"
+            className="mw-dealer-btn is-primary"
+            disabled={busy}
+            onClick={() => void take()}
+            data-testid="enquiry-take-vehicle"
+          >
+            <Truck size={15} /> {busy ? "Sending OTP…" : "Take Vehicle"}
+          </button>
+        </>
+      )}
     </div>
   );
 }
@@ -1109,14 +1258,20 @@ function ApprovalPanel({
       <div className="mw-enq-paid" data-testid="enquiry-paid">
         <BadgeCheck size={24} />
         <div>
-          <span className="mw-enq-section-kicker">Online payment verified</span>
+          <span className="mw-enq-section-kicker">80% advance verified · job started</span>
           <h3>Vehicle Received for Service</h3>
           <p>
             {rupees(enquiry.payment.amount ?? lockedAmount)}{" "}
             {enquiry.payment.provider === "Preview"
               ? "was completed in the preview checkout (no real money charged)."
               : "was paid online through Razorpay."}{" "}
-            The customer has been notified that the vehicle is received for service.
+            Work can start now. {
+              paymentSplit(lockedAmount).balance > 0
+                ? `The last ${rupees(
+                    enquiry.payment.balanceAmount ?? paymentSplit(lockedAmount).balance,
+                  )} (20%) is paid after the completion OTP.`
+                : "There is no balance to collect on this job."
+            }
           </p>
           <dl className="mw-enq-payment-meta">
             <div>
@@ -1128,7 +1283,7 @@ function ApprovalPanel({
               <dd>{enquiry.payment.orderId ?? "—"}</dd>
             </div>
             <div>
-              <dt>Paid</dt>
+              <dt>Advance paid</dt>
               <dd>
                 {enquiry.payment.paidAt
                   ? new Date(enquiry.payment.paidAt).toLocaleString("en-IN", {
@@ -1138,6 +1293,16 @@ function ApprovalPanel({
                       minute: "2-digit",
                     })
                   : "—"}
+              </dd>
+            </div>
+            <div>
+              <dt>20% balance</dt>
+              <dd data-testid="enquiry-balance-status">
+                {enquiry.payment.balanceStatus === "Paid"
+                  ? `${rupees(enquiry.payment.balanceAmount ?? paymentSplit(lockedAmount).balance)} paid`
+                  : `${rupees(
+                      enquiry.payment.balanceAmount ?? paymentSplit(lockedAmount).balance,
+                    )} pending`}
               </dd>
             </div>
           </dl>
@@ -1229,10 +1394,12 @@ function ApprovalPanel({
       <div className="mw-enq-approval is-locked" data-testid="enquiry-awaiting-payment">
         <LockKeyhole size={20} />
         <div>
-          <h3>Estimate locked — awaiting prepaid payment</h3>
+          <h3>Estimate locked — waiting for the 80% advance</h3>
           <p>
-            The customer must pay {rupees(lockedAmount)} online through Razorpay. Do not collect
-            cash or accept any offline payment.
+            The customer pays {rupees(paymentSplit(lockedAmount).advance)} (80% of ₹
+            {lockedAmount.toLocaleString("en-IN")}) online through Razorpay. The job starts after
+            that payment, and the last {rupees(paymentSplit(lockedAmount).balance)} is collected
+            after the completion OTP. Do not collect cash or accept any offline payment.
           </p>
           <p className="mw-enq-prepaid-notice">
             <ShieldCheck size={14} /> {PREPAID_ONLY_NOTICE}

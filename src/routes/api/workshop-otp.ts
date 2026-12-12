@@ -18,13 +18,13 @@ const schema = z.union([
   z.object({
     action: z.literal("issue"),
     enquiryId: z.string().trim().min(3).max(40),
-    purpose: z.enum(["approval", "final"]),
+    purpose: z.enum(["handover", "approval", "final"]),
     mobile: z.string().trim().min(8).max(20),
   }),
   z.object({
     action: z.literal("verify"),
     enquiryId: z.string().trim().min(3).max(40),
-    purpose: z.enum(["approval", "final"]),
+    purpose: z.enum(["handover", "approval", "final"]),
     code: z.string().trim().min(1).max(10),
   }),
 ]);

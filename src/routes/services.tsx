@@ -45,6 +45,7 @@ import {
   fastestServiceLeaderboard,
   isSameDay,
   serviceDefinition,
+  workshopProfile,
   workshopsForService,
   type LeaderboardRow,
 } from "@/lib/workshop-services";
@@ -68,11 +69,15 @@ export const Route = createFileRoute("/services")({
     const cat = search["cat"];
     const dept = search["dept"];
     const diagnosis = search["diagnosis"];
+    const workshop = search["workshop"];
     return {
       view: view === "departments" || view === "form" || view === "done" ? view : undefined,
       cat: isCategoryId(cat) ? cat : undefined,
       dept: isWorkshopDepartment(dept) ? dept : undefined,
       diagnosis: typeof diagnosis === "string" && diagnosis.trim() ? diagnosis.trim() : undefined,
+      // A booking started from a workshop profile carries that workshop along.
+      workshop:
+        typeof workshop === "string" && workshop.trim() ? workshop.trim().slice(0, 40) : undefined,
     };
   },
   head: () => ({
@@ -115,6 +120,8 @@ type ServiceSearch = {
   cat?: BuyCategoryId | undefined;
   dept?: WorkshopDepartmentId | undefined;
   diagnosis?: string | undefined;
+  /** Set by the Book Service button on a workshop profile. */
+  workshop?: string | undefined;
 };
 
 const DEPARTMENT_ICON = {
@@ -223,7 +230,11 @@ type Submission = {
 
 function Page() {
   const navigate = useNavigate();
-  const { view, cat, dept, diagnosis } = Route.useSearch();
+  const { view, cat, dept, diagnosis, workshop } = Route.useSearch();
+  const bookedWorkshop = workshop ? workshopProfile(workshop) : null;
+  /** Keep the profile booking attached across every step of the flow. */
+  const withWorkshop = (search: ServiceSearch): ServiceSearch =>
+    workshop ? { ...search, workshop } : search;
   const aiDiagnosis: AiDiagnosis | null = diagnosis
     ? listDiagnoses().find((item) => item.id === diagnosis) ?? null
     : null;
@@ -303,13 +314,16 @@ function Page() {
   const pickCategory = (id: BuyCategoryId) => {
     resetFlowState();
     pendingScroll.current = "service-departments";
-    navigate({ to: "/services", search: { view: "departments", cat: id } });
+    navigate({ to: "/services", search: withWorkshop({ view: "departments", cat: id }) });
   };
 
   const pickDepartment = (id: WorkshopDepartmentId) => {
     if (!category) return;
     pendingScroll.current = "service-form";
-    navigate({ to: "/services", search: { view: "form", cat: category.id, dept: id } });
+    navigate({
+      to: "/services",
+      search: withWorkshop({ view: "form", cat: category.id, dept: id }),
+    });
   };
 
   const backToCategories = () => {
@@ -322,7 +336,10 @@ function Page() {
     setError(null);
     if (!category) return;
     pendingScroll.current = "service-departments";
-    navigate({ to: "/services", search: { view: "departments", cat: category.id } });
+    navigate({
+      to: "/services",
+      search: withWorkshop({ view: "departments", cat: category.id }),
+    });
   };
 
   const addPhotos = async (files: FileList | null) => {
@@ -406,6 +423,10 @@ function Page() {
       department: department.id,
       serviceType,
       vehicleNumber,
+      chassisNumber: value("chassisNumber"),
+      partnerId: bookedWorkshop?.partnerId,
+      workshopName: bookedWorkshop?.name,
+      workshopMobile: undefined,
       vehicle,
       brand: safeBrand,
       model,
@@ -482,7 +503,7 @@ function Page() {
     pendingScroll.current = "service-done";
     navigate({
       to: "/services",
-      search: { view: "done", cat: activeCategory.id, dept: department.id },
+      search: withWorkshop({ view: "done", cat: activeCategory.id, dept: department.id }),
     });
   };
 
@@ -748,6 +769,16 @@ function Page() {
                 ) : null}
 
                 <div className="mw-sell-fields">
+                  {bookedWorkshop ? (
+                    <div className="mw-sell-field mw-sell-field--full" data-testid="booking-workshop">
+                      <span className="mw-sell-field-label">Booking with</span>
+                      <p className="mw-sell-form-note">
+                        <strong>{bookedWorkshop.name}</strong> ({bookedWorkshop.city}). This job goes
+                        straight to their desk after you submit.
+                      </p>
+                    </div>
+                  ) : null}
+
                   <label className="mw-sell-field mw-sell-field--full">
                     <span className="mw-sell-field-label">Vehicle Number *</span>
                     <input
@@ -758,6 +789,20 @@ function Page() {
                       maxLength={15}
                       placeholder="MH12AB4521"
                       data-testid="service-vehicle-number"
+                    />
+                  </label>
+
+                  <label className="mw-sell-field mw-sell-field--full">
+                    <span className="mw-sell-field-label">
+                      Chassis Number <small>— optional</small>
+                    </span>
+                    <input
+                      className="mw-sell-input"
+                      type="text"
+                      name="chassisNumber"
+                      maxLength={30}
+                      placeholder="Leave blank if you do not have it"
+                      data-testid="service-chassis-number"
                     />
                   </label>
 
