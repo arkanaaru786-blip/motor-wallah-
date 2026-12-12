@@ -13,6 +13,7 @@ import {
   MapPin,
   MessageCircle,
   PackageCheck,
+  Percent,
   Phone,
   Radio,
   ShieldCheck,
@@ -35,15 +36,19 @@ import { payPrepaid } from "@/lib/razorpay-checkout";
 import { PHONE_DISPLAY, PHONE_HREF, whatsappLink } from "@/lib/site";
 import {
   approveEnquiryEstimate,
+  balanceDue as enquiryBalanceDue,
   CUSTOMER_STATUS_LABEL,
   confirmEnquiryPayment,
   enquiryStageIndex,
   estimateTotals,
+  finalBill,
   findEnquiryByTracking,
   OTP_SENT_MARKER,
   paymentSplit,
   PREPAID_ONLY_NOTICE,
   rejectEnquiryEstimate,
+  requestLabourDiscount,
+  respondExtraPart,
   shareFinalOtp,
   VEHICLE_READY_NOTICE,
   WORKSHOP_DEPARTMENTS,
@@ -443,6 +448,9 @@ function CustomerEnquiryCard({
   const [reporting, setReporting] = useState(false);
   const [inspected, setInspected] = useState(false);
   const [sharingOtp, setSharingOtp] = useState(false);
+  const [discountMode, setDiscountMode] = useState<"percent" | "fixed">("percent");
+  const [discountValue, setDiscountValue] = useState("");
+  const [discountNote, setDiscountNote] = useState("");
   const [dispute, setDispute] = useState<WorkshopDispute | null>(() =>
     findDisputeForEnquiry(enquiry.id),
   );
@@ -452,7 +460,8 @@ function CustomerEnquiryCard({
   const sent = Boolean(enquiry.checklist.sentAt);
   const lockedAmount = enquiry.approval.lockedTotal ?? totals.total;
   const split = paymentSplit(lockedAmount);
-  const balanceDue = enquiry.payment.balanceAmount ?? split.balance;
+  const bill = finalBill(enquiry);
+  const balanceDue = enquiryBalanceDue(enquiry);
   const assignedPhone =
     enquiry.assignment?.mode === "pickup" ? enquiry.assignment.employeeMobile : null;
   const workshopPhone = enquiry.workshopMobile ?? enquiry.assignment?.employeeMobile ?? null;
@@ -478,6 +487,24 @@ function CustomerEnquiryCard({
     applyResult(
       rejectEnquiryEstimate(enquiry.id, enquiry.mobile),
       "Estimate rejected. The workshop has been informed.",
+    );
+
+  const decideExtra = (partId: string, decision: "approve" | "reject") =>
+    applyResult(
+      respondExtraPart(enquiry.id, enquiry.mobile, partId, decision),
+      decision === "approve"
+        ? "Extra part approved. It is added to your final 20% bill. No payment now."
+        : "Extra part rejected. The workshop has been informed.",
+    );
+
+  const askDiscount = () =>
+    applyResult(
+      requestLabourDiscount(enquiry.id, enquiry.mobile, {
+        mode: discountMode,
+        value: Number(discountValue),
+        note: discountNote,
+      }),
+      "Discount request sent. The workshop will accept or reject it.",
     );
 
   const pay = async (kind: "advance" | "balance" = "advance") => {
@@ -770,6 +797,157 @@ function CustomerEnquiryCard({
               <dd>{rupees(totals.total)}</dd>
             </div>
           </dl>
+
+          {enquiry.extraParts.length > 0 ? (
+            <div className="mw-trk-extra-list" data-testid="track-extra-parts">
+              <p className="mw-trk-estimate-label">Extra parts requested by the workshop</p>
+              {enquiry.extraParts.map((part) => (
+                <article
+                  key={part.id}
+                  className="mw-trk-extra"
+                  data-status={part.status}
+                  data-testid={`track-extra-${part.id}`}
+                >
+                  <div className="mw-trk-extra-head">
+                    <strong>{part.name}</strong>
+                    <span className={`mw-trk-extra-chip is-${part.status.toLowerCase()}`}>
+                      {part.status}
+                    </span>
+                  </div>
+                  <p>
+                    Parts {rupees(part.cost)} · Labour {rupees(part.labour)} · Total{" "}
+                    {rupees(part.cost + part.labour)}
+                  </p>
+                  <p className="mw-trk-extra-reason">{part.reason}</p>
+                  {part.explanation ? (
+                    <p className="mw-trk-extra-why">Workshop says: {part.explanation}</p>
+                  ) : null}
+                  {part.status === "Pending" ? (
+                    <div className="mw-trk-extra-actions">
+                      <button
+                        type="button"
+                        className="mw-trk-approve-btn"
+                        onClick={() => decideExtra(part.id, "approve")}
+                        data-testid={`track-extra-approve-${part.id}`}
+                      >
+                        <CheckCircle2 size={14} /> Approve
+                      </button>
+                      <button
+                        type="button"
+                        className="mw-trk-reject-btn"
+                        onClick={() => decideExtra(part.id, "reject")}
+                        data-testid={`track-extra-reject-${part.id}`}
+                      >
+                        <XCircle size={14} /> Reject
+                      </button>
+                    </div>
+                  ) : part.status === "Approved" ? (
+                    <small>Added to your final 20% bill. Nothing is charged now.</small>
+                  ) : (
+                    <small>Rejected. The workshop can ask again with an explanation.</small>
+                  )}
+                </article>
+              ))}
+            </div>
+          ) : null}
+
+          {enquiry.extraParts.some((part) => part.status === "Approved") ||
+          enquiry.discountRequest?.status === "Accepted" ? (
+            <dl className="mw-trk-estimate-total mw-trk-final-bill" data-testid="track-final-bill">
+              <div>
+                <dt>Original labour</dt>
+                <dd>{rupees(bill.originalLabour)}</dd>
+              </div>
+              <div className="is-discount">
+                <dt>Labour discount</dt>
+                <dd>− {rupees(bill.discount)}</dd>
+              </div>
+              <div className="is-total">
+                <dt>New labour total</dt>
+                <dd data-testid="track-new-labour">{rupees(bill.newLabour)}</dd>
+              </div>
+              <div>
+                <dt>Parts (unchanged)</dt>
+                <dd>{rupees(bill.parts + bill.extraPartsCost)}</dd>
+              </div>
+              <div className="is-total">
+                <dt>Final bill total</dt>
+                <dd data-testid="track-final-total">{rupees(bill.total)}</dd>
+              </div>
+              <div>
+                <dt>80% advance paid</dt>
+                <dd>{rupees(enquiry.payment.advanceAmount ?? 0)}</dd>
+              </div>
+              <div className="is-total">
+                <dt>Balance in final bill</dt>
+                <dd>{rupees(balanceDue)}</dd>
+              </div>
+            </dl>
+          ) : null}
+
+          {sent &&
+          enquiry.payment.balanceStatus !== "Paid" &&
+          enquiry.status !== "Rejected" &&
+          enquiry.status !== "Cancelled" ? (
+            <div className="mw-trk-discount" data-testid="track-discount">
+              <p className="mw-trk-estimate-label">
+                <Percent size={13} /> Labour-only discount
+              </p>
+              {enquiry.discountRequest ? (
+                <p data-testid="track-discount-status">
+                  {enquiry.discountRequest.mode === "percent"
+                    ? `${enquiry.discountRequest.value}% off labour`
+                    : `${rupees(enquiry.discountRequest.value)} off labour`}{" "}
+                  · {rupees(enquiry.discountRequest.amount)} ·{" "}
+                  {enquiry.discountRequest.status === "Pending"
+                    ? "waiting for the workshop"
+                    : enquiry.discountRequest.status === "Accepted"
+                      ? "accepted on labour only"
+                      : "rejected by the workshop"}
+                </p>
+              ) : null}
+              {!enquiry.discountRequest || enquiry.discountRequest.status === "Rejected" ? (
+                <div className="mw-trk-discount-form">
+                  <select
+                    value={discountMode}
+                    onChange={(event) =>
+                      setDiscountMode(event.target.value as "percent" | "fixed")
+                    }
+                    aria-label="Discount type"
+                    data-testid="track-discount-mode"
+                  >
+                    <option value="percent">Percentage %</option>
+                    <option value="fixed">Fixed ₹</option>
+                  </select>
+                  <input
+                    value={discountValue}
+                    onChange={(event) => setDiscountValue(event.target.value)}
+                    inputMode="decimal"
+                    placeholder={discountMode === "percent" ? "e.g. 10" : "e.g. 500"}
+                    aria-label="Discount value"
+                    data-testid="track-discount-value"
+                  />
+                  <input
+                    value={discountNote}
+                    onChange={(event) => setDiscountNote(event.target.value)}
+                    maxLength={300}
+                    placeholder="Reason (optional)"
+                    aria-label="Discount reason"
+                    data-testid="track-discount-note"
+                  />
+                  <button
+                    type="button"
+                    className="mw-trk-approve-btn"
+                    onClick={askDiscount}
+                    data-testid="track-discount-send"
+                  >
+                    <Percent size={14} /> Request discount
+                  </button>
+                </div>
+              ) : null}
+              <small>The discount applies to labour only. The parts cost never changes.</small>
+            </div>
+          ) : null}
 
           {enquiry.checklist.notes ? (
             <p className="mw-trk-estimate-note">{enquiry.checklist.notes}</p>

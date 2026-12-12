@@ -38,10 +38,15 @@ import {
   allWorkshopEnquiries,
   addReplaceItem,
   ENQUIRY_CHIP,
+  balanceDue,
   estimateTotals,
+  finalBill,
   markReadyForDelivery,
   MW_AUTO_PARTS,
   paymentSplit,
+  reRequestExtraPart,
+  requestExtraPart,
+  respondLabourDiscount,
   removeEnquiryLine,
   requestHandoverOtp,
   sendEstimate,
@@ -527,6 +532,10 @@ function EnquiryDetail({
       ) : null}
 
       <ApprovalPanel enquiry={enquiry} session={session} run={run} onDone={onDone} />
+
+      {enquiry.payment.status === "Paid" ? (
+        <ExtrasPanel enquiry={enquiry} session={session} run={run} onDone={onDone} />
+      ) : null}
 
       <DeliveryPanel enquiry={enquiry} session={session} run={run} onDone={onDone} />
 
@@ -1252,6 +1261,7 @@ function ApprovalPanel({
     run(await action, message);
   };
   const lockedAmount = enquiry.approval.lockedTotal ?? estimateTotals(enquiry).total;
+  const balance = balanceDue(enquiry);
 
   if (enquiry.payment.status === "Paid") {
     return (
@@ -1266,10 +1276,8 @@ function ApprovalPanel({
               ? "was completed in the preview checkout (no real money charged)."
               : "was paid online through Razorpay."}{" "}
             Work can start now. {
-              paymentSplit(lockedAmount).balance > 0
-                ? `The last ${rupees(
-                    enquiry.payment.balanceAmount ?? paymentSplit(lockedAmount).balance,
-                  )} (20%) is paid after the completion OTP.`
+              balance > 0
+                ? `The last ${rupees(balance)} (20%) is paid after the completion OTP. Extra parts approved by the customer are added to that final bill.`
                 : "There is no balance to collect on this job."
             }
           </p>
@@ -1299,10 +1307,8 @@ function ApprovalPanel({
               <dt>20% balance</dt>
               <dd data-testid="enquiry-balance-status">
                 {enquiry.payment.balanceStatus === "Paid"
-                  ? `${rupees(enquiry.payment.balanceAmount ?? paymentSplit(lockedAmount).balance)} paid`
-                  : `${rupees(
-                      enquiry.payment.balanceAmount ?? paymentSplit(lockedAmount).balance,
-                    )} pending`}
+                  ? `${rupees(balance)} paid`
+                  : `${rupees(balance)} pending`}
               </dd>
             </div>
           </dl>
@@ -1686,6 +1692,293 @@ function DeliveryPanel({
               Waiting for {enquiry.customerName} to inspect the vehicle and tap Share Final OTP on
               Track Service.
             </p>
+          )}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/* -------------------------------------- extra parts & labour discount */
+
+const EXTRA_CHIP: Record<string, string> = {
+  Pending: "is-pending",
+  Approved: "is-delivered",
+  Rejected: "is-cancelled",
+};
+
+/**
+ * Extra work found after the handover, plus the customer's labour-only
+ * discount ask. An approved part is not charged now; it joins the final 20%.
+ */
+function ExtrasPanel({
+  enquiry,
+  session,
+  run,
+  onDone,
+}: {
+  enquiry: WorkshopEnquiry;
+  session: PartnerSession;
+  run: (result: EnquiryResult, message: string) => void;
+  onDone: (message: string) => void;
+}) {
+  const [showForm, setShowForm] = useState(false);
+  const [name, setName] = useState("");
+  const [cost, setCost] = useState("");
+  const [labour, setLabour] = useState("");
+  const [reason, setReason] = useState("");
+  const [explainingId, setExplainingId] = useState<string | null>(null);
+  const [explanation, setExplanation] = useState("");
+
+  const live = enquiry.status === "Paid" || enquiry.status === "Ready for Delivery";
+  const bill = finalBill(enquiry);
+  const request = enquiry.discountRequest;
+
+  const submit = () => {
+    const result = requestExtraPart(session.partnerId, enquiry.id, {
+      name,
+      cost: Number(cost),
+      labour: Number(labour),
+      reason,
+    });
+    if (!result.ok) {
+      run(result, "");
+      return;
+    }
+    setName("");
+    setCost("");
+    setLabour("");
+    setReason("");
+    setShowForm(false);
+    onDone("Extra part sent to the customer for approval. It is billed with the final 20%.");
+  };
+
+  const askAgain = (partId: string) => {
+    const result = reRequestExtraPart(session.partnerId, enquiry.id, partId, explanation);
+    if (!result.ok) {
+      run(result, "");
+      return;
+    }
+    setExplainingId(null);
+    setExplanation("");
+    onDone("Request sent again with your explanation. The customer sees a new alert.");
+  };
+
+  return (
+    <div className="mw-enq-accept" data-testid="enquiry-extras">
+      <div className="mw-enq-section-head">
+        <div>
+          <span className="mw-enq-section-kicker">Extra parts &amp; labour discount</span>
+          <h3>Requests after the advance</h3>
+        </div>
+        <span className={`mw-dealer-chip ${bill.pendingExtraParts > 0 || bill.pendingDiscount ? "is-pending" : "is-ready"}`}>
+          <Package size={12} />{" "}
+          {bill.pendingExtraParts + (bill.pendingDiscount ? 1 : 0)} waiting
+        </span>
+      </div>
+
+      <p className="mw-dealer-field-hint">
+        Nothing is charged when the customer approves an extra part. The part cost and its labour
+        join the final 20% bill. A labour discount never touches the parts cost.
+      </p>
+
+      <dl className="mw-enq-extra-bill" data-testid="enquiry-final-bill">
+        <div>
+          <dt>Original labour</dt>
+          <dd>{rupees(bill.originalLabour)}</dd>
+        </div>
+        <div className="is-discount">
+          <dt>Labour discount {bill.discountSource === "customer" ? "(customer ask)" : ""}</dt>
+          <dd>− {rupees(bill.discount)}</dd>
+        </div>
+        <div className="is-total">
+          <dt>New labour total</dt>
+          <dd>{rupees(bill.newLabour)}</dd>
+        </div>
+        <div>
+          <dt>Parts (unchanged)</dt>
+          <dd>{rupees(bill.parts)}</dd>
+        </div>
+        <div>
+          <dt>Approved extra parts</dt>
+          <dd>{rupees(bill.extraPartsCost)}</dd>
+        </div>
+        <div className="is-total">
+          <dt>Final bill total</dt>
+          <dd>{rupees(bill.total)}</dd>
+        </div>
+        <div>
+          <dt>80% advance paid</dt>
+          <dd>{rupees(enquiry.payment.advanceAmount ?? 0)}</dd>
+        </div>
+        <div className="is-total">
+          <dt>Balance in final 20%</dt>
+          <dd data-testid="enquiry-final-balance">{rupees(balanceDue(enquiry))}</dd>
+        </div>
+      </dl>
+
+      {enquiry.extraParts.length === 0 ? (
+        <p className="mw-dealer-empty">No extra parts requested yet.</p>
+      ) : (
+        <ul className="mw-enq-locked-list" data-testid="enquiry-extra-list">
+          {enquiry.extraParts.map((part) => (
+            <li key={part.id} className="mw-enq-extra-item" data-testid={`enquiry-extra-${part.id}`}>
+              <div>
+                <span>
+                  {part.name} · parts {rupees(part.cost)} · labour {rupees(part.labour)}
+                </span>
+                <small>{part.reason}</small>
+                {part.explanation ? <small>Asked again: {part.explanation}</small> : null}
+                {part.rejectionReason ? <small>Rejected: {part.rejectionReason}</small> : null}
+              </div>
+              <span className={`mw-dealer-chip ${EXTRA_CHIP[part.status] ?? "is-pending"}`}>
+                {part.status}
+              </span>
+              {part.status === "Rejected" && live ? (
+                explainingId === part.id ? (
+                  <div className="mw-enq-extra-form">
+                    <input
+                      value={explanation}
+                      onChange={(event) => setExplanation(event.target.value)}
+                      maxLength={300}
+                      placeholder="Why this part is important"
+                      data-testid={`enquiry-extra-explanation-${part.id}`}
+                    />
+                    <button
+                      type="button"
+                      className="mw-dealer-btn is-primary is-small"
+                      onClick={() => askAgain(part.id)}
+                      data-testid={`enquiry-extra-resend-${part.id}`}
+                    >
+                      <Send size={13} /> Send again
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    className="mw-dealer-btn is-small"
+                    onClick={() => {
+                      setExplainingId(part.id);
+                      setExplanation(part.explanation);
+                    }}
+                    data-testid={`enquiry-extra-rerequest-${part.id}`}
+                  >
+                    Re-Request with Explanation
+                  </button>
+                )
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {live ? (
+        showForm ? (
+          <div className="mw-enq-extra-form" data-testid="enquiry-extra-form">
+            <input
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              placeholder="Part name"
+              aria-label="Extra part name"
+              data-testid="enquiry-extra-name"
+            />
+            <input
+              value={cost}
+              onChange={(event) => setCost(event.target.value)}
+              inputMode="numeric"
+              placeholder="Part cost ₹"
+              aria-label="Extra part cost"
+              data-testid="enquiry-extra-cost"
+            />
+            <input
+              value={labour}
+              onChange={(event) => setLabour(event.target.value)}
+              inputMode="numeric"
+              placeholder="Labour ₹"
+              aria-label="Extra part labour"
+              data-testid="enquiry-extra-labour"
+            />
+            <input
+              value={reason}
+              onChange={(event) => setReason(event.target.value)}
+              placeholder="Reason for the customer"
+              aria-label="Extra part reason"
+              maxLength={300}
+              data-testid="enquiry-extra-reason"
+            />
+            <button
+              type="button"
+              className="mw-dealer-btn is-primary is-small"
+              onClick={submit}
+              data-testid="enquiry-extra-send"
+            >
+              <Send size={13} /> Send to customer
+            </button>
+            <button
+              type="button"
+              className="mw-dealer-btn is-small"
+              onClick={() => setShowForm(false)}
+            >
+              Cancel
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            className="mw-dealer-btn is-primary is-small"
+            onClick={() => setShowForm(true)}
+            data-testid="enquiry-extra-open"
+          >
+            <Plus size={13} /> Request Extra Part
+          </button>
+        )
+      ) : null}
+
+      {request ? (
+        <div className="mw-enq-discount-request" data-testid="enquiry-discount-request">
+          <div>
+            <span className="mw-enq-section-kicker">Customer discount request</span>
+            <p>
+              {request.mode === "percent"
+                ? `${request.value}% off labour`
+                : `${rupees(request.value)} off labour`}{" "}
+              · {rupees(request.amount)} on labour only
+            </p>
+            {request.note ? <small>{request.note}</small> : null}
+          </div>
+          {request.status === "Pending" && live ? (
+            <div className="mw-enq-otp-row">
+              <button
+                type="button"
+                className="mw-dealer-btn is-primary is-small"
+                onClick={() =>
+                  run(
+                    respondLabourDiscount(session.partnerId, enquiry.id, "accept"),
+                    "Discount accepted on labour only. The final bill is updated.",
+                  )
+                }
+                data-testid="enquiry-discount-accept"
+              >
+                <CheckCircle2 size={13} /> Accept
+              </button>
+              <button
+                type="button"
+                className="mw-dealer-btn is-small is-danger"
+                onClick={() =>
+                  run(
+                    respondLabourDiscount(session.partnerId, enquiry.id, "reject"),
+                    "Discount request rejected.",
+                  )
+                }
+                data-testid="enquiry-discount-reject"
+              >
+                <XCircle size={13} /> Reject
+              </button>
+            </div>
+          ) : (
+            <span className={`mw-dealer-chip ${request.status === "Accepted" ? "is-delivered" : "is-cancelled"}`}>
+              {request.status}
+            </span>
           )}
         </div>
       ) : null}

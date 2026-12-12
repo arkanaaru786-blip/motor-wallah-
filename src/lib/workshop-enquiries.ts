@@ -243,6 +243,46 @@ export type EnquiryDelivery = {
 };
 
 /**
+ * Extra work found after the job started. The workshop asks, the customer
+ * approves or rejects, and an approved part is billed with the final 20%.
+ */
+export type ExtraPartStatus = "Pending" | "Approved" | "Rejected";
+
+export type ExtraPartRequest = {
+  id: string;
+  name: string;
+  /** Part cost in rupees. Added to the final bill only after approval. */
+  cost: number;
+  /** Labour to fit the part. The labour-only discount also covers this. */
+  labour: number;
+  reason: string;
+  status: ExtraPartStatus;
+  requestedAt: string;
+  respondedAt: string | null;
+  /** Customer's note when the request is rejected. */
+  rejectionReason: string;
+  /** Workshop's explanation when it asks again after a rejection. */
+  explanation: string;
+  reRequestCount: number;
+};
+
+export type DiscountMode = "percent" | "fixed";
+
+/** Customer's labour-only discount ask, answered by the workshop. */
+export type DiscountRequest = {
+  mode: DiscountMode;
+  /** Percent (1–100) or a fixed rupee amount, as the customer typed it. */
+  value: number;
+  /** Rupees off the labour charges, worked out when the request was made. */
+  amount: number;
+  note: string;
+  requestedAt: string;
+  status: "Pending" | "Accepted" | "Rejected";
+  respondedAt: string | null;
+  responseNote: string;
+};
+
+/**
  * OTPs are generated, hashed and verified on the server now (see
  * `src/lib/server/otp.ts` and `POST /api/workshop-otp`). This marker is stored
  * in the record instead of a code when the code went out by SMS.
@@ -345,6 +385,10 @@ export type WorkshopEnquiry = {
   approval: EnquiryApproval;
   payment: EnquiryPayment;
   delivery: EnquiryDelivery;
+  /** Extra parts found after the handover, billed with the final 20%. */
+  extraParts: ExtraPartRequest[];
+  /** Last labour-only discount ask from the customer. */
+  discountRequest: DiscountRequest | null;
   timeline: EnquiryTimeline[];
   createdAt: string;
   updatedAt: string;
@@ -401,6 +445,8 @@ function normaliseEnquiry(row: WorkshopEnquiry): WorkshopEnquiry {
     delivery: { ...emptyDelivery(), ...(row.delivery ?? {}) },
     handover: { ...emptyHandover(), ...(row.handover ?? {}) },
     chassisNumber: typeof row.chassisNumber === "string" ? row.chassisNumber : "",
+    extraParts: Array.isArray(row.extraParts) ? row.extraParts : [],
+    discountRequest: row.discountRequest ?? null,
     // Jobs paid before the 80/20 split: treat the old full amount as the advance.
     payment:
       row.payment?.status === "Paid" && (row.payment.advanceAmount ?? null) === null
@@ -547,6 +593,8 @@ export function createWorkshopEnquiry(input: NewEnquiryInput): CreateEnquiryResu
     approval: emptyApproval(),
     payment: emptyPayment(),
     delivery: emptyDelivery(),
+    extraParts: [],
+    discountRequest: null,
     timeline: [{ status: "New", at: now }],
     createdAt: now,
     updatedAt: now,
@@ -864,6 +912,281 @@ export function estimateTotals(enquiry: WorkshopEnquiry) {
   return { labour, parts, discount, total: labour - discount + parts };
 }
 
+/* ------------------------------------------- extra parts & labour discount */
+
+/**
+ * The final bill adds approved extra parts to the last 20%. The discount is
+ * taken from labour only, so the parts money never changes.
+ */
+export function finalBill(enquiry: WorkshopEnquiry) {
+  const base = estimateTotals(enquiry);
+  const approved = (enquiry.extraParts ?? []).filter((item) => item.status === "Approved");
+  const extraPartsCost = approved.reduce((sum, item) => sum + Math.max(0, Math.round(item.cost)), 0);
+  const extraLabour = approved.reduce((sum, item) => sum + Math.max(0, Math.round(item.labour)), 0);
+  const originalLabour = base.labour + extraLabour;
+  const request = enquiry.discountRequest?.status === "Accepted" ? enquiry.discountRequest : null;
+  const discount = Math.min(
+    originalLabour,
+    Math.max(0, Math.round(request ? request.amount : base.discount)),
+  );
+  const newLabour = originalLabour - discount;
+  const parts = base.parts;
+  return {
+    originalLabour,
+    baseLabour: base.labour,
+    extraLabour,
+    discount,
+    discountSource: request ? ("customer" as const) : base.discount > 0 ? ("workshop" as const) : null,
+    newLabour,
+    parts,
+    extraPartsCost,
+    total: newLabour + parts + extraPartsCost,
+    pendingExtraParts: (enquiry.extraParts ?? []).filter((item) => item.status === "Pending").length,
+    pendingDiscount: enquiry.discountRequest?.status === "Pending",
+  };
+}
+
+/** Rupees still to collect: the bill total minus the advance already paid. */
+export function balanceDue(enquiry: WorkshopEnquiry): number {
+  if (enquiry.payment.balanceStatus === "Paid" && enquiry.payment.balanceAmount !== null) {
+    return Math.round(enquiry.payment.balanceAmount);
+  }
+  const total = finalBill(enquiry).total;
+  if (enquiry.payment.advanceAmount !== null) {
+    return Math.max(0, total - Math.round(enquiry.payment.advanceAmount));
+  }
+  return paymentSplit(total).balance;
+}
+
+/** Extra parts and discount asks are open only while the job is live. */
+const liveJob = (enquiry: WorkshopEnquiry) =>
+  enquiry.payment.status === "Paid" &&
+  (enquiry.status === "Paid" || enquiry.status === "Ready for Delivery");
+
+const ownedEnquiry = (
+  partnerId: string,
+  enquiryId: string,
+): { rows: WorkshopEnquiry[]; enquiry: WorkshopEnquiry } | { error: string } => {
+  const rows = readAll();
+  const enquiry = rows.find((row) => row.id === enquiryId);
+  if (!enquiry || enquiry.partnerId !== partnerId) {
+    return { error: "That enquiry is not assigned to this workshop." };
+  }
+  return { rows, enquiry };
+};
+
+/** Step 5: the workshop asks for an extra part found during the repair. */
+export function requestExtraPart(
+  partnerId: string,
+  enquiryId: string,
+  input: { name: string; cost: number; labour: number; reason: string },
+): EnquiryResult {
+  const state = ownedEnquiry(partnerId, enquiryId);
+  if ("error" in state) return { ok: false, error: state.error };
+  if (!liveJob(state.enquiry)) {
+    return { ok: false, error: "Extra parts can be requested only after the 80% advance is paid." };
+  }
+  const name = input.name.trim();
+  if (name.length < 2) return { ok: false, error: "Enter the part name." };
+  if (!Number.isFinite(input.cost) || input.cost < 0) {
+    return { ok: false, error: "Enter a valid part cost." };
+  }
+  if (!Number.isFinite(input.labour) || input.labour < 0) {
+    return { ok: false, error: "Enter a valid labour charge." };
+  }
+  if (Math.round(input.cost) + Math.round(input.labour) < 1) {
+    return { ok: false, error: "The part cost and labour cannot both be zero." };
+  }
+  const reason = input.reason.trim();
+  if (reason.length < 3) return { ok: false, error: "Write why this extra part is needed." };
+
+  const now = new Date().toISOString();
+  const record: ExtraPartRequest = {
+    id: lineId("extra"),
+    name,
+    cost: Math.round(input.cost),
+    labour: Math.round(input.labour),
+    reason: reason.slice(0, 300),
+    status: "Pending",
+    requestedAt: now,
+    respondedAt: null,
+    rejectionReason: "",
+    explanation: "",
+    reRequestCount: 0,
+  };
+  return replaceEnquiry(state.rows, {
+    ...state.enquiry,
+    extraParts: [...state.enquiry.extraParts, record],
+    updatedAt: now,
+  });
+}
+
+/** After a rejection the workshop can ask again with an explanation. */
+export function reRequestExtraPart(
+  partnerId: string,
+  enquiryId: string,
+  partId: string,
+  explanation: string,
+): EnquiryResult {
+  const state = ownedEnquiry(partnerId, enquiryId);
+  if ("error" in state) return { ok: false, error: state.error };
+  if (!liveJob(state.enquiry)) {
+    return { ok: false, error: "This job is closed, so the rate can no longer be changed." };
+  }
+  const part = state.enquiry.extraParts.find((item) => item.id === partId);
+  if (!part) return { ok: false, error: "That extra part could not be found." };
+  if (part.status !== "Rejected") {
+    return { ok: false, error: "Ask again only after the customer rejects the request." };
+  }
+  const why = explanation.trim();
+  if (why.length < 5) {
+    return { ok: false, error: "Write why this part is important before asking again." };
+  }
+
+  const now = new Date().toISOString();
+  return replaceEnquiry(state.rows, {
+    ...state.enquiry,
+    extraParts: state.enquiry.extraParts.map((item) =>
+      item.id === partId
+        ? {
+            ...item,
+            status: "Pending" as const,
+            explanation: why.slice(0, 300),
+            requestedAt: now,
+            respondedAt: null,
+            reRequestCount: item.reRequestCount + 1,
+          }
+        : item,
+    ),
+    updatedAt: now,
+  });
+}
+
+/** Customer answers an extra part request. Nothing is charged right now. */
+export function respondExtraPart(
+  enquiryId: string,
+  mobile: string,
+  partId: string,
+  decision: "approve" | "reject",
+  note?: string,
+): EnquiryResult {
+  const rows = readAll();
+  const enquiry = customerEnquiry(enquiryId, mobile);
+  if (!enquiry) return { ok: false, error: "This booking could not be found." };
+  if (enquiry.status === "Completed" || enquiry.status === "Cancelled") {
+    return { ok: false, error: "This job is closed." };
+  }
+  const part = enquiry.extraParts.find((item) => item.id === partId);
+  if (!part) return { ok: false, error: "That extra part could not be found." };
+  if (part.status !== "Pending") {
+    return { ok: false, error: "The workshop must ask again before you can answer." };
+  }
+
+  const now = new Date().toISOString();
+  return replaceEnquiry(rows, {
+    ...enquiry,
+    extraParts: enquiry.extraParts.map((item) =>
+      item.id === partId
+        ? {
+            ...item,
+            status: decision === "approve" ? "Approved" : "Rejected",
+            respondedAt: now,
+            rejectionReason:
+              decision === "reject"
+                ? (note ?? "Customer rejected the extra part.").trim().slice(0, 300)
+                : "",
+          }
+        : item,
+    ),
+    updatedAt: now,
+  });
+}
+
+/** Customer asks for a discount on labour only, before the final payment. */
+export function requestLabourDiscount(
+  enquiryId: string,
+  mobile: string,
+  input: { mode: DiscountMode; value: number; note?: string },
+): EnquiryResult {
+  const rows = readAll();
+  const enquiry = customerEnquiry(enquiryId, mobile);
+  if (!enquiry) return { ok: false, error: "This booking could not be found." };
+  if (enquiry.payment.balanceStatus === "Paid") {
+    return { ok: false, error: "The final bill is already paid." };
+  }
+  if (
+    enquiry.status === "New" ||
+    enquiry.status === "Accepted" ||
+    enquiry.status === "Vehicle Received" ||
+    enquiry.status === "Rejected" ||
+    enquiry.status === "Cancelled"
+  ) {
+    return { ok: false, error: "You can ask for a discount after the workshop sends the estimate." };
+  }
+  if (enquiry.discountRequest?.status === "Pending") {
+    return { ok: false, error: "Your discount request is already with the workshop." };
+  }
+
+  const labour = finalBill(enquiry).originalLabour;
+  if (labour < 1) return { ok: false, error: "This job has no labour charges to discount." };
+  if (input.mode !== "percent" && input.mode !== "fixed") {
+    return { ok: false, error: "Choose percent or fixed rupees." };
+  }
+  if (!Number.isFinite(input.value) || input.value <= 0) {
+    return { ok: false, error: "Enter the discount you want." };
+  }
+  if (input.mode === "percent" && input.value > 100) {
+    return { ok: false, error: "A percentage discount cannot be more than 100%." };
+  }
+  const amount =
+    input.mode === "percent"
+      ? Math.round((labour * input.value) / 100)
+      : Math.round(input.value);
+  if (amount < 1) return { ok: false, error: "The discount is too small." };
+  if (amount > labour) {
+    return { ok: false, error: "The discount cannot be more than the labour charges." };
+  }
+
+  const now = new Date().toISOString();
+  const request: DiscountRequest = {
+    mode: input.mode,
+    value: Math.round(input.value * 100) / 100,
+    amount,
+    note: (input.note ?? "").trim().slice(0, 300),
+    requestedAt: now,
+    status: "Pending",
+    respondedAt: null,
+    responseNote: "",
+  };
+  return replaceEnquiry(rows, { ...enquiry, discountRequest: request, updatedAt: now });
+}
+
+/** Workshop answers the labour-only discount ask. Parts stay untouched. */
+export function respondLabourDiscount(
+  partnerId: string,
+  enquiryId: string,
+  decision: "accept" | "reject",
+  note?: string,
+): EnquiryResult {
+  const state = ownedEnquiry(partnerId, enquiryId);
+  if ("error" in state) return { ok: false, error: state.error };
+  const request = state.enquiry.discountRequest;
+  if (!request || request.status !== "Pending") {
+    return { ok: false, error: "There is no discount request waiting for an answer." };
+  }
+  const now = new Date().toISOString();
+  return replaceEnquiry(state.rows, {
+    ...state.enquiry,
+    discountRequest: {
+      ...request,
+      status: decision === "accept" ? "Accepted" : "Rejected",
+      respondedAt: now,
+      responseNote: (note ?? "").trim().slice(0, 300),
+    },
+    updatedAt: now,
+  });
+}
+
 /* ------------------------------------------------------- discount/notes */
 
 export function setEnquiryDiscount(
@@ -1090,13 +1413,24 @@ export function confirmEnquiryPayment(
       };
     }
 
-    const split = paymentSplit(
-      enquiry.approval.lockedTotal ?? estimateTotals(enquiry).total,
-    );
+    const bill = finalBill(enquiry);
+    if (bill.pendingExtraParts > 0) {
+      return {
+        ok: false,
+        error: "Answer the extra part request on this page before the final payment.",
+      };
+    }
+    if (bill.pendingDiscount) {
+      return {
+        ok: false,
+        error: "The workshop must answer your discount request before the final payment.",
+      };
+    }
+
     const expected =
       enquiry.payment.advanceAmount !== null
-        ? Math.max(0, Math.round((enquiry.approval.lockedTotal ?? estimateTotals(enquiry).total) - enquiry.payment.advanceAmount))
-        : split.balance;
+        ? Math.max(0, bill.total - Math.round(enquiry.payment.advanceAmount))
+        : paymentSplit(bill.total).balance;
     if (Math.round(paid.amount) !== Math.round(expected)) {
       return {
         ok: false,

@@ -1778,6 +1778,103 @@
   letter-spacing: 0.04em;
 }
 
+/* ---- extra parts + labour discount ---- */
+
+.mw-enq-extra-bill {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.mw-enq-extra-bill div {
+  border: 1px solid color-mix(in srgb, var(--foreground) 12%, transparent);
+  border-radius: 8px;
+  padding: 6px 9px;
+}
+
+.mw-enq-extra-bill dt {
+  font-size: 0.64rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted-foreground);
+}
+
+.mw-enq-extra-bill dd {
+  margin: 2px 0 0;
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.mw-enq-extra-bill .is-discount dd {
+  color: #b45309;
+}
+
+.mw-enq-extra-bill .is-total div,
+.mw-enq-extra-bill .is-total {
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+.mw-enq-extra-item {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.mw-enq-extra-item small {
+  display: block;
+  font-size: 0.68rem;
+  color: var(--muted-foreground);
+}
+
+.mw-enq-extra-item > button,
+.mw-enq-extra-item > .mw-enq-extra-form {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+
+.mw-enq-extra-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.mw-enq-extra-form input {
+  flex: 1 1 150px;
+  min-width: 0;
+  padding: 7px 9px;
+  border: 1px solid color-mix(in srgb, var(--foreground) 16%, transparent);
+  border-radius: 7px;
+  font-size: 0.76rem;
+  background: var(--background);
+  color: var(--foreground);
+}
+
+.mw-enq-discount-request {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px dashed color-mix(in srgb, var(--accent) 45%, transparent);
+  border-radius: 10px;
+}
+
+.mw-enq-discount-request p {
+  margin: 3px 0 0;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.mw-enq-discount-request small {
+  font-size: 0.68rem;
+  color: var(--muted-foreground);
+}
+
 @media (max-width: 760px) {
   .mw-enq-parts-order-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));

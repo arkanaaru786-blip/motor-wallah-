@@ -1234,3 +1234,116 @@
   font-size: 0.66rem;
   color: var(--muted-foreground);
 }
+
+/* ---- extra parts + labour discount ---- */
+
+.mw-trk-extra-list {
+  margin-top: 12px;
+  display: grid;
+  gap: 10px;
+}
+
+.mw-trk-extra {
+  border: 1px solid color-mix(in srgb, var(--accent) 42%, transparent);
+  border-left: 3px solid var(--accent);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+.mw-trk-extra-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.82rem;
+  color: var(--foreground);
+}
+
+.mw-trk-extra p {
+  margin: 4px 0 0;
+  font-size: 0.74rem;
+  line-height: 1.5;
+  color: var(--muted-foreground);
+}
+
+.mw-trk-extra small {
+  display: block;
+  margin-top: 6px;
+  font-size: 0.68rem;
+  color: var(--muted-foreground);
+}
+
+.mw-trk-extra-chip {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.mw-trk-extra-chip.is-pending {
+  background: color-mix(in srgb, #f59e0b 18%, transparent);
+  color: #b45309;
+}
+
+.mw-trk-extra-chip.is-approved {
+  background: color-mix(in srgb, #16a34a 16%, transparent);
+  color: #15803d;
+}
+
+.mw-trk-extra-chip.is-rejected {
+  background: color-mix(in srgb, #ef4444 16%, transparent);
+  color: #b91c1c;
+}
+
+.mw-trk-extra-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.mw-trk-final-bill {
+  margin-top: 12px;
+  border-top: 1px dashed color-mix(in srgb, var(--foreground) 18%, transparent);
+  padding-top: 10px;
+}
+
+.mw-trk-discount {
+  margin-top: 12px;
+  border: 1px dashed color-mix(in srgb, var(--accent) 45%, transparent);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+
+.mw-trk-discount p {
+  margin: 0 0 8px;
+  font-size: 0.74rem;
+  color: var(--foreground);
+}
+
+.mw-trk-discount small {
+  display: block;
+  font-size: 0.66rem;
+  color: var(--muted-foreground);
+}
+
+.mw-trk-discount-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.mw-trk-discount-form select,
+.mw-trk-discount-form input {
+  flex: 1 1 120px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--foreground) 16%, transparent);
+  border-radius: 8px;
+  font-size: 0.76rem;
+  background: var(--background);
+  color: var(--foreground);
+}
