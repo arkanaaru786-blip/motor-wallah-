@@ -19,6 +19,7 @@ import {
 import { SiteHeader } from "@/components/site/SiteHeader";
 import { SiteFooter } from "@/components/site/SiteFooter";
 import { LiveLeaderboard } from "@/components/site/LiveLeaderboard";
+import { AuthorizedWorkshopCta } from "@/components/site/AuthorizedWorkshopCta";
 import { StickyActions } from "@/components/site/StickyActions";
 import {
   BUY_CATEGORY_LIST,
@@ -598,6 +599,9 @@ function Page() {
         {/* ---------------- Live leaderboard (premium glass cards) ---------------- */}
         {step === "category" && <LiveLeaderboard id="service-live-leaderboard-title" />}
 
+        {/* Workshop owners: the authorized workshop lead form. */}
+        {step === "category" && <AuthorizedWorkshopCta />}
+
         {/* ---------------- Fastest Service leaderboard ---------------- */}
         {step === "category" && Object.keys(leaderboard).length > 0 && (
           <section className="mw-sell-section" aria-labelledby="service-leaderboard-title">
@@ -620,8 +624,15 @@ function Page() {
                       <span className="mw-sell-cat-blurb">{rows[0]?.standardTat} standard</span>
                       {rows.map((row) => (
                         <span key={row.partnerId} className="mw-sell-cat-blurb">
-                          {row.name} · avg {row.averageHours}h · {row.onTimeShare}% on time ·{" "}
-                          {row.jobs} job{row.jobs === 1 ? "" : "s"}
+                          <Link
+                            to="/workshop/$id"
+                            params={{ id: row.partnerId }}
+                            className="mw-srv-shop-link"
+                          >
+                            {row.name}
+                          </Link>{" "}
+                          · avg {row.averageHours}h · {row.onTimeShare}% on time · {row.jobs} job
+                          {row.jobs === 1 ? "" : "s"}
                         </span>
                       ))}
                     </span>

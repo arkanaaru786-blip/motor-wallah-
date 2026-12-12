@@ -145,10 +145,14 @@ export function LiveLeaderboard({
 
         <div className={compact ? "mw-leaderboard-grid is-compact" : "mw-leaderboard-grid"}>
           {rows.map((row, index) => (
-            <article
+            // Every card opens the workshop's public profile page.
+            <Link
               key={row.partnerId}
-              className={`mw-leaderboard-card${index === 0 ? " is-first" : ""}`}
+              to="/workshop/$id"
+              params={{ id: row.partnerId }}
+              className={`mw-leaderboard-card${index === 0 ? " is-first" : ""} is-link`}
               data-testid="leaderboard-entry"
+              aria-label={`Open ${row.name} workshop profile`}
             >
               <div className="mw-leaderboard-top">
                 <span className="mw-leaderboard-rank" aria-label={`Rank ${index + 1}`}>
@@ -185,7 +189,11 @@ export function LiveLeaderboard({
               </dl>
 
               <p className="mw-leaderboard-service">{row.serviceType}</p>
-            </article>
+
+              <span className="mw-leaderboard-open">
+                View workshop <ArrowRight size={12} aria-hidden="true" />
+              </span>
+            </Link>
           ))}
         </div>
 

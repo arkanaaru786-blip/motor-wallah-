@@ -102,6 +102,7 @@ import { Route as MasterAdminVehicleApprovalsRouteImport } from './routes/master
 import { Route as MasterAdminVerificationsRouteImport } from './routes/master-admin.verifications'
 import { Route as MasterAdminWorkTypesRouteImport } from './routes/master-admin.work-types'
 import { Route as MasterAdminLoginRouteImport } from './routes/master-admin_.login'
+import { Route as WorkshopIdRouteImport } from './routes/workshop_.$id'
 import { Route as ApiOrdersIndexRouteImport } from './routes/api/orders/index'
 import { Route as ApiOtpSendRouteImport } from './routes/api/otp/send'
 import { Route as ApiOtpVerifyRouteImport } from './routes/api/otp/verify'
@@ -577,6 +578,11 @@ const MasterAdminLoginRoute = MasterAdminLoginRouteImport.update({
   path: '/master-admin/login',
   getParentRoute: () => rootRouteImport,
 } as any)
+const WorkshopIdRoute = WorkshopIdRouteImport.update({
+  id: '/workshop_/$id',
+  path: '/workshop/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiOrdersIndexRoute = ApiOrdersIndexRouteImport.update({
   id: '/api/orders/',
   path: '/api/orders/',
@@ -704,6 +710,7 @@ export interface FileRoutesByFullPath {
   '/master-admin/verifications': typeof MasterAdminVerificationsRoute
   '/master-admin/work-types': typeof MasterAdminWorkTypesRoute
   '/master-admin/login': typeof MasterAdminLoginRoute
+  '/workshop/$id': typeof WorkshopIdRoute
   '/buy/': typeof BuyIndexRoute
   '/cars/': typeof CarsIndexRoute
   '/master-admin/': typeof MasterAdminIndexRoute
@@ -805,6 +812,7 @@ export interface FileRoutesByTo {
   '/master-admin/verifications': typeof MasterAdminVerificationsRoute
   '/master-admin/work-types': typeof MasterAdminWorkTypesRoute
   '/master-admin/login': typeof MasterAdminLoginRoute
+  '/workshop/$id': typeof WorkshopIdRoute
   '/buy': typeof BuyIndexRoute
   '/cars': typeof CarsIndexRoute
   '/master-admin': typeof MasterAdminIndexRoute
@@ -908,6 +916,7 @@ export interface FileRoutesById {
   '/master-admin/verifications': typeof MasterAdminVerificationsRoute
   '/master-admin/work-types': typeof MasterAdminWorkTypesRoute
   '/master-admin_/login': typeof MasterAdminLoginRoute
+  '/workshop_/$id': typeof WorkshopIdRoute
   '/buy/': typeof BuyIndexRoute
   '/cars/': typeof CarsIndexRoute
   '/master-admin/': typeof MasterAdminIndexRoute
@@ -1012,6 +1021,7 @@ export interface FileRouteTypes {
     | '/master-admin/verifications'
     | '/master-admin/work-types'
     | '/master-admin/login'
+    | '/workshop/$id'
     | '/buy/'
     | '/cars/'
     | '/master-admin/'
@@ -1113,6 +1123,7 @@ export interface FileRouteTypes {
     | '/master-admin/verifications'
     | '/master-admin/work-types'
     | '/master-admin/login'
+    | '/workshop/$id'
     | '/buy'
     | '/cars'
     | '/master-admin'
@@ -1215,6 +1226,7 @@ export interface FileRouteTypes {
     | '/master-admin/verifications'
     | '/master-admin/work-types'
     | '/master-admin_/login'
+    | '/workshop_/$id'
     | '/buy/'
     | '/cars/'
     | '/master-admin/'
@@ -1297,6 +1309,7 @@ export interface RootRouteChildren {
   CarsIdRoute: typeof CarsIdRoute
   InternalEvaluationsRoute: typeof InternalEvaluationsRoute
   MasterAdminLoginRoute: typeof MasterAdminLoginRoute
+  WorkshopIdRoute: typeof WorkshopIdRoute
   BuyIndexRoute: typeof BuyIndexRoute
   CarsIndexRoute: typeof CarsIndexRoute
   ApiOtpSendRoute: typeof ApiOtpSendRoute
@@ -1961,6 +1974,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof MasterAdminLoginRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/workshop_/$id': {
+      id: '/workshop_/$id'
+      path: '/workshop/$id'
+      fullPath: '/workshop/$id'
+      preLoaderRoute: typeof WorkshopIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/orders/': {
       id: '/api/orders/'
       path: '/api/orders'
@@ -2147,6 +2167,7 @@ const rootRouteChildren: RootRouteChildren = {
   CarsIdRoute: CarsIdRoute,
   InternalEvaluationsRoute: InternalEvaluationsRoute,
   MasterAdminLoginRoute: MasterAdminLoginRoute,
+  WorkshopIdRoute: WorkshopIdRoute,
   BuyIndexRoute: BuyIndexRoute,
   CarsIndexRoute: CarsIndexRoute,
   ApiOtpSendRoute: ApiOtpSendRoute,
