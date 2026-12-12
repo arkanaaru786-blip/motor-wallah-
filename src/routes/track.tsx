@@ -43,6 +43,7 @@ import {
   estimateTotals,
   finalBill,
   findEnquiryByTracking,
+  lineTotal,
   OTP_SENT_MARKER,
   paymentSplit,
   PREPAID_ONLY_NOTICE,
@@ -756,11 +757,73 @@ function CustomerEnquiryCard({
                     <span>
                       {item.name} <small>×{item.qty}</small>
                     </span>
-                    <span>{rupees(item.qty * item.cost)}</span>
+                    <span>{rupees(lineTotal(item))}</span>
                   </li>
                 ))}
               </ul>
             </>
+          ) : null}
+
+          {[...enquiry.checklist.repairItems, ...enquiry.checklist.replaceItems].some(
+            (item) => item.repair,
+          ) ? (
+            <div className="mw-trk-repairs" data-testid="track-repairs">
+              <p className="mw-trk-estimate-label">Repaired parts</p>
+              {[...enquiry.checklist.repairItems, ...enquiry.checklist.replaceItems]
+                .filter((item) => item.repair)
+                .map((item) => {
+                  const repair = item.repair!;
+                  return (
+                    <article
+                      key={item.id}
+                      className="mw-trk-repair"
+                      data-testid={`track-repair-${item.id}`}
+                    >
+                      <div className="mw-trk-repair-head">
+                        <strong>{item.name}</strong>
+                        <span className="mw-trk-repair-chip">Repaired</span>
+                      </div>
+                      {repair.beforePhoto || repair.afterPhoto || repair.video ? (
+                        <div className="mw-trk-repair-media">
+                          {repair.beforePhoto ? (
+                            <figure>
+                              <img
+                                src={repair.beforePhoto}
+                                alt={`Before repair · ${item.name}`}
+                                loading="lazy"
+                              />
+                              <figcaption>Before</figcaption>
+                            </figure>
+                          ) : null}
+                          {repair.afterPhoto ? (
+                            <figure>
+                              <img
+                                src={repair.afterPhoto}
+                                alt={`After repair · ${item.name}`}
+                                loading="lazy"
+                              />
+                              <figcaption>After</figcaption>
+                            </figure>
+                          ) : null}
+                          {repair.video ? (
+                            <figure>
+                              <video src={repair.video} controls muted playsInline />
+                              <figcaption>{repair.videoName || "Repair video"}</figcaption>
+                            </figure>
+                          ) : null}
+                        </div>
+                      ) : null}
+                      <p
+                        className="mw-trk-repair-price"
+                        data-testid={`track-repair-cost-${item.id}`}
+                      >
+                        Repair Cost: {rupees(lineTotal(item))} (Labour: {rupees(repair.labour)} +
+                        Material: {rupees(repair.material)})
+                      </p>
+                    </article>
+                  );
+                })}
+            </div>
           ) : null}
 
           {enquiry.checklist.replaceItems.length > 0 ? (
@@ -772,7 +835,7 @@ function CustomerEnquiryCard({
                     <span>
                       {item.name} <small>×{item.qty}</small>
                     </span>
-                    <span>{rupees(item.qty * item.cost)}</span>
+                    <span>{rupees(lineTotal(item))}</span>
                   </li>
                 ))}
               </ul>
@@ -785,9 +848,15 @@ function CustomerEnquiryCard({
               <dd>{rupees(totals.labour)}</dd>
             </div>
             <div>
-              <dt>Parts</dt>
+              <dt>Parts &amp; repair material</dt>
               <dd>{rupees(totals.parts)}</dd>
             </div>
+            {totals.material > 0 ? (
+              <div>
+                <dt>Repair material used</dt>
+                <dd>{rupees(totals.material)}</dd>
+              </div>
+            ) : null}
             <div className="is-discount">
               <dt>Labour discount</dt>
               <dd>− {rupees(totals.discount)}</dd>

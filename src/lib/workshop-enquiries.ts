@@ -174,6 +174,25 @@ export function enquiryStageIndex(status: EnquiryStatus): number {
 
 /* -------------------------------------------------------------- line items */
 
+/**
+ * A part the workshop repaired instead of replacing. The repair price is
+ * labour plus material, saved on this one line, and proof photos show the
+ * customer what was done.
+ */
+export type LineRepair = {
+  status: "Repaired";
+  /** Repair labour cost in rupees. */
+  labour: number;
+  /** Material or spare used on this part, in rupees. */
+  material: number;
+  beforePhoto: string | null;
+  afterPhoto: string | null;
+  /** Short clip. Only offered for engine work. */
+  video: string | null;
+  videoName: string;
+  repairedAt: string;
+};
+
 export type EnquiryLine = {
   id: string;
   name: string;
@@ -181,6 +200,8 @@ export type EnquiryLine = {
   cost: number;
   /** Present only for replacement items sourced from the parts catalogue. */
   partId?: string;
+  /** Present once the workshop marks this part as Repaired. */
+  repair?: LineRepair | null;
 };
 
 export type AssignmentMode = "pickup" | "visit";
@@ -903,13 +924,115 @@ export function removeEnquiryLine(
   });
 }
 
+/**
+ * "Repaired" action: save the labour + material cost and the proof media for
+ * one part. The repair price replaces the old price on the final bill, so the
+ * grand total counts it once.
+ */
+export function markLineRepaired(
+  partnerId: string,
+  enquiryId: string,
+  kind: "repair" | "replace",
+  lineItemId: string,
+  input: {
+    labour: number;
+    material?: number;
+    beforePhoto?: string | null;
+    afterPhoto?: string | null;
+    video?: string | null;
+    videoName?: string;
+  },
+): EnquiryResult {
+  const state = ownedEnquiry(partnerId, enquiryId);
+  if ("error" in state) return { ok: false, error: state.error };
+  if (
+    state.enquiry.status !== "Vehicle Received" &&
+    state.enquiry.status !== "Estimate Sent" &&
+    state.enquiry.status !== "Paid" &&
+    state.enquiry.status !== "Ready for Delivery"
+  ) {
+    return { ok: false, error: "The job is closed, so repair charges cannot be changed." };
+  }
+  const lines =
+    kind === "repair"
+      ? state.enquiry.checklist.repairItems
+      : state.enquiry.checklist.replaceItems;
+  const line = lines.find((item) => item.id === lineItemId);
+  if (!line) return { ok: false, error: "That part could not be found on this job." };
+
+  if (!Number.isFinite(input.labour) || input.labour < 0) {
+    return { ok: false, error: "Enter a valid repair labour cost." };
+  }
+  const material = input.material ?? 0;
+  if (!Number.isFinite(material) || material < 0) {
+    return { ok: false, error: "Enter a valid material cost, or leave it blank." };
+  }
+  const labour = Math.round(input.labour);
+  const materialCost = Math.round(material);
+  if (labour + materialCost < 1) {
+    return { ok: false, error: "Enter the repair labour cost or the material cost." };
+  }
+
+  const now = new Date().toISOString();
+  const repair: LineRepair = {
+    status: "Repaired",
+    labour,
+    material: materialCost,
+    beforePhoto:
+      input.beforePhoto !== undefined ? input.beforePhoto : (line.repair?.beforePhoto ?? null),
+    afterPhoto:
+      input.afterPhoto !== undefined ? input.afterPhoto : (line.repair?.afterPhoto ?? null),
+    video: input.video !== undefined ? input.video : (line.repair?.video ?? null),
+    videoName: input.videoName ?? line.repair?.videoName ?? "",
+    repairedAt: line.repair?.repairedAt ?? now,
+  };
+  const nextLine: EnquiryLine = { ...line, repair };
+  const checklist =
+    kind === "repair"
+      ? {
+          ...state.enquiry.checklist,
+          repairItems: state.enquiry.checklist.repairItems.map((item) =>
+            item.id === lineItemId ? nextLine : item,
+          ),
+        }
+      : {
+          ...state.enquiry.checklist,
+          replaceItems: state.enquiry.checklist.replaceItems.map((item) =>
+            item.id === lineItemId ? nextLine : item,
+          ),
+        };
+
+  return replaceEnquiry(state.rows, {
+    ...state.enquiry,
+    checklist,
+    updatedAt: now,
+  });
+}
+
 /* ------------------------------------------------------------- totals */
 
+/** Repair labour for one line: the saved repair cost wins over the old price. */
+export const lineLabour = (item: EnquiryLine) =>
+  item.repair ? Math.max(0, Math.round(item.repair.labour)) : item.qty * item.cost;
+
+/** Material or spare used on one repaired line. */
+export const lineMaterial = (item: EnquiryLine) =>
+  item.repair ? Math.max(0, Math.round(item.repair.material)) : 0;
+
+/** Full value of a line: repair labour + material once it is repaired. */
+export const lineTotal = (item: EnquiryLine) => lineLabour(item) + lineMaterial(item);
+
+/** Engine work gets a short video too, as the customer asked to see it. */
+export const isEnginePart = (enquiry: WorkshopEnquiry, item: EnquiryLine) =>
+  enquiry.department === "mechanical" || /engine|motor|silencer|exhaust|turbo/i.test(item.name);
+
 export function estimateTotals(enquiry: WorkshopEnquiry) {
-  const labour = enquiry.checklist.repairItems.reduce((sum, item) => sum + item.qty * item.cost, 0);
-  const parts = enquiry.checklist.replaceItems.reduce((sum, item) => sum + item.qty * item.cost, 0);
+  const labour = enquiry.checklist.repairItems.reduce((sum, item) => sum + lineLabour(item), 0);
+  const material = enquiry.checklist.repairItems.reduce((sum, item) => sum + lineMaterial(item), 0);
+  const replacements = enquiry.checklist.replaceItems.reduce((sum, item) => sum + lineTotal(item), 0);
+  const parts = replacements + material;
   const discount = Math.min(Math.max(0, Math.round(enquiry.checklist.discount)), labour);
-  return { labour, parts, discount, total: labour - discount + parts };
+  return { labour, material, parts, discount, total: labour - discount + parts };
 }
 
 /* ------------------------------------------- extra parts & labour discount */
@@ -939,6 +1062,7 @@ export function finalBill(enquiry: WorkshopEnquiry) {
     discountSource: request ? ("customer" as const) : base.discount > 0 ? ("workshop" as const) : null,
     newLabour,
     parts,
+    material: base.material,
     extraPartsCost,
     total: newLabour + parts + extraPartsCost,
     pendingExtraParts: (enquiry.extraParts ?? []).filter((item) => item.status === "Pending").length,

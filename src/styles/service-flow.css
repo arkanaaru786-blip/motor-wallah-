@@ -1235,6 +1235,80 @@
   color: var(--muted-foreground);
 }
 
+/* ---- repaired parts ---- */
+
+.mw-trk-repairs {
+  margin-top: 12px;
+  display: grid;
+  gap: 10px;
+}
+
+.mw-trk-repair {
+  border: 1px solid color-mix(in srgb, #16a34a 32%, transparent);
+  border-left: 3px solid #16a34a;
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: color-mix(in srgb, #16a34a 6%, transparent);
+}
+
+.mw-trk-repair-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.82rem;
+}
+
+.mw-trk-repair-chip {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  background: color-mix(in srgb, #16a34a 16%, transparent);
+  color: #15803d;
+}
+
+.mw-trk-repair-media {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.mw-trk-repair-media figure {
+  margin: 0;
+  width: 130px;
+}
+
+.mw-trk-repair-media img,
+.mw-trk-repair-media video {
+  width: 100%;
+  height: 88px;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--foreground) 12%, transparent);
+  background: #000;
+}
+
+.mw-trk-repair-media figcaption {
+  margin-top: 3px;
+  font-size: 0.64rem;
+  color: var(--muted-foreground);
+}
+
+.mw-trk-repair-price {
+  margin: 9px 0 0;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: var(--background);
+  border: 1px solid color-mix(in srgb, #16a34a 28%, transparent);
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--foreground);
+}
+
 /* ---- extra parts + labour discount ---- */
 
 .mw-trk-extra-list {

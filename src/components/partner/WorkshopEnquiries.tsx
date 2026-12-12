@@ -41,6 +41,9 @@ import {
   balanceDue,
   estimateTotals,
   finalBill,
+  isEnginePart,
+  lineTotal,
+  markLineRepaired,
   markReadyForDelivery,
   MW_AUTO_PARTS,
   paymentSplit,
@@ -62,6 +65,7 @@ import {
   WORKSHOP_STATUS_LABEL,
   WORKSHOP_TEAM,
   workshopEnquiries,
+  type EnquiryLine,
   type EnquiryResult,
   type WorkshopEnquiry,
 } from "@/lib/workshop-enquiries";
@@ -530,6 +534,13 @@ function EnquiryDetail({
       ) ? (
         <LockedEstimateSummary enquiry={enquiry} />
       ) : null}
+
+      <RepairChargesPanel
+        enquiry={enquiry}
+        session={session}
+        run={run}
+        onDone={onDone}
+      />
 
       <ApprovalPanel enquiry={enquiry} session={session} run={run} onDone={onDone} />
 
@@ -1199,7 +1210,7 @@ function LockedEstimateSummary({ enquiry }: { enquiry: WorkshopEnquiry }) {
                   <span>
                     {item.name} <small>×{item.qty}</small>
                   </span>
-                  <strong>{rupees(item.qty * item.cost)}</strong>
+                  <strong>{rupees(lineTotal(item))}</strong>
                 </li>
               ))}
             </ul>
@@ -1216,7 +1227,7 @@ function LockedEstimateSummary({ enquiry }: { enquiry: WorkshopEnquiry }) {
                   <span>
                     {item.name} <small>×{item.qty}</small>
                   </span>
-                  <strong>{rupees(item.qty * item.cost)}</strong>
+                  <strong>{rupees(lineTotal(item))}</strong>
                 </li>
               ))}
             </ul>
@@ -1799,6 +1810,12 @@ function ExtrasPanel({
           <dt>Parts (unchanged)</dt>
           <dd>{rupees(bill.parts)}</dd>
         </div>
+        {bill.material > 0 ? (
+          <div>
+            <dt>Repair material used</dt>
+            <dd>{rupees(bill.material)}</dd>
+          </div>
+        ) : null}
         <div>
           <dt>Approved extra parts</dt>
           <dd>{rupees(bill.extraPartsCost)}</dd>
@@ -1982,6 +1999,334 @@ function ExtrasPanel({
           )}
         </div>
       ) : null}
+    </div>
+  );
+}
+
+/* -------------------------------------------- repair cost breakdown */
+
+const readFileAsDataUrl = (file: File) =>
+  new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error("That file could not be read."));
+    reader.readAsDataURL(file);
+  });
+
+/** Shrink a repair photo to a 900 px JPEG before it is saved on the line. */
+async function prepareRepairPhoto(file: File): Promise<string> {
+  if (file.size > 8 * 1024 * 1024) {
+    throw new Error("That photo is larger than 8 MB. Choose a smaller photo.");
+  }
+  const source = await readFileAsDataUrl(file);
+  if (typeof document === "undefined") return source;
+  return new Promise<string>((resolve) => {
+    const image = new Image();
+    image.onload = () => {
+      const scale = Math.min(1, 900 / Math.max(1, image.width));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(image.width * scale);
+      canvas.height = Math.round(image.height * scale);
+      const context = canvas.getContext("2d");
+      if (!context) {
+        resolve(source);
+        return;
+      }
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      resolve(canvas.toDataURL("image/jpeg", 0.72));
+    };
+    image.onerror = () => resolve(source);
+    image.src = source;
+  });
+}
+
+async function prepareRepairVideo(file: File): Promise<string> {
+  if (file.size > 4 * 1024 * 1024) {
+    throw new Error("That video is larger than 4 MB. Add a shorter clip.");
+  }
+  return readFileAsDataUrl(file);
+}
+
+const LIVE_REPAIR_STATUSES = ["Vehicle Received", "Estimate Sent", "Paid", "Ready for Delivery"];
+
+/**
+ * "Repaired" action per part. The workshop enters the repair labour and the
+ * material cost, and the total is added to the final bill once.
+ */
+function RepairChargesPanel({
+  enquiry,
+  session,
+  run,
+  onDone,
+}: {
+  enquiry: WorkshopEnquiry;
+  session: PartnerSession;
+  run: (result: EnquiryResult, message: string) => void;
+  onDone: (message: string) => void;
+}) {
+  const [targetId, setTargetId] = useState<string | null>(null);
+  const rows: { kind: "repair" | "replace"; item: EnquiryLine }[] = [
+    ...enquiry.checklist.repairItems.map((item) => ({ kind: "repair" as const, item })),
+    ...enquiry.checklist.replaceItems.map((item) => ({ kind: "replace" as const, item })),
+  ];
+  if (rows.length === 0) return null;
+
+  const live = LIVE_REPAIR_STATUSES.includes(enquiry.status);
+  const target = rows.find((row) => row.item.id === targetId) ?? null;
+  const repaired = rows.filter((row) => row.item.repair);
+
+  return (
+    <div className="mw-enq-accept" data-testid="enquiry-repair-panel">
+      <div className="mw-enq-section-head">
+        <div>
+          <span className="mw-enq-section-kicker">Repair charges</span>
+          <h3>Repaired parts</h3>
+        </div>
+        <span className={`mw-dealer-chip ${repaired.length > 0 ? "is-delivered" : "is-pending"}`}>
+          <Wrench size={12} /> {repaired.length} repaired
+        </span>
+      </div>
+
+      <p className="mw-dealer-field-hint">
+        Mark a part as Repaired, then add its labour cost and the material used. The total repair
+        cost is added to the final bill once, and the customer sees the photos on Track Service.
+      </p>
+
+      <ul className="mw-enq-locked-list" data-testid="enquiry-repair-list">
+        {rows.map(({ kind, item }) => (
+          <li key={`${kind}-${item.id}`} className="mw-enq-extra-item">
+            <div>
+              <span>
+                {item.name} <small>×{item.qty}</small>
+              </span>
+              {item.repair ? (
+                <small data-testid={`enquiry-repair-cost-${item.id}`}>
+                  Repair cost {rupees(lineTotal(item))} (labour {rupees(item.repair.labour)} +
+                  material {rupees(item.repair.material)})
+                </small>
+              ) : (
+                <small>Not repaired yet · {rupees(item.qty * item.cost)}</small>
+              )}
+            </div>
+            <span
+              className={`mw-dealer-chip ${item.repair ? "is-delivered" : "is-pending"}`}
+            >
+              {item.repair ? "Repaired" : "Pending"}
+            </span>
+            {live ? (
+              <button
+                type="button"
+                className="mw-dealer-btn is-small"
+                onClick={() => setTargetId(item.id)}
+                data-testid={`enquiry-repair-mark-${item.id}`}
+              >
+                <Wrench size={13} /> {item.repair ? "Edit repair cost" : "Repaired"}
+              </button>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+
+      {target ? (
+        <RepairCostForm
+          key={`${target.kind}-${target.item.id}`}
+          enquiry={enquiry}
+          session={session}
+          kind={target.kind}
+          item={target.item}
+          onClose={() => setTargetId(null)}
+          run={run}
+          onDone={onDone}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function RepairCostForm({
+  enquiry,
+  session,
+  kind,
+  item,
+  onClose,
+  run,
+  onDone,
+}: {
+  enquiry: WorkshopEnquiry;
+  session: PartnerSession;
+  kind: "repair" | "replace";
+  item: EnquiryLine;
+  onClose: () => void;
+  run: (result: EnquiryResult, message: string) => void;
+  onDone: (message: string) => void;
+}) {
+  const saved = item.repair ?? null;
+  const [labour, setLabour] = useState(String(saved?.labour ?? item.qty * item.cost));
+  const [material, setMaterial] = useState(saved ? String(saved.material) : "");
+  const [beforePhoto, setBeforePhoto] = useState<string | null>(saved?.beforePhoto ?? null);
+  const [afterPhoto, setAfterPhoto] = useState<string | null>(saved?.afterPhoto ?? null);
+  const [video, setVideo] = useState<string | null>(saved?.video ?? null);
+  const [videoName, setVideoName] = useState(saved?.videoName ?? "");
+  const [problem, setProblem] = useState<string | null>(null);
+  const engine = isEnginePart(enquiry, item);
+  const total = Math.max(0, Number(labour) || 0) + Math.max(0, Number(material) || 0);
+
+  const pickPhoto = async (file: File | undefined, apply: (value: string) => void) => {
+    if (!file) return;
+    try {
+      setProblem(null);
+      apply(await prepareRepairPhoto(file));
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : "That photo could not be read.");
+    }
+  };
+
+  const pickVideo = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      setProblem(null);
+      setVideo(await prepareRepairVideo(file));
+      setVideoName(file.name.slice(0, 80));
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : "That video could not be read.");
+    }
+  };
+
+  const save = () => {
+    const result = markLineRepaired(session.partnerId, enquiry.id, kind, item.id, {
+      labour: Number(labour),
+      material: Number(material || 0),
+      beforePhoto,
+      afterPhoto,
+      video,
+      videoName,
+    });
+    if (!result.ok) {
+      run(result, "");
+      return;
+    }
+    onDone(`Repair cost saved for ${item.name}. Total ${rupees(total)} added to the final bill.`);
+    onClose();
+  };
+
+  return (
+    <div className="mw-enq-repair-form" data-testid="enquiry-repair-form">
+      <div className="mw-enq-section-head">
+        <div>
+          <span className="mw-enq-section-kicker">Repair Cost Breakdown</span>
+          <h3>{item.name}</h3>
+        </div>
+        <span className="mw-dealer-chip is-delivered">
+          <Wrench size={12} /> Repaired
+        </span>
+      </div>
+
+      {problem ? (
+        <p className="mw-dealer-error" role="alert">
+          {problem}
+        </p>
+      ) : null}
+
+      <div className="mw-enq-repair-grid">
+        <label className="mw-dealer-field">
+          <span>Repair Labour Cost (₹)</span>
+          <input
+            value={labour}
+            onChange={(event) => setLabour(event.target.value)}
+            inputMode="numeric"
+            data-testid="enquiry-repair-labour"
+          />
+        </label>
+        <label className="mw-dealer-field">
+          <span>Material / Spare Used Cost (₹) — optional</span>
+          <input
+            value={material}
+            onChange={(event) => setMaterial(event.target.value)}
+            inputMode="numeric"
+            placeholder="0"
+            data-testid="enquiry-repair-material"
+          />
+        </label>
+        <div className="mw-enq-repair-total" data-testid="enquiry-repair-total">
+          <span>Total Repair Cost</span>
+          <strong>{rupees(total)}</strong>
+          <small>
+            Labour {rupees(Math.max(0, Number(labour) || 0))} + Material{" "}
+            {rupees(Math.max(0, Number(material) || 0))}
+          </small>
+        </div>
+      </div>
+
+      <div className="mw-enq-repair-media">
+        <label className="mw-dealer-field">
+          <span>Before photo</span>
+          <input
+            type="file"
+            accept="image/*"
+            onChange={(event) => void pickPhoto(event.target.files?.[0], setBeforePhoto)}
+            data-testid="enquiry-repair-before"
+          />
+        </label>
+        <label className="mw-dealer-field">
+          <span>After photo</span>
+          <input
+            type="file"
+            accept="image/*"
+            onChange={(event) => void pickPhoto(event.target.files?.[0], setAfterPhoto)}
+            data-testid="enquiry-repair-after"
+          />
+        </label>
+        {engine ? (
+          <label className="mw-dealer-field">
+            <span>Engine video (optional, up to 4 MB)</span>
+            <input
+              type="file"
+              accept="video/*"
+              onChange={(event) => void pickVideo(event.target.files?.[0])}
+              data-testid="enquiry-repair-video"
+            />
+          </label>
+        ) : null}
+      </div>
+
+      <div className="mw-enq-repair-previews">
+        {beforePhoto ? (
+          <figure>
+            <img src={beforePhoto} alt={`Before repair · ${item.name}`} />
+            <figcaption>Before</figcaption>
+          </figure>
+        ) : null}
+        {afterPhoto ? (
+          <figure>
+            <img src={afterPhoto} alt={`After repair · ${item.name}`} />
+            <figcaption>After</figcaption>
+          </figure>
+        ) : null}
+        {video ? (
+          <figure>
+            <video src={video} controls muted playsInline />
+            <figcaption>{videoName || "Video"}</figcaption>
+          </figure>
+        ) : null}
+      </div>
+
+      <div className="mw-enq-otp-row">
+        <button
+          type="button"
+          className="mw-dealer-btn is-primary"
+          onClick={save}
+          data-testid="enquiry-repair-save"
+        >
+          <CheckCircle2 size={15} /> Save repair cost
+        </button>
+        <button type="button" className="mw-dealer-btn is-small" onClick={onClose}>
+          Cancel
+        </button>
+      </div>
+      <p className="mw-dealer-field-hint">
+        The customer sees the before and after photo, the video for engine work, and this price
+        breakdown on Track Service.
+      </p>
     </div>
   );
 }
