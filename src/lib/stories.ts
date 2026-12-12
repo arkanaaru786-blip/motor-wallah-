@@ -46,7 +46,7 @@ export type Story = {
 
 /** Limits shown to the customer before they pick a file. */
 export const STORY_RULES = {
-  photoMaxBytes: 8 * 1024 * 1024,
+  photoMaxBytes: 10 * 1024 * 1024,
   videoMaxBytes: 25 * 1024 * 1024,
   /** Above this a photo is recorded but not shown as a thumbnail. */
   keepUrlBelowBytes: 1.5 * 1024 * 1024,
@@ -58,6 +58,75 @@ const PHOTO_EXT = ["jpg", "jpeg", "png", "webp", "avif", "gif"];
 const VIDEO_EXT = ["mp4", "webm", "mov"];
 
 const extension = (name: string) => name.split(".").pop()?.toLowerCase() ?? "";
+
+/** Words a file name must not contain. Checked before the file leaves the device. */
+const BANNED_WORDS = [
+  "porn",
+  "porno",
+  "xxx",
+  "xxnx",
+  "nude",
+  "nudity",
+  "naked",
+  "sex",
+  "sexy",
+  "erotic",
+  "hentai",
+  "milf",
+  "nsfw",
+  "boobs",
+  "lingerie",
+  "fetish",
+];
+
+/** Shown in a red popup when a file fails the check. */
+export const STORY_BLOCK_MESSAGE =
+  "⚠️ Upload Blocked: Inappropriate content or file type is not allowed.";
+
+/**
+ * Quick check of one file before upload: allowed type, size limit and a banned
+ * word in the name. Nothing is saved when the check fails.
+ */
+export function checkStoryFile(file: File): { ok: true; kind: StoryMediaKind } | { ok: false } {
+  const type = (file.type || "").toLowerCase();
+  const ext = extension(file.name);
+  const isPhoto = STORY_RULES.photoTypes.includes(type as never) || PHOTO_EXT.includes(ext);
+  const isVideo = STORY_RULES.videoTypes.includes(type as never) || VIDEO_EXT.includes(ext);
+  if (!isPhoto && !isVideo) return { ok: false };
+
+  const words = file.name.toLowerCase().replace(/[^a-z0-9]+/g, " ");
+  if (BANNED_WORDS.some((word) => words.includes(word))) return { ok: false };
+
+  if (isPhoto && file.size > STORY_RULES.photoMaxBytes) return { ok: false };
+  if (isVideo && file.size > STORY_RULES.videoMaxBytes) return { ok: false };
+
+  return { ok: true, kind: isPhoto ? "photo" : "video" };
+}
+
+/**
+ * Optional AI moderation hook.
+ *
+ * Set VITE_STORY_MODERATION_URL to an endpoint that accepts the file as
+ * multipart/form-data and answers { ok: true } or { safe: true } for clean media.
+ * Nothing is sent while the variable is empty, so the app works without it.
+ */
+async function aiStoryCheck(file: File): Promise<{ ok: boolean } | null> {
+  const endpoint = (import.meta.env["VITE_STORY_MODERATION_URL"] as string | undefined)?.trim();
+  if (!endpoint) return null;
+  try {
+    const body = new FormData();
+    body.append("media", file, file.name);
+    const response = await fetch(endpoint, { method: "POST", body });
+    if (!response.ok) return null;
+    const data = (await response.json()) as { ok?: unknown; safe?: unknown };
+    if (typeof data.ok === "boolean") return { ok: data.ok };
+    if (typeof data.safe === "boolean") return { ok: data.safe };
+    return null;
+  } catch {
+    /* an unreachable check must not block a valid upload */
+    return null;
+  }
+}
 
 export type StoryValidation = { ok: true; media: StoryMedia } | { ok: false; error: string };
 
@@ -72,7 +141,7 @@ export async function toStoryMedia(file: File, url = ""): Promise<StoryValidatio
     return { ok: false, error: "Choose a photo (JPG, PNG, WebP) or a video (MP4, WebM)." };
   }
   if (isPhoto && file.size > STORY_RULES.photoMaxBytes) {
-    return { ok: false, error: "This photo is larger than 8 MB. Please choose a smaller file." };
+    return { ok: false, error: "This photo is larger than 10 MB. Please choose a smaller file." };
   }
   if (isVideo && file.size > STORY_RULES.videoMaxBytes) {
     return { ok: false, error: "This video is larger than 25 MB. Please choose a shorter clip." };
@@ -202,6 +271,118 @@ export function saveStory(input: {
   }
   void insertStoryRow(story);
   return { ok: true, story };
+}
+
+/**
+ * Publish a story at once. One-click uploads go live after the file check, so
+ * the story appears in the rail straight away. Name and mobile are optional:
+ * a visitor who is not signed in shows as "Motor Wallah fan".
+ */
+export function publishStory(input: {
+  media: StoryMedia;
+  name?: string;
+  mobile?: string;
+  caption?: string;
+}): StoryResult {
+  const name = (input.name ?? "").trim().slice(0, 60) || "Motor Wallah fan";
+  const mobile = (input.mobile ?? "").replace(/\D/g, "").slice(-10);
+  const story: Story = {
+    id: makeId(),
+    name,
+    mobile,
+    caption: (input.caption ?? "").trim().slice(0, 160),
+    media: input.media,
+    status: "approved",
+    createdAt: new Date().toISOString(),
+    reviewedAt: new Date().toISOString(),
+    reviewNote: "Published after the upload check.",
+  };
+  if (!writeStories([story, ...listStories()])) {
+    return { ok: false, error: "This browser blocked storage, so the story was not saved." };
+  }
+  void insertStoryRow(story);
+  return { ok: true, story };
+}
+
+export type InstantStoryResult =
+  | { ok: true; story: Story }
+  | { ok: false; blocked: boolean; error: string };
+
+/**
+ * One file in, one live story out. The check runs first; a blocked file is
+ * never uploaded and never saved.
+ */
+export async function instantStoryUpload(
+  file: File,
+  who: { name?: string; mobile?: string } = {},
+): Promise<InstantStoryResult> {
+  if (!checkStoryFile(file).ok) {
+    return { ok: false, blocked: true, error: STORY_BLOCK_MESSAGE };
+  }
+  const flagged = await aiStoryCheck(file);
+  if (flagged && !flagged.ok) {
+    return { ok: false, blocked: true, error: STORY_BLOCK_MESSAGE };
+  }
+
+  const checked = await toStoryMedia(file);
+  if (!checked.ok) return { ok: false, blocked: true, error: STORY_BLOCK_MESSAGE };
+
+  let url = "";
+  const uploaded = await uploadStoryMedia(file);
+  if (uploaded.url) {
+    url = uploaded.url;
+  } else if (checked.media.kind === "photo" && file.size <= STORY_RULES.keepUrlBelowBytes) {
+    // The media bucket is not set up yet: keep the small photo on the device so
+    // the story still shows in the rail.
+    try {
+      url = await readFileAsDataUrl(file);
+    } catch {
+      url = "";
+    }
+  }
+  if (!url) {
+    return {
+      ok: false,
+      blocked: false,
+      error: uploaded.error ?? "The file could not be uploaded. Please try another one.",
+    };
+  }
+
+  const saved = publishStory({
+    name: who.name ?? "",
+    mobile: who.mobile ?? "",
+    media: { ...checked.media, url },
+  });
+  return saved.ok
+    ? { ok: true, story: saved.story }
+    : { ok: false, blocked: false, error: saved.error };
+}
+
+/** Best-effort delete of the structured row; the replica is the source of truth. */
+async function deleteStoryRow(id: string): Promise<void> {
+  const client = supabaseClient();
+  if (!client || typeof window === "undefined") return;
+  try {
+    await client.from(TABLE).delete().eq("id", id);
+  } catch {
+    /* the table may not be migrated yet */
+  }
+}
+
+/**
+ * Admin action: remove a story from the platform at once. It leaves the rail
+ * and the moderation list on the next render, and the row is deleted too.
+ */
+export function deleteStory(id: string): { ok: boolean; error?: string } {
+  const stories = listStories();
+  if (!stories.some((story) => story.id === id)) {
+    return { ok: false, error: "Story not found on this device." };
+  }
+  if (!writeStories(stories.filter((story) => story.id !== id))) {
+    return { ok: false, error: "This browser blocked storage." };
+  }
+  void deleteStoryRow(id);
+  return { ok: true };
 }
 
 /** Admin action: approve or reject one story. */

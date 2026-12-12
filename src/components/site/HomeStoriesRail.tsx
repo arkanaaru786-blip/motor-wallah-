@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link } from "@tanstack/react-router";
-import { Camera, Plus, Video, X } from "lucide-react";
+import { Camera, Video, X } from "lucide-react";
+import { StoryQuickAdd } from "@/components/site/StoryQuickAdd";
 import { approvedStories, type Story } from "@/lib/stories";
 
 const initials = (name: string) =>
@@ -65,14 +65,10 @@ export function HomeStoriesRail() {
         </div>
 
         <div className="mw-stories-rail">
-          <Link to="/stories" className="mw-stories-circle mw-stories-circle--add">
-            <span className="mw-stories-ring mw-stories-ring--add">
-              <span className="mw-stories-face mw-stories-face--add">
-                <Plus size={24} aria-hidden="true" />
-              </span>
-            </span>
-            <span className="mw-stories-name">Your story</span>
-          </Link>
+          <StoryQuickAdd
+            testId="home-story-add"
+            onPublished={(story) => setStories((current) => [story, ...current])}
+          />
 
           {stories.map((story) => (
             <StoryCircle key={story.id} story={story} onOpen={setViewing} />

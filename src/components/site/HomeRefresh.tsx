@@ -9,7 +9,6 @@ import {
   IndianRupee,
   MapPin,
   Package,
-  Plus,
   Recycle,
   ShieldCheck,
   ShoppingBag,
@@ -28,6 +27,7 @@ import { BrandLogo } from "@/components/site/BrandLogo";
 import { SmartSearch } from "@/components/site/SmartSearch";
 import { BannerMedia, bannerLinkProps } from "@/components/site/BannerAd";
 import { useAdLeadDialog } from "@/components/site/AdLeadDialog";
+import { StoryQuickAdd } from "@/components/site/StoryQuickAdd";
 import { activeBanner, useBanners } from "@/lib/banners";
 import { FEATURED_BRANDS } from "@/lib/brand-directory";
 import { approvedStories, type Story } from "@/lib/stories";
@@ -294,12 +294,11 @@ export function StoriesAndActions() {
           </div>
 
           <div className="mwh-story-rail">
-            <Link to="/stories" className="mwh-story">
-              <span className="mwh-story-ring mwh-story-ring--add">
-                <Plus size={22} aria-hidden="true" />
-              </span>
-              <span className="mwh-story-name">Your Story</span>
-            </Link>
+            <StoryQuickAdd
+              variant="home"
+              testId="home-story-add"
+              onPublished={(story) => setStories((current) => [story, ...current].slice(0, 5))}
+            />
 
             {stories.map((story) => (
               <button

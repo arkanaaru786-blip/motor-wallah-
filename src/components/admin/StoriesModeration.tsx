@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import { Camera, Check, Images, Video, X } from "lucide-react";
+import { Camera, Check, Images, Trash2, Video, X } from "lucide-react";
 import {
+  deleteStory,
   listStories,
   reviewStory,
   storyCounts,
@@ -47,6 +48,18 @@ export function StoriesModeration() {
   const counts = useMemo(() => storyCounts(), [rows]);
 
   const visible = rows.filter((story) => filter === "all" || story.status === filter);
+
+  const remove = (story: Story) => {
+    const result = deleteStory(story.id);
+    if (!result.ok) {
+      setError(result.error ?? "The story was not deleted.");
+      setMessage(null);
+      return;
+    }
+    setError(null);
+    setMessage(`${story.id} was deleted from the platform.`);
+    refresh();
+  };
 
   const decide = (story: Story, status: "approved" | "rejected") => {
     const result = reviewStory(story.id, status, note);
@@ -149,6 +162,14 @@ export function StoriesModeration() {
                   {story.id} · {story.media.kind} · {when(story.createdAt)}
                 </p>
                 <span className="mw-stories-mod-status">{story.status}</span>
+                <button
+                  type="button"
+                  className="mw-stories-mod-delete"
+                  onClick={() => remove(story)}
+                  data-testid={`stories-delete-${story.id}`}
+                >
+                  <Trash2 size={13} aria-hidden="true" /> Delete
+                </button>
                 {story.status === "pending" ? (
                   <div className="mw-stories-mod-actions">
                     <button
