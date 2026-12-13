@@ -49,6 +49,7 @@ import {
   workshopsForService,
   type LeaderboardRow,
 } from "@/lib/workshop-services";
+import { rateCardMatch } from "@/lib/rate-card";
 import { toUploadedFile, type UploadedFile } from "@/lib/uploads";
 import { PHONE_DISPLAY, PHONE_HREF, whatsappLink } from "@/lib/site";
 import { clearFormStart, evaluateBotSignals, markFormStart } from "@/lib/analytics";
@@ -302,6 +303,9 @@ function Page() {
   const fuels = category ? fuelOptionsFor(category.id, safeBrand || undefined, undefined) : [];
   const serviceTypes = category ? SERVICE_TYPES[category.id] : [];
   const serviceInfo = selectedService ? serviceDefinition(selectedService) : null;
+  // Admin rate card: the price the master admin published for this service.
+  const rateCard =
+    selectedService && category ? rateCardMatch(category.label, selectedService) : null;
   const matchedWorkshops =
     selectedService && category ? workshopsForService(selectedService, category.label) : [];
 
@@ -850,6 +854,35 @@ function Page() {
                       </p>
                     </div>
                   )}
+
+                  {/* Admin rate card price — set in Master Control → Rate Card. */}
+                  {rateCard ? (
+                    <div className="mw-sell-field mw-sell-field--full" data-testid="rate-card">
+                      <span className="mw-sell-field-label">Rate card price</span>
+                      <p className="mw-sell-form-note">
+                        <strong data-testid="rate-card-price">
+                          {rateCard.price > 0
+                            ? `₹${rateCard.price.toLocaleString("en-IN")}`
+                            : "Price on request"}
+                        </strong>{" "}
+                        for {rateCard.serviceName} ({rateCard.category}). The workshop confirms the
+                        final amount after inspection.
+                      </p>
+                      {rateCard.addOns.length > 0 ? (
+                        <p className="mw-sell-form-note" data-testid="rate-card-addons">
+                          Optional add-ons:{" "}
+                          {rateCard.addOns
+                            .map((item) =>
+                              item.price > 0
+                                ? `${item.name} ₹${item.price.toLocaleString("en-IN")}`
+                                : item.name,
+                            )
+                            .join(", ")}
+                          {". Ask the workshop to add these to the job card."}
+                        </p>
+                      ) : null}
+                    </div>
+                  ) : null}
 
                   <label className="mw-sell-field">
                     <span className="mw-sell-field-label">Brand *</span>

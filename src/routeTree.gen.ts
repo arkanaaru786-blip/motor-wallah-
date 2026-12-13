@@ -95,6 +95,7 @@ import { Route as MasterAdminOrdersRouteImport } from './routes/master-admin.ord
 import { Route as MasterAdminPartnersRouteImport } from './routes/master-admin.partners'
 import { Route as MasterAdminPartsRouteImport } from './routes/master-admin.parts'
 import { Route as MasterAdminPayoutsRouteImport } from './routes/master-admin.payouts'
+import { Route as MasterAdminRateCardRouteImport } from './routes/master-admin.rate-card'
 import { Route as MasterAdminSettingsRouteImport } from './routes/master-admin.settings'
 import { Route as MasterAdminStoriesRouteImport } from './routes/master-admin.stories'
 import { Route as MasterAdminTrackerRouteImport } from './routes/master-admin.tracker'
@@ -541,6 +542,11 @@ const MasterAdminPayoutsRoute = MasterAdminPayoutsRouteImport.update({
   path: '/payouts',
   getParentRoute: () => MasterAdminRoute,
 } as any)
+const MasterAdminRateCardRoute = MasterAdminRateCardRouteImport.update({
+  id: '/rate-card',
+  path: '/rate-card',
+  getParentRoute: () => MasterAdminRoute,
+} as any)
 const MasterAdminSettingsRoute = MasterAdminSettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
@@ -703,6 +709,7 @@ export interface FileRoutesByFullPath {
   '/master-admin/partners': typeof MasterAdminPartnersRoute
   '/master-admin/parts': typeof MasterAdminPartsRoute
   '/master-admin/payouts': typeof MasterAdminPayoutsRoute
+  '/master-admin/rate-card': typeof MasterAdminRateCardRoute
   '/master-admin/settings': typeof MasterAdminSettingsRoute
   '/master-admin/stories': typeof MasterAdminStoriesRoute
   '/master-admin/tracker': typeof MasterAdminTrackerRoute
@@ -805,6 +812,7 @@ export interface FileRoutesByTo {
   '/master-admin/partners': typeof MasterAdminPartnersRoute
   '/master-admin/parts': typeof MasterAdminPartsRoute
   '/master-admin/payouts': typeof MasterAdminPayoutsRoute
+  '/master-admin/rate-card': typeof MasterAdminRateCardRoute
   '/master-admin/settings': typeof MasterAdminSettingsRoute
   '/master-admin/stories': typeof MasterAdminStoriesRoute
   '/master-admin/tracker': typeof MasterAdminTrackerRoute
@@ -909,6 +917,7 @@ export interface FileRoutesById {
   '/master-admin/partners': typeof MasterAdminPartnersRoute
   '/master-admin/parts': typeof MasterAdminPartsRoute
   '/master-admin/payouts': typeof MasterAdminPayoutsRoute
+  '/master-admin/rate-card': typeof MasterAdminRateCardRoute
   '/master-admin/settings': typeof MasterAdminSettingsRoute
   '/master-admin/stories': typeof MasterAdminStoriesRoute
   '/master-admin/tracker': typeof MasterAdminTrackerRoute
@@ -1014,6 +1023,7 @@ export interface FileRouteTypes {
     | '/master-admin/partners'
     | '/master-admin/parts'
     | '/master-admin/payouts'
+    | '/master-admin/rate-card'
     | '/master-admin/settings'
     | '/master-admin/stories'
     | '/master-admin/tracker'
@@ -1116,6 +1126,7 @@ export interface FileRouteTypes {
     | '/master-admin/partners'
     | '/master-admin/parts'
     | '/master-admin/payouts'
+    | '/master-admin/rate-card'
     | '/master-admin/settings'
     | '/master-admin/stories'
     | '/master-admin/tracker'
@@ -1219,6 +1230,7 @@ export interface FileRouteTypes {
     | '/master-admin/partners'
     | '/master-admin/parts'
     | '/master-admin/payouts'
+    | '/master-admin/rate-card'
     | '/master-admin/settings'
     | '/master-admin/stories'
     | '/master-admin/tracker'
@@ -1925,6 +1937,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof MasterAdminPayoutsRouteImport
       parentRoute: typeof MasterAdminRoute
     }
+    '/master-admin/rate-card': {
+      id: '/master-admin/rate-card'
+      path: '/rate-card'
+      fullPath: '/master-admin/rate-card'
+      preLoaderRoute: typeof MasterAdminRateCardRouteImport
+      parentRoute: typeof MasterAdminRoute
+    }
     '/master-admin/settings': {
       id: '/master-admin/settings'
       path: '/settings'
@@ -2060,6 +2079,7 @@ interface MasterAdminRouteChildren {
   MasterAdminPartnersRoute: typeof MasterAdminPartnersRoute
   MasterAdminPartsRoute: typeof MasterAdminPartsRoute
   MasterAdminPayoutsRoute: typeof MasterAdminPayoutsRoute
+  MasterAdminRateCardRoute: typeof MasterAdminRateCardRoute
   MasterAdminSettingsRoute: typeof MasterAdminSettingsRoute
   MasterAdminStoriesRoute: typeof MasterAdminStoriesRoute
   MasterAdminTrackerRoute: typeof MasterAdminTrackerRoute
@@ -2084,6 +2104,7 @@ const MasterAdminRouteChildren: MasterAdminRouteChildren = {
   MasterAdminPartnersRoute: MasterAdminPartnersRoute,
   MasterAdminPartsRoute: MasterAdminPartsRoute,
   MasterAdminPayoutsRoute: MasterAdminPayoutsRoute,
+  MasterAdminRateCardRoute: MasterAdminRateCardRoute,
   MasterAdminSettingsRoute: MasterAdminSettingsRoute,
   MasterAdminStoriesRoute: MasterAdminStoriesRoute,
   MasterAdminTrackerRoute: MasterAdminTrackerRoute,
