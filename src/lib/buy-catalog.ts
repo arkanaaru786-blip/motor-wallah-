@@ -370,7 +370,10 @@ export const fuelOptionsFor = (
   const byBrand = brand ? inCategory.filter((l) => l.brand === brand) : [];
   const scope = exact.length ? exact : byBrand.length ? byBrand : inCategory;
   const present = new Set(scope.map((l) => l.fuel));
-  return FUEL_ORDER.filter((f) => present.has(f));
+  const options = FUEL_ORDER.filter((f) => present.has(f));
+  // Launch state has no bundled listings, so there is nothing to derive from.
+  // Every fuel type is then offered instead of leaving a required field empty.
+  return options.length ? options : [...FUEL_ORDER];
 };
 
 export const citiesInCategory = (categoryId: BuyCategoryId) =>

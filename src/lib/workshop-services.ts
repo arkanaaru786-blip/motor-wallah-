@@ -127,67 +127,29 @@ export type WorkshopProfile = {
 
 const PROFILES_KEY = "mw_workshop_profiles_v1";
 
-const DEMO_PROFILES: WorkshopProfile[] = [
-  {
-    partnerId: "MW-WRK-2001",
-    name: "Motor Wallah Service Hub",
-    level: 3,
-    type: "Advanced",
-    skills: ["Engine", "Transmission", "Denting", "Painting", "Brakes", "AC"],
-    vehicleCategories: ["Cars", "Bikes", "3-Wheelers", "SCV / Mini Trucks", "Trucks", "Buses", "Tractors", "Taxi / Commercial Cars"],
-    serviceTypes: ["Engine & Transmission Work", "Denting & Painting", "Brakes & Tyres", "AC Repair & Gas Refill", "Periodic/General Service"],
-    city: "Pune",
-    pincode: "411001",
-    verificationStatus: "verified",
-    approvalStatus: "approved",
-    areaSqft: 2000,
-    parkingCapacity: 10,
-    updatedAt: new Date(0).toISOString(),
-  },
-  {
-    partnerId: "MW-WRK-2002",
-    name: "Shree Auto Care",
-    level: 2,
-    type: "Advanced",
-    skills: ["Brakes", "Suspension", "Clutch", "Electrical"],
-    vehicleCategories: ["Cars", "Bikes", "Taxi / Commercial Cars"],
-    serviceTypes: ["Brakes & Tyres", "Suspension & Steering", "Clutch & Chain Sprocket", "Electrical & Battery"],
-    city: "Indore",
-    pincode: "452001",
-    verificationStatus: "verified",
-    approvalStatus: "approved",
-    areaSqft: 2000,
-    parkingCapacity: 10,
-    updatedAt: new Date(0).toISOString(),
-  },
-  {
-    partnerId: "MW-WRK-2003",
-    name: "Quick Lube & Wash",
-    level: 1,
-    type: "Quick",
-    skills: ["Car Wash", "Detailing", "Electrical"],
-    vehicleCategories: ["Cars", "Bikes", "3-Wheelers"],
-    serviceTypes: ["Foam Wash & Detailing", "Detailing & Car Spa", "Electrical & Battery", "Periodic/General Service"],
-    city: "Indore",
-    pincode: "452010",
-    verificationStatus: "pending",
-    approvalStatus: "pending",
-    areaSqft: 300,
-    parkingCapacity: 1,
-    updatedAt: new Date(0).toISOString(),
-  },
-];
+/**
+ * Partner IDs from the old sample list. Launch ships no demo workshop, so these
+ * records are removed the first time the list is read on any device.
+ */
+const DEMO_PARTNER_IDS = new Set(["MW-WRK-2001", "MW-WRK-2002", "MW-WRK-2003"]);
 
 let seeded = false;
 
-/** The seeded profiles make the public workshop list usable before any partner registers. */
+/** Real registrations only: the sample workshops are cleaned out on read. */
 function seed(): WorkshopProfile[] {
   const raw = replicaRead<unknown>(PROFILES_KEY, null);
-  if (Array.isArray(raw) && raw.length > 0) return raw as WorkshopProfile[];
+  if (Array.isArray(raw)) {
+    const rows = raw as WorkshopProfile[];
+    const cleaned = rows.filter(
+      (row) => row && typeof row.partnerId === "string" && !DEMO_PARTNER_IDS.has(row.partnerId),
+    );
+    if (cleaned.length !== rows.length) replicaWrite(PROFILES_KEY, cleaned);
+    return cleaned;
+  }
   if (seeded) return [];
   seeded = true;
-  replicaWrite(PROFILES_KEY, DEMO_PROFILES);
-  return DEMO_PROFILES;
+  replicaWrite(PROFILES_KEY, []);
+  return [];
 }
 
 export function listWorkshopProfiles(): WorkshopProfile[] {

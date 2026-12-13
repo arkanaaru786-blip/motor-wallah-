@@ -294,6 +294,11 @@ function Page() {
               <h2 id="mw-wp-gallery-title" className="mw-wp-panel-title">
                 Work gallery
               </h2>
+              {showcase.gallery.length === 0 && (
+                <p className="mw-wp-text" data-testid="workshop-no-gallery">
+                  No work photos yet. Photos added with customer reviews appear here.
+                </p>
+              )}
               <div className="mw-wp-gallery" data-testid="workshop-gallery">
                 {showcase.gallery.map((item) => (
                   <button
