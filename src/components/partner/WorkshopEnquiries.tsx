@@ -7,6 +7,7 @@ import {
   CreditCard,
   Inbox,
   KeyRound,
+  Loader2,
   LockKeyhole,
   MapPin,
   Package,
@@ -31,6 +32,7 @@ import {
   workshopRating,
 } from "@/lib/workshop-services";
 import { ensureWorkshopPartsOrder, partsOrderForEnquiry } from "@/lib/partner-data";
+import { uploadProofPhoto, uploadProofVideo } from "@/lib/job-proofs";
 import type { PartnerSession } from "@/lib/partner-session";
 import {
   acceptEnquiry,
@@ -2005,47 +2007,10 @@ function ExtrasPanel({
 
 /* -------------------------------------------- repair cost breakdown */
 
-const readFileAsDataUrl = (file: File) =>
-  new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(new Error("That file could not be read."));
-    reader.readAsDataURL(file);
-  });
-
-/** Shrink a repair photo to a 900 px JPEG before it is saved on the line. */
-async function prepareRepairPhoto(file: File): Promise<string> {
-  if (file.size > 8 * 1024 * 1024) {
-    throw new Error("That photo is larger than 8 MB. Choose a smaller photo.");
-  }
-  const source = await readFileAsDataUrl(file);
-  if (typeof document === "undefined") return source;
-  return new Promise<string>((resolve) => {
-    const image = new Image();
-    image.onload = () => {
-      const scale = Math.min(1, 900 / Math.max(1, image.width));
-      const canvas = document.createElement("canvas");
-      canvas.width = Math.round(image.width * scale);
-      canvas.height = Math.round(image.height * scale);
-      const context = canvas.getContext("2d");
-      if (!context) {
-        resolve(source);
-        return;
-      }
-      context.drawImage(image, 0, 0, canvas.width, canvas.height);
-      resolve(canvas.toDataURL("image/jpeg", 0.72));
-    };
-    image.onerror = () => resolve(source);
-    image.src = source;
-  });
-}
-
-async function prepareRepairVideo(file: File): Promise<string> {
-  if (file.size > 4 * 1024 * 1024) {
-    throw new Error("That video is larger than 4 MB. Add a shorter clip.");
-  }
-  return readFileAsDataUrl(file);
-}
+// Photos and videos go to Supabase Storage and only the public URL is saved on
+// the line, so the synced job record stays small.
+const prepareRepairPhoto = (file: File): Promise<string> => uploadProofPhoto(file);
+const prepareRepairVideo = (file: File): Promise<string> => uploadProofVideo(file);
 
 const LIVE_REPAIR_STATUSES = ["Vehicle Received", "Estimate Sent", "Paid", "Ready for Delivery"];
 
@@ -2168,6 +2133,7 @@ function RepairCostForm({
   const [video, setVideo] = useState<string | null>(saved?.video ?? null);
   const [videoName, setVideoName] = useState(saved?.videoName ?? "");
   const [problem, setProblem] = useState<string | null>(null);
+  const [uploading, setUploading] = useState<"photo" | "video" | null>(null);
   const engine = isEnginePart(enquiry, item);
   const total = Math.max(0, Number(labour) || 0) + Math.max(0, Number(material) || 0);
 
@@ -2175,9 +2141,12 @@ function RepairCostForm({
     if (!file) return;
     try {
       setProblem(null);
+      setUploading("photo");
       apply(await prepareRepairPhoto(file));
     } catch (error) {
-      setProblem(error instanceof Error ? error.message : "That photo could not be read.");
+      setProblem(error instanceof Error ? error.message : "That photo could not be uploaded.");
+    } finally {
+      setUploading(null);
     }
   };
 
@@ -2185,10 +2154,13 @@ function RepairCostForm({
     if (!file) return;
     try {
       setProblem(null);
+      setUploading("video");
       setVideo(await prepareRepairVideo(file));
       setVideoName(file.name.slice(0, 80));
     } catch (error) {
-      setProblem(error instanceof Error ? error.message : "That video could not be read.");
+      setProblem(error instanceof Error ? error.message : "That video could not be uploaded.");
+    } finally {
+      setUploading(null);
     }
   };
 
@@ -2259,7 +2231,7 @@ function RepairCostForm({
 
       <div className="mw-enq-repair-media">
         <label className="mw-dealer-field">
-          <span>Before photo</span>
+          <span>Before photo (up to 5 MB)</span>
           <input
             type="file"
             accept="image/*"
@@ -2268,7 +2240,7 @@ function RepairCostForm({
           />
         </label>
         <label className="mw-dealer-field">
-          <span>After photo</span>
+          <span>After photo (up to 5 MB)</span>
           <input
             type="file"
             accept="image/*"
@@ -2278,7 +2250,7 @@ function RepairCostForm({
         </label>
         {engine ? (
           <label className="mw-dealer-field">
-            <span>Engine video (optional, up to 4 MB)</span>
+            <span>Engine video (optional, up to 20 MB)</span>
             <input
               type="file"
               accept="video/*"
@@ -2315,15 +2287,18 @@ function RepairCostForm({
           type="button"
           className="mw-dealer-btn is-primary"
           onClick={save}
+          disabled={uploading !== null}
           data-testid="enquiry-repair-save"
         >
-          <CheckCircle2 size={15} /> Save repair cost
+          {uploading ? <Loader2 className="mw-spin" size={15} /> : <CheckCircle2 size={15} />}
+          {uploading ? "Uploading…" : "Save repair cost"}
         </button>
         <button type="button" className="mw-dealer-btn is-small" onClick={onClose}>
           Cancel
         </button>
       </div>
       <p className="mw-dealer-field-hint">
+        Photos and videos are uploaded to secure storage, so only their link is saved with the job.
         The customer sees the before and after photo, the video for engine work, and this price
         breakdown on Track Service.
       </p>

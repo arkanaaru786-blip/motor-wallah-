@@ -185,7 +185,7 @@ export function workshopShowcase(partnerId: string): {
     verified: review.verified,
     media: review.media.map((item) => ({
       id: item.id,
-      src: item.dataUrl,
+      src: item.src,
       type: item.type,
       caption: item.name || `${review.author} review media`,
     })),

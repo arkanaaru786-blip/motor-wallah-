@@ -180,15 +180,15 @@ export function WorkshopReviewForm({
           {reading ? <Loader2 className="mw-spin" size={15} /> : <Camera size={15} />}
           {reading ? "Adding…" : "Add photos or videos"}
         </label>
-        <span className="mw-rv-hint">Up to 4 files · photos are resized, videos up to 4 MB</span>
+        <span className="mw-rv-hint">Up to 4 files · photos up to 5 MB, videos up to 20 MB</span>
         {media.length > 0 ? (
           <ul className="mw-rv-thumbs">
             {media.map((item) => (
               <li key={item.id}>
                 {item.type === "video" ? (
-                  <video src={item.dataUrl} muted playsInline />
+                  <video src={item.src} muted playsInline />
                 ) : (
-                  <img src={item.dataUrl} alt={item.name} />
+                  <img src={item.src} alt={item.name} />
                 )}
                 <button
                   type="button"

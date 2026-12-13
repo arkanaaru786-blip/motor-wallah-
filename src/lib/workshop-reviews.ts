@@ -6,21 +6,43 @@
  * or delete a review of its own profile; hidden reviews stay in the record for
  * the admin but leave the public page.
  *
- * Photos are compressed to a small JPEG before they are stored. A short video
- * is stored as it is, so the size limit is lower. The records live in the
- * replicated collection, so they sync to Supabase like every other store here.
+ * Photos and videos are uploaded to Supabase Storage and only the public URL
+ * is kept in the review record, so the synced data stays small. The records
+ * live in the replicated collection, so they sync to Supabase like every other
+ * store here.
  */
 import { replicaRead, replicaWrite } from "@/lib/cloud-store";
-import { isAcceptedUpload, readFileAsDataUrl } from "@/lib/uploads";
+import { uploadProofPhoto, uploadProofVideo } from "@/lib/job-proofs";
 
 const KEY = "mw_workshop_reviews_v1";
 
 export type ReviewMedia = {
   id: string;
   type: "photo" | "video";
-  dataUrl: string;
+  /** Public URL in storage. Older rows may still hold a base64 data URL here. */
+  src: string;
   name: string;
 };
+
+/** Read one stored media item, accepting the old `dataUrl` field. */
+function normalizeMedia(value: unknown): ReviewMedia[] {
+  if (!Array.isArray(value)) return [];
+  const out: ReviewMedia[] = [];
+  for (const entry of value) {
+    if (!entry || typeof entry !== "object") continue;
+    const row = entry as { id?: unknown; type?: unknown; src?: unknown; dataUrl?: unknown; name?: unknown };
+    const src =
+      typeof row.src === "string" ? row.src : typeof row.dataUrl === "string" ? row.dataUrl : "";
+    if (!src) continue;
+    out.push({
+      id: String(row.id ?? `${out.length}-${src.slice(-12)}`),
+      type: row.type === "video" ? "video" : "photo",
+      src,
+      name: typeof row.name === "string" ? row.name : "",
+    });
+  }
+  return out.slice(0, 4);
+}
 
 export type WorkshopReview = {
   id: string;
@@ -65,7 +87,7 @@ function readAll(): WorkshopReview[] {
     .map((row) => ({
       ...row,
       rating: Math.min(5, Math.max(1, Math.round(row.rating || 5))),
-      media: Array.isArray(row.media) ? row.media : [],
+      media: normalizeMedia(row.media),
       hidden: Boolean(row.hidden),
       verified: Boolean(row.verified),
       text: typeof row.text === "string" ? row.text : "",
@@ -166,62 +188,26 @@ export function deleteWorkshopReview(
 
 /* ------------------------------------------------------------------ media */
 
-const MAX_PHOTO_MB = 8;
-const MAX_VIDEO_MB = 4;
-
-/** Shrink a photo to a 900 px JPEG so four photos fit in one storage record. */
-async function compressPhoto(file: File): Promise<string> {
-  const source = await readFileAsDataUrl(file);
-  if (typeof document === "undefined") return source;
-  return new Promise<string>((resolve) => {
-    const image = new Image();
-    image.onload = () => {
-      const scale = Math.min(1, 900 / Math.max(1, image.width));
-      const canvas = document.createElement("canvas");
-      canvas.width = Math.round(image.width * scale);
-      canvas.height = Math.round(image.height * scale);
-      const context = canvas.getContext("2d");
-      if (!context) {
-        resolve(source);
-        return;
-      }
-      context.drawImage(image, 0, 0, canvas.width, canvas.height);
-      resolve(canvas.toDataURL("image/jpeg", 0.72));
-    };
-    image.onerror = () => resolve(source);
-    image.src = source;
-  });
-}
-
 /** Turn picked files into review media. Throws a plain message on a bad file. */
 export async function prepareReviewMedia(files: FileList | File[]): Promise<ReviewMedia[]> {
   const out: ReviewMedia[] = [];
   for (const file of Array.from(files).slice(0, 4)) {
     const isVideo = file.type.startsWith("video/");
-    if (isVideo) {
-      if (file.size > MAX_VIDEO_MB * 1024 * 1024) {
-        throw new Error(`${file.name} is larger than ${MAX_VIDEO_MB} MB. Add a shorter video.`);
-      }
+    try {
+      const src = isVideo ? await uploadProofVideo(file) : await uploadProofPhoto(file);
       out.push({
         id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-        type: "video",
-        dataUrl: await readFileAsDataUrl(file),
+        type: isVideo ? "video" : "photo",
+        src,
         name: file.name.slice(0, 80),
       });
-      continue;
+    } catch (error) {
+      throw new Error(
+        error instanceof Error
+          ? error.message
+          : `${file.name} could not be uploaded. Try again.`,
+      );
     }
-    if (!isAcceptedUpload(file.type) || !file.type.startsWith("image/")) {
-      throw new Error(`${file.name} is not a photo or a video.`);
-    }
-    if (file.size > MAX_PHOTO_MB * 1024 * 1024) {
-      throw new Error(`${file.name} is larger than ${MAX_PHOTO_MB} MB.`);
-    }
-    out.push({
-      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      type: "photo",
-      dataUrl: await compressPhoto(file),
-      name: file.name.slice(0, 80),
-    });
   }
   return out;
 }

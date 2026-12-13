@@ -142,9 +142,9 @@ export function WorkshopReviews({
                     {review.media.map((item) => (
                       <li key={item.id}>
                         {item.type === "video" ? (
-                          <video src={item.dataUrl} muted playsInline controls />
+                          <video src={item.src} muted playsInline controls />
                         ) : (
-                          <img src={item.dataUrl} alt={item.name} loading="lazy" />
+                          <img src={item.src} alt={item.name} loading="lazy" />
                         )}
                       </li>
                     ))}
