@@ -46,6 +46,7 @@ import {
   isEnginePart,
   lineTotal,
   markLineRepaired,
+  markLineReplaced,
   markReadyForDelivery,
   MW_AUTO_PARTS,
   paymentSplit,
@@ -1822,6 +1823,14 @@ function ExtrasPanel({
           <dt>Approved extra parts</dt>
           <dd>{rupees(bill.extraPartsCost)}</dd>
         </div>
+        {bill.replaced.length > 0 ? (
+          <div>
+            <dt>Replaced parts (with type)</dt>
+            <dd data-testid="enquiry-bill-replaced">
+              {bill.replaced.map((part) => `${part.name} — ${part.type}`).join(", ")}
+            </dd>
+          </div>
+        ) : null}
         <div className="is-total">
           <dt>Final bill total</dt>
           <dd>{rupees(bill.total)}</dd>
@@ -2030,6 +2039,7 @@ function RepairChargesPanel({
   onDone: (message: string) => void;
 }) {
   const [targetId, setTargetId] = useState<string | null>(null);
+  const [targetMode, setTargetMode] = useState<"repair" | "replace">("repair");
   const rows: { kind: "repair" | "replace"; item: EnquiryLine }[] = [
     ...enquiry.checklist.repairItems.map((item) => ({ kind: "repair" as const, item })),
     ...enquiry.checklist.replaceItems.map((item) => ({ kind: "replace" as const, item })),
@@ -2039,6 +2049,11 @@ function RepairChargesPanel({
   const live = LIVE_REPAIR_STATUSES.includes(enquiry.status);
   const target = rows.find((row) => row.item.id === targetId) ?? null;
   const repaired = rows.filter((row) => row.item.repair);
+  const replaced = rows.filter((row) => row.item.replacement);
+  const openForm = (id: string, mode: "repair" | "replace") => {
+    setTargetId(id);
+    setTargetMode(mode);
+  };
 
   return (
     <div className="mw-enq-accept" data-testid="enquiry-repair-panel">
@@ -2047,14 +2062,15 @@ function RepairChargesPanel({
           <span className="mw-enq-section-kicker">Repair charges</span>
           <h3>Repaired parts</h3>
         </div>
-        <span className={`mw-dealer-chip ${repaired.length > 0 ? "is-delivered" : "is-pending"}`}>
-          <Wrench size={12} /> {repaired.length} repaired
+        <span className={`mw-dealer-chip ${repaired.length + replaced.length > 0 ? "is-delivered" : "is-pending"}`}>
+          <Wrench size={12} /> {repaired.length} repaired · {replaced.length} replaced
         </span>
       </div>
 
       <p className="mw-dealer-field-hint">
-        Mark a part as Repaired, then add its labour cost and the material used. The total repair
-        cost is added to the final bill once, and the customer sees the photos on Track Service.
+        Mark a part as Repaired to add its labour and material cost. Mark a part as Replaced to save
+        the replacement type (New or Used) and the before and after photos. The customer sees the
+        proof on Track Service, and the type stays on the final bill.
       </p>
 
       <ul className="mw-enq-locked-list" data-testid="enquiry-repair-list">
@@ -2064,37 +2080,72 @@ function RepairChargesPanel({
               <span>
                 {item.name} <small>×{item.qty}</small>
               </span>
-              {item.repair ? (
+              {item.replacement ? (
+                <small data-testid={`enquiry-replacement-cost-${item.id}`}>
+                  Replaced · {item.replacement.type} part · {rupees(lineTotal(item))}
+                  {item.replacement.note ? ` · ${item.replacement.note}` : ""}
+                </small>
+              ) : item.repair ? (
                 <small data-testid={`enquiry-repair-cost-${item.id}`}>
                   Repair cost {rupees(lineTotal(item))} (labour {rupees(item.repair.labour)} +
                   material {rupees(item.repair.material)})
                 </small>
               ) : (
-                <small>Not repaired yet · {rupees(item.qty * item.cost)}</small>
+                <small>Not repaired or replaced yet · {rupees(item.qty * item.cost)}</small>
               )}
             </div>
             <span
-              className={`mw-dealer-chip ${item.repair ? "is-delivered" : "is-pending"}`}
+              className={`mw-dealer-chip ${item.repair || item.replacement ? "is-delivered" : "is-pending"}`}
+              data-testid={`enquiry-repair-status-${item.id}`}
             >
-              {item.repair ? "Repaired" : "Pending"}
+              {item.replacement
+                ? item.replacement.type === "New"
+                  ? "New part"
+                  : "Used part"
+                : item.repair
+                  ? "Repaired"
+                  : "Pending"}
             </span>
             {live ? (
-              <button
-                type="button"
-                className="mw-dealer-btn is-small"
-                onClick={() => setTargetId(item.id)}
-                data-testid={`enquiry-repair-mark-${item.id}`}
-              >
-                <Wrench size={13} /> {item.repair ? "Edit repair cost" : "Repaired"}
-              </button>
+              <div className="mw-enq-repair-actions">
+                <button
+                  type="button"
+                  className="mw-dealer-btn is-small"
+                  onClick={() => openForm(item.id, "repair")}
+                  data-testid={`enquiry-repair-mark-${item.id}`}
+                >
+                  <Wrench size={13} /> {item.repair ? "Edit repair cost" : "Repaired"}
+                </button>
+                <button
+                  type="button"
+                  className="mw-dealer-btn is-small"
+                  onClick={() => openForm(item.id, "replace")}
+                  data-testid={`enquiry-replace-mark-${item.id}`}
+                >
+                  <PackageCheck size={13} /> {item.replacement ? "Edit replacement proof" : "Replaced"}
+                </button>
+              </div>
             ) : null}
           </li>
         ))}
       </ul>
 
-      {target ? (
+      {target && targetMode === "repair" ? (
         <RepairCostForm
           key={`${target.kind}-${target.item.id}`}
+          enquiry={enquiry}
+          session={session}
+          kind={target.kind}
+          item={target.item}
+          onClose={() => setTargetId(null)}
+          run={run}
+          onDone={onDone}
+        />
+      ) : null}
+
+      {target && targetMode === "replace" ? (
+        <ReplacementProofForm
+          key={`replace-${target.kind}-${target.item.id}`}
           enquiry={enquiry}
           session={session}
           kind={target.kind}
@@ -2301,6 +2352,179 @@ function RepairCostForm({
         Photos and videos are uploaded to secure storage, so only their link is saved with the job.
         The customer sees the before and after photo, the video for engine work, and this price
         breakdown on Track Service.
+      </p>
+    </div>
+  );
+}
+
+/**
+ * "Replaced" action per part. The workshop saves the replacement type and the
+ * two proof photos. Both photos are required before the proof can be saved.
+ */
+function ReplacementProofForm({
+  enquiry,
+  session,
+  kind,
+  item,
+  onClose,
+  run,
+  onDone,
+}: {
+  enquiry: WorkshopEnquiry;
+  session: PartnerSession;
+  kind: "repair" | "replace";
+  item: EnquiryLine;
+  onClose: () => void;
+  run: (result: EnquiryResult, message: string) => void;
+  onDone: (message: string) => void;
+}) {
+  const saved = item.replacement ?? null;
+  const [type, setType] = useState<"New" | "Used">(saved?.type ?? "New");
+  const [beforePhoto, setBeforePhoto] = useState<string | null>(saved?.beforePhoto ?? null);
+  const [afterPhoto, setAfterPhoto] = useState<string | null>(saved?.afterPhoto ?? null);
+  const [note, setNote] = useState(saved?.note ?? "");
+  const [problem, setProblem] = useState<string | null>(null);
+  const [uploading, setUploading] = useState<"before" | "after" | null>(null);
+
+  const pickPhoto = async (
+    file: File | undefined,
+    slot: "before" | "after",
+    apply: (value: string) => void,
+  ) => {
+    if (!file) return;
+    try {
+      setProblem(null);
+      setUploading(slot);
+      apply(await prepareRepairPhoto(file));
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : "That photo could not be uploaded.");
+    } finally {
+      setUploading(null);
+    }
+  };
+
+  const save = () => {
+    if (!beforePhoto) {
+      setProblem("Add the before photo of the old part. It is required.");
+      return;
+    }
+    if (!afterPhoto) {
+      setProblem("Add the after photo of the installed part. It is required.");
+      return;
+    }
+    const result = markLineReplaced(session.partnerId, enquiry.id, kind, item.id, {
+      type,
+      beforePhoto,
+      afterPhoto,
+      note,
+    });
+    if (!result.ok) {
+      run(result, "");
+      return;
+    }
+    onDone(`${item.name} saved as a ${type.toLowerCase()} replacement, with before and after proof.`);
+    onClose();
+  };
+
+  return (
+    <div className="mw-enq-repair-form" data-testid="enquiry-replacement-form">
+      <div className="mw-enq-section-head">
+        <div>
+          <span className="mw-enq-section-kicker">Replacement Proof</span>
+          <h3>{item.name}</h3>
+        </div>
+        <span className={`mw-dealer-chip ${type === "New" ? "is-delivered" : "is-pending"}`}>
+          <PackageCheck size={12} /> {type} part
+        </span>
+      </div>
+
+      {problem ? (
+        <p className="mw-dealer-error" role="alert" data-testid="enquiry-replacement-error">
+          {problem}
+        </p>
+      ) : null}
+
+      <div className="mw-enq-repair-grid">
+        <label className="mw-dealer-field">
+          <span>Replacement Type</span>
+          <select
+            value={type}
+            onChange={(event) => setType(event.target.value === "Used" ? "Used" : "New")}
+            data-testid="enquiry-replace-type"
+          >
+            <option value="New">New</option>
+            <option value="Used">Used</option>
+          </select>
+        </label>
+        <label className="mw-dealer-field">
+          <span>Note — optional</span>
+          <input
+            value={note}
+            onChange={(event) => setNote(event.target.value)}
+            maxLength={300}
+            placeholder="Example: OEM part, 6 month warranty"
+            data-testid="enquiry-replace-note"
+          />
+        </label>
+      </div>
+
+      <div className="mw-enq-repair-media">
+        <label className="mw-dealer-field">
+          <span>Before photo · old part (required, up to 5 MB)</span>
+          <input
+            type="file"
+            accept="image/*"
+            onChange={(event) =>
+              void pickPhoto(event.target.files?.[0], "before", setBeforePhoto)
+            }
+            data-testid="enquiry-replace-before"
+          />
+        </label>
+        <label className="mw-dealer-field">
+          <span>After photo · installed part (required, up to 5 MB)</span>
+          <input
+            type="file"
+            accept="image/*"
+            onChange={(event) => void pickPhoto(event.target.files?.[0], "after", setAfterPhoto)}
+            data-testid="enquiry-replace-after"
+          />
+        </label>
+      </div>
+
+      <div className="mw-enq-repair-previews">
+        {beforePhoto ? (
+          <figure>
+            <img src={beforePhoto} alt={`Before replacement · ${item.name}`} />
+            <figcaption>Before / Removed</figcaption>
+          </figure>
+        ) : null}
+        {afterPhoto ? (
+          <figure>
+            <img src={afterPhoto} alt={`After replacement · ${item.name}`} />
+            <figcaption>After / Installed</figcaption>
+          </figure>
+        ) : null}
+      </div>
+
+      <div className="mw-enq-otp-row">
+        <button
+          type="button"
+          className="mw-dealer-btn is-primary"
+          onClick={save}
+          disabled={uploading !== null}
+          data-testid="enquiry-replace-save"
+        >
+          {uploading ? <Loader2 className="mw-spin" size={15} /> : <CheckCircle2 size={15} />}
+          {uploading ? "Uploading…" : "Save replacement proof"}
+        </button>
+        <button type="button" className="mw-dealer-btn is-small" onClick={onClose}>
+          Cancel
+        </button>
+      </div>
+      <p className="mw-dealer-field-hint">
+        Both photos are required. They are uploaded to secure storage and only their link is saved
+        with the job. The customer sees the photos and the {type.toLowerCase()} part badge on Track
+        Service.
       </p>
     </div>
   );

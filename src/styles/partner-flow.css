@@ -1780,6 +1780,12 @@
 
 /* ---- repair cost breakdown ---- */
 
+.mw-enq-repair-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 .mw-enq-repair-form {
   margin-top: 12px;
   padding: 12px;

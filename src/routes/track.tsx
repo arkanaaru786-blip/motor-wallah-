@@ -826,6 +826,55 @@ function CustomerEnquiryCard({
             </div>
           ) : null}
 
+          {[...enquiry.checklist.repairItems, ...enquiry.checklist.replaceItems].some(
+            (item) => item.replacement,
+          ) ? (
+            <div className="mw-trk-replacements" data-testid="track-replacements">
+              <p className="mw-trk-estimate-label">Replacement proof</p>
+              {[...enquiry.checklist.repairItems, ...enquiry.checklist.replaceItems]
+                .filter((item) => item.replacement)
+                .map((item) => {
+                  const proof = item.replacement!;
+                  return (
+                    <article
+                      key={item.id}
+                      className="mw-trk-replacement"
+                      data-testid={`track-replaced-${item.id}`}
+                    >
+                      <div className="mw-trk-replacement-head">
+                        <strong>{item.name}</strong>
+                        <span
+                          className={`mw-trk-replacement-chip is-${proof.type.toLowerCase()}`}
+                          data-testid={`track-replaced-badge-${item.id}`}
+                        >
+                          {proof.type} Part
+                        </span>
+                      </div>
+                      <div className="mw-trk-replacement-media">
+                        <figure>
+                          <img
+                            src={proof.beforePhoto}
+                            alt={`Before removal · ${item.name}`}
+                            loading="lazy"
+                          />
+                          <figcaption>Before / Removed</figcaption>
+                        </figure>
+                        <figure>
+                          <img
+                            src={proof.afterPhoto}
+                            alt={`After installation · ${item.name}`}
+                            loading="lazy"
+                          />
+                          <figcaption>After / Installed</figcaption>
+                        </figure>
+                      </div>
+                      {proof.note ? <p className="mw-trk-replacement-note">{proof.note}</p> : null}
+                    </article>
+                  );
+                })}
+            </div>
+          ) : null}
+
           {enquiry.checklist.replaceItems.length > 0 ? (
             <>
               <p className="mw-trk-estimate-label">MW Auto Parts replacements</p>
@@ -918,6 +967,23 @@ function CustomerEnquiryCard({
                 </article>
               ))}
             </div>
+          ) : null}
+
+          {bill.replaced.length > 0 ? (
+            <ul className="mw-trk-bill-replaced" data-testid="track-bill-replaced">
+              <li className="mw-trk-estimate-label">Final bill · replaced parts</li>
+              {bill.replaced.map((part) => (
+                <li key={part.id}>
+                  <span>
+                    {part.name} <small>×{part.qty}</small>{" "}
+                    <span className={`mw-trk-replacement-chip is-${part.type.toLowerCase()}`}>
+                      {part.type} Part
+                    </span>
+                  </span>
+                  <span>{rupees(part.total)}</span>
+                </li>
+              ))}
+            </ul>
           ) : null}
 
           {enquiry.extraParts.some((part) => part.status === "Approved") ||

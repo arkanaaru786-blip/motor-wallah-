@@ -1309,6 +1309,103 @@
   color: var(--foreground);
 }
 
+/* ---- replaced parts (before / after proof) ---- */
+
+.mw-trk-replacements {
+  margin-top: 12px;
+  display: grid;
+  gap: 10px;
+}
+
+.mw-trk-replacement {
+  border: 1px solid color-mix(in srgb, #0ea5e9 32%, transparent);
+  border-left: 3px solid #0ea5e9;
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: color-mix(in srgb, #0ea5e9 6%, transparent);
+}
+
+.mw-trk-replacement-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.82rem;
+}
+
+.mw-trk-replacement-chip {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.mw-trk-replacement-chip.is-new {
+  background: color-mix(in srgb, #16a34a 16%, transparent);
+  border: 1px solid color-mix(in srgb, #16a34a 42%, transparent);
+  color: #15803d;
+}
+
+.mw-trk-replacement-chip.is-used {
+  background: color-mix(in srgb, #d97706 18%, transparent);
+  border: 1px solid color-mix(in srgb, #d97706 42%, transparent);
+  color: #b45309;
+}
+
+.mw-trk-replacement-media {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.mw-trk-replacement-media figure {
+  margin: 0;
+  width: 130px;
+}
+
+.mw-trk-replacement-media img {
+  width: 100%;
+  height: 88px;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--foreground) 12%, transparent);
+}
+
+.mw-trk-replacement-media figcaption {
+  margin-top: 3px;
+  font-size: 0.64rem;
+  color: var(--muted-foreground);
+}
+
+.mw-trk-replacement-note {
+  margin: 8px 0 0;
+  font-size: 0.74rem;
+  color: var(--muted-foreground);
+}
+
+.mw-trk-bill-replaced {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+}
+
+.mw-trk-bill-replaced li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 0;
+  font-size: 0.8rem;
+}
+
+.mw-trk-bill-replaced .mw-trk-replacement-chip {
+  margin-left: 4px;
+}
+
 /* ---- extra parts + labour discount ---- */
 
 .mw-trk-extra-list {

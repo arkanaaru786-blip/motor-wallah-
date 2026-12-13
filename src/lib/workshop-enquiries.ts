@@ -193,6 +193,23 @@ export type LineRepair = {
   repairedAt: string;
 };
 
+/**
+ * A part the workshop replaced. The customer sees both photos and the part
+ * type, so a used part can never be billed as a new one.
+ */
+export type ReplacementType = "New" | "Used";
+
+export type LineReplacement = {
+  status: "Replaced";
+  type: ReplacementType;
+  /** Photo of the old part, removed. Required. */
+  beforePhoto: string;
+  /** Photo of the new or used part, installed. Required. */
+  afterPhoto: string;
+  note: string;
+  replacedAt: string;
+};
+
 export type EnquiryLine = {
   id: string;
   name: string;
@@ -202,6 +219,8 @@ export type EnquiryLine = {
   partId?: string;
   /** Present once the workshop marks this part as Repaired. */
   repair?: LineRepair | null;
+  /** Present once the workshop marks this part as Replaced, with proof. */
+  replacement?: LineReplacement | null;
 };
 
 export type AssignmentMode = "pickup" | "visit";
@@ -986,7 +1005,86 @@ export function markLineRepaired(
     videoName: input.videoName ?? line.repair?.videoName ?? "",
     repairedAt: line.repair?.repairedAt ?? now,
   };
-  const nextLine: EnquiryLine = { ...line, repair };
+  // A part is either repaired or replaced, never both, so the bill counts it once.
+  const nextLine: EnquiryLine = { ...line, repair, replacement: null };
+  const checklist =
+    kind === "repair"
+      ? {
+          ...state.enquiry.checklist,
+          repairItems: state.enquiry.checklist.repairItems.map((item) =>
+            item.id === lineItemId ? nextLine : item,
+          ),
+        }
+      : {
+          ...state.enquiry.checklist,
+          replaceItems: state.enquiry.checklist.replaceItems.map((item) =>
+            item.id === lineItemId ? nextLine : item,
+          ),
+        };
+
+  return replaceEnquiry(state.rows, {
+    ...state.enquiry,
+    checklist,
+    updatedAt: now,
+  });
+}
+
+/**
+ * "Replaced" action: save the part type and the proof photos for one part.
+ * Both photos are required, and a used part stays marked as used on the bill.
+ */
+export function markLineReplaced(
+  partnerId: string,
+  enquiryId: string,
+  kind: "repair" | "replace",
+  lineItemId: string,
+  input: {
+    type: ReplacementType;
+    beforePhoto?: string | null;
+    afterPhoto?: string | null;
+    note?: string;
+  },
+): EnquiryResult {
+  const state = ownedEnquiry(partnerId, enquiryId);
+  if ("error" in state) return { ok: false, error: state.error };
+  if (
+    state.enquiry.status !== "Vehicle Received" &&
+    state.enquiry.status !== "Estimate Sent" &&
+    state.enquiry.status !== "Paid" &&
+    state.enquiry.status !== "Ready for Delivery"
+  ) {
+    return { ok: false, error: "The job is closed, so replacement proof cannot be changed." };
+  }
+  const lines =
+    kind === "repair"
+      ? state.enquiry.checklist.repairItems
+      : state.enquiry.checklist.replaceItems;
+  const line = lines.find((item) => item.id === lineItemId);
+  if (!line) return { ok: false, error: "That part could not be found on this job." };
+
+  if (input.type !== "New" && input.type !== "Used") {
+    return { ok: false, error: "Choose New or Used for the replacement type." };
+  }
+  const beforePhoto = (input.beforePhoto ?? "").trim();
+  if (!beforePhoto) {
+    return { ok: false, error: "Add the before photo of the old part. It is required." };
+  }
+  const afterPhoto = (input.afterPhoto ?? "").trim();
+  if (!afterPhoto) {
+    return { ok: false, error: "Add the after photo of the installed part. It is required." };
+  }
+
+  const now = new Date().toISOString();
+  const replacement: LineReplacement = {
+    status: "Replaced",
+    type: input.type,
+    beforePhoto,
+    afterPhoto,
+    note: (input.note ?? "").trim().slice(0, 300),
+    replacedAt: line.replacement?.replacedAt ?? now,
+  };
+  // Replacement proof replaces a repair on the same line, so nothing is billed twice.
+  const nextLine: EnquiryLine = { ...line, replacement, repair: null };
   const checklist =
     kind === "repair"
       ? {
@@ -1054,6 +1152,23 @@ export function finalBill(enquiry: WorkshopEnquiry) {
   );
   const newLabour = originalLabour - discount;
   const parts = base.parts;
+  // Replaced parts go on the final bill with their New / Used type, and the
+  // proof photos stay in the saved job record for future reference.
+  const replaced = [
+    ...enquiry.checklist.repairItems,
+    ...enquiry.checklist.replaceItems,
+  ]
+    .filter((item) => item.replacement)
+    .map((item) => ({
+      id: item.id,
+      name: item.name,
+      qty: item.qty,
+      type: item.replacement!.type,
+      total: lineTotal(item),
+      note: item.replacement!.note,
+      beforePhoto: item.replacement!.beforePhoto,
+      afterPhoto: item.replacement!.afterPhoto,
+    }));
   return {
     originalLabour,
     baseLabour: base.labour,
@@ -1067,6 +1182,7 @@ export function finalBill(enquiry: WorkshopEnquiry) {
     total: newLabour + parts + extraPartsCost,
     pendingExtraParts: (enquiry.extraParts ?? []).filter((item) => item.status === "Pending").length,
     pendingDiscount: enquiry.discountRequest?.status === "Pending",
+    replaced,
   };
 }
 
