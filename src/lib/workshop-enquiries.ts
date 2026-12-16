@@ -410,6 +410,10 @@ export type WorkshopEnquiry = {
   photoCount: number;
   /** Optional: added at booking or at the job card. */
   chassisNumber: string;
+  /** Add-ons the customer ticked from the admin Service Master at booking. */
+  selectedAddOns?: string[];
+  /** Estimated total shown to the customer at booking (₹). */
+  quotedTotal?: number | null;
   status: EnquiryStatus;
   assignment: EnquiryAssignment | null;
   vehicleReceivedAt: string | null;
@@ -485,6 +489,8 @@ function normaliseEnquiry(row: WorkshopEnquiry): WorkshopEnquiry {
     delivery: { ...emptyDelivery(), ...(row.delivery ?? {}) },
     handover: { ...emptyHandover(), ...(row.handover ?? {}) },
     chassisNumber: typeof row.chassisNumber === "string" ? row.chassisNumber : "",
+    selectedAddOns: Array.isArray(row.selectedAddOns) ? row.selectedAddOns : [],
+    quotedTotal: typeof row.quotedTotal === "number" ? row.quotedTotal : null,
     extraParts: Array.isArray(row.extraParts) ? row.extraParts : [],
     discountRequest: row.discountRequest ?? null,
     // Jobs paid before the 80/20 split: treat the old full amount as the advance.
@@ -564,6 +570,10 @@ export type NewEnquiryInput = {
   preferredTime: string;
   photoCount: number;
   chassisNumber?: string | undefined;
+  /** Add-ons picked from the admin Service Master on the booking form. */
+  selectedAddOns?: string[] | undefined;
+  /** Estimated total shown on the booking form (₹). */
+  quotedTotal?: number | undefined;
   /** Booking started from a workshop profile is pre-assigned to that workshop. */
   partnerId?: string | undefined;
   workshopName?: string | undefined;
@@ -604,6 +614,8 @@ export function createWorkshopEnquiry(input: NewEnquiryInput): CreateEnquiryResu
     serviceType: input.serviceType,
     vehicleNumber: input.vehicleNumber.trim().toUpperCase(),
     chassisNumber: (input.chassisNumber ?? "").trim().toUpperCase().slice(0, 30),
+    selectedAddOns: input.selectedAddOns ?? [],
+    quotedTotal: input.quotedTotal ?? null,
     vehicle: input.vehicle.trim(),
     brand: input.brand,
     model: input.model,

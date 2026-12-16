@@ -32,6 +32,12 @@ import {
   workshopRating,
 } from "@/lib/workshop-services";
 import { ensureWorkshopPartsOrder, partsOrderForEnquiry } from "@/lib/partner-data";
+import {
+  listServices,
+  loadServicesMaster,
+  serviceCategoryFromLabel,
+  type ServiceMasterEntry,
+} from "@/lib/service-master";
 import { uploadProofPhoto, uploadProofVideo } from "@/lib/job-proofs";
 import type { PartnerSession } from "@/lib/partner-session";
 import {
@@ -866,11 +872,49 @@ function ChecklistBuilder({
   const [repairName, setRepairName] = useState("");
   const [repairQty, setRepairQty] = useState("1");
   const [repairCost, setRepairCost] = useState("");
+  const [masterPick, setMasterPick] = useState("");
+  const [masterVersion, setMasterVersion] = useState(0);
   const [partId, setPartId] = useState(MW_AUTO_PARTS[0]?.id ?? "");
   const [partQty, setPartQty] = useState("1");
   const [discount, setDiscount] = useState(String(enquiry.checklist.discount));
   const [notes, setNotes] = useState(enquiry.checklist.notes);
   const totals = estimateTotals(enquiry);
+  void masterVersion;
+
+  // Admin Service Master rows for this job's vehicle category, offered as
+  // default estimate options. The custom repair form below still works.
+  const serviceCategory = serviceCategoryFromLabel(enquiry.category);
+  const masterOptions: ServiceMasterEntry[] = serviceCategory
+    ? listServices()
+        .filter((row) => row.category === serviceCategory)
+        .sort((a, b) => a.serviceName.localeCompare(b.serviceName))
+    : [];
+
+  useEffect(() => {
+    let alive = true;
+    void loadServicesMaster().then(() => {
+      if (alive) setMasterVersion((v) => v + 1);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const addMasterService = () => {
+    const picked = masterOptions.find((row) => row.id === masterPick);
+    if (!picked) return;
+    const result = addRepairItem(session.partnerId, enquiry.id, {
+      name: picked.serviceName,
+      qty: 1,
+      cost: picked.basePrice,
+    });
+    if (result.ok) {
+      setMasterPick("");
+      onDone(`${picked.serviceName} added from Service Master.`);
+      return;
+    }
+    run(result, "");
+  };
 
   const addRepair = () => {
     const result = addRepairItem(session.partnerId, enquiry.id, {
@@ -924,6 +968,37 @@ function ChecklistBuilder({
             Denting, painting, mechanical and electrical work. The discount applies to this labour
             subtotal only.
           </p>
+
+          {masterOptions.length > 0 ? (
+            <div
+              data-testid="enquiry-service-master"
+              style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 10 }}
+            >
+              <select
+                value={masterPick}
+                onChange={(event) => setMasterPick(event.target.value)}
+                aria-label="Service Master options"
+                data-testid="enquiry-service-pick"
+                style={{ flex: "1 1 220px" }}
+              >
+                <option value="">Choose a Service Master service</option>
+                {masterOptions.map((row) => (
+                  <option key={row.id} value={row.id}>
+                    {row.serviceName} — {rupees(row.basePrice)} ({row.pricingType})
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className="mw-dealer-btn is-small"
+                disabled={!masterPick}
+                onClick={addMasterService}
+                data-testid="enquiry-service-add"
+              >
+                <Plus size={13} /> Add service
+              </button>
+            </div>
+          ) : null}
 
           {enquiry.checklist.repairItems.length === 0 ? (
             <p className="mw-dealer-empty">No repair items yet.</p>

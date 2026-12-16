@@ -50,6 +50,12 @@ import {
   type LeaderboardRow,
 } from "@/lib/workshop-services";
 import { rateCardMatch } from "@/lib/rate-card";
+import {
+  bookingCategoryToServiceCategory,
+  loadServicesMaster,
+  listServices,
+  serviceMatch,
+} from "@/lib/service-master";
 import { toUploadedFile, type UploadedFile } from "@/lib/uploads";
 import { PHONE_DISPLAY, PHONE_HREF, whatsappLink } from "@/lib/site";
 import { clearFormStart, evaluateBotSignals, markFormStart } from "@/lib/analytics";
@@ -246,6 +252,8 @@ function Page() {
 
   const [brand, setBrand] = useState("");
   const [selectedService, setSelectedService] = useState("");
+  const [selectedAddOns, setSelectedAddOns] = useState<string[]>([]);
+  const [masterVersion, setMasterVersion] = useState(0);
   const [leaderboard, setLeaderboard] = useState<Record<string, LeaderboardRow[]>>({});
   const [photos, setPhotos] = useState<UploadedFile[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -297,12 +305,45 @@ function Page() {
     setLeaderboard(fastestServiceLeaderboard(allWorkshopEnquiries()));
   }, []);
 
+  // Load the admin Service Master list, so typed services show in the dropdown.
+  useEffect(() => {
+    let alive = true;
+    void loadServicesMaster().then(() => {
+      if (alive) setMasterVersion((v) => v + 1);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
   const brands = category ? brandTilesFor(category.id) : [];
   const safeBrand = brands.some((b) => b.brand === brand) ? brand : "";
   const modelSuggestions = safeBrand && category ? catalogModelsFor(category.id, safeBrand) : [];
   const fuels = category ? fuelOptionsFor(category.id, safeBrand || undefined, undefined) : [];
-  const serviceTypes = category ? SERVICE_TYPES[category.id] : [];
+  const baseServiceTypes = category ? SERVICE_TYPES[category.id] : [];
+  // Service Master: every service the master admin typed for this category.
+  void masterVersion;
+  const serviceCategory = category ? bookingCategoryToServiceCategory(category.id) : null;
+  const masterServices = serviceCategory
+    ? listServices()
+        .filter((row) => row.category === serviceCategory)
+        .sort((a, b) => a.serviceName.localeCompare(b.serviceName))
+    : [];
+  const serviceTypes = Array.from(
+    new Set([...baseServiceTypes, ...masterServices.map((row) => row.serviceName)]),
+  ).filter(
+    (name, index, list) =>
+      list.findIndex((other) => other.toLowerCase() === name.toLowerCase()) === index,
+  );
   const serviceInfo = selectedService ? serviceDefinition(selectedService) : null;
+  const masterService =
+    selectedService && serviceCategory ? serviceMatch(serviceCategory, selectedService) : null;
+  const pickedAddOns = masterService
+    ? masterService.addOns.filter((item) => selectedAddOns.includes(item.name))
+    : [];
+  const bookingTotal =
+    (masterService ? masterService.basePrice : 0) +
+    pickedAddOns.reduce((sum, item) => sum + item.price, 0);
   // Admin rate card: the price the master admin published for this service.
   const rateCard =
     selectedService && category ? rateCardMatch(category.label, selectedService) : null;
@@ -391,6 +432,11 @@ function Page() {
     const name = value("name") || leadGate.customer?.name || "";
     const mobile = value("mobile") || leadGate.mobile || "";
     const description = value("description");
+    // Add-ons and total from the admin Service Master, if a master service is picked.
+    const addOnNames = pickedAddOns.map((item) =>
+      item.price > 0 ? `${item.name} (₹${item.price})` : item.name,
+    );
+    const quotedTotal = masterService && bookingTotal > 0 ? bookingTotal : undefined;
 
     if (
       !serviceType ||
@@ -445,6 +491,8 @@ function Page() {
       aiDetectedIssue: aiDiagnosis?.result.issue,
       aiCostLow: aiDiagnosis?.result.costLow,
       aiCostHigh: aiDiagnosis?.result.costHigh,
+      selectedAddOns: addOnNames,
+      quotedTotal,
     });
     if (!created.ok) {
       setError(created.error);
@@ -482,6 +530,8 @@ function Page() {
         aiDetectedIssue: aiDiagnosis?.result.issue ?? "",
         aiEstimatedCostLow: aiDiagnosis ? String(aiDiagnosis.result.costLow) : "",
         aiEstimatedCostHigh: aiDiagnosis ? String(aiDiagnosis.result.costHigh) : "",
+        selectedAddOns: addOnNames.join(", "),
+        quotedTotal: quotedTotal ? String(quotedTotal) : "",
         trackingId: created.enquiry.trackingId,
         enquiryId: created.enquiry.id,
         name,
@@ -820,7 +870,10 @@ function Page() {
                       className="mw-sell-input"
                       data-testid="service-type"
                       value={selectedService}
-                      onChange={(event) => setSelectedService(event.target.value)}
+                      onChange={(event) => {
+                        setSelectedService(event.target.value);
+                        setSelectedAddOns([]);
+                      }}
                     >
                       <option value="">Select service type</option>
                       {serviceTypes.map((s) => (
@@ -881,6 +934,73 @@ function Page() {
                           {". Ask the workshop to add these to the job card."}
                         </p>
                       ) : null}
+                    </div>
+                  ) : null}
+
+                  {/* Admin Service Master price, add-on checkboxes and live total. */}
+                  {masterService ? (
+                    <div className="mw-sell-field mw-sell-field--full" data-testid="service-master-quote">
+                      <span className="mw-sell-field-label">Service price</span>
+                      <p className="mw-sell-form-note">
+                        <strong data-testid="service-master-price">
+                          {masterService.basePrice > 0
+                            ? `₹${masterService.basePrice.toLocaleString("en-IN")}`
+                            : "Price on request"}
+                        </strong>{" "}
+                        for {masterService.serviceName} ({masterService.category}) ·{" "}
+                        {masterService.pricingType} pricing. The workshop confirms the final amount
+                        after inspection.
+                      </p>
+                      {masterService.addOns.length > 0 ? (
+                        <div data-testid="service-addons">
+                          <span className="mw-sell-field-label">
+                            Optional add-ons <small>— tick the ones you want</small>
+                          </span>
+                          {masterService.addOns.map((item) => (
+                            <label
+                              key={item.name}
+                              style={{
+                                display: "flex",
+                                alignItems: "center",
+                                gap: 8,
+                                marginTop: 6,
+                              }}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={selectedAddOns.includes(item.name)}
+                                onChange={(event) =>
+                                  setSelectedAddOns((prev) =>
+                                    event.target.checked
+                                      ? [...prev, item.name]
+                                      : prev.filter((name) => name !== item.name),
+                                  )
+                                }
+                                data-testid={`service-addon-${item.name
+                                  .toLowerCase()
+                                  .replace(/[^a-z0-9]+/g, "-")}`}
+                              />
+                              <span>
+                                {item.name}{" "}
+                                {item.price > 0
+                                  ? `+ ₹${item.price.toLocaleString("en-IN")}`
+                                  : "(price on request)"}
+                              </span>
+                            </label>
+                          ))}
+                        </div>
+                      ) : null}
+                      <p className="mw-sell-form-note">
+                        Estimated total:{" "}
+                        <strong data-testid="booking-total">
+                          {bookingTotal > 0
+                            ? `₹${bookingTotal.toLocaleString("en-IN")}`
+                            : "Price on request"}
+                        </strong>
+                        {pickedAddOns.length > 0
+                          ? ` (base price${pickedAddOns.length === 1 ? " + 1 add-on" : ` + ${pickedAddOns.length} add-ons`})`
+                          : " (base price)"}
+                      </p>
                     </div>
                   ) : null}
 
