@@ -124,10 +124,6 @@ const HEADINGS: Record<string, { title: string; subtitle: string }> = {
     title: "Work Types",
     subtitle: "Manage the work types and skills used in workshop registration.",
   },
-  "rate-card": {
-    title: "Rate Card",
-    subtitle: "Set the service price per vehicle category and the optional add-ons customers see.",
-  },
   "service-master": {
     title: "Service Master",
     subtitle:
@@ -158,7 +154,6 @@ function headingFor(pathname: string) {
   if (pathname.startsWith("/master-admin/stories")) return HEADINGS["stories"]!;
   if (pathname.startsWith("/master-admin/verifications")) return HEADINGS["verifications"]!;
   if (pathname.startsWith("/master-admin/work-types")) return HEADINGS["work-types"]!;
-  if (pathname.startsWith("/master-admin/rate-card")) return HEADINGS["rate-card"]!;
   if (pathname.startsWith("/master-admin/service-master")) return HEADINGS["service-master"]!;
   if (pathname.startsWith("/master-admin/settings")) return HEADINGS["settings"]!;
   return HEADINGS["overview"]!;

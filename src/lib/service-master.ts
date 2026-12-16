@@ -10,7 +10,7 @@
  * read the same list. If the table is not created yet, the panel still saves
  * to the local replica and shows the setup hint.
  */
-import { replicaCache, replicaRead, replicaWrite } from "@/lib/cloud-store";
+import { replicaCache, replicaRead, replicaRemove, replicaWrite } from "@/lib/cloud-store";
 import { describeSupabaseError, supabaseClient } from "@/lib/supabase";
 import type { BuyCategoryId } from "@/lib/buy-catalog";
 
@@ -251,31 +251,188 @@ const isMissingTable = (error: { code?: string; message?: string } | null): bool
     error?.code === "PGRST205" ||
     /does not exist|could not find the table|schema cache/i.test(error?.message ?? ""));
 
+/* --------------------------------------------------- old Rate Card merge */
+
+/** Old Rate Card replica key used before Service Master became the only list. */
+const LEGACY_RATE_KEY = "mw_rate_card_v1";
+
+const LEGACY_CATEGORY: Record<string, ServiceCategory> = {
+  cars: "Car",
+  bikes: "Bike",
+  trucks: "Truck",
+};
+
+type LegacyRate = {
+  category: ServiceCategory;
+  serviceName: string;
+  price: number;
+  addOns: ServiceAddOn[];
+};
+
+/** Read rows from the old Rate Card replica. Invalid rows are skipped. */
+function readLegacyRates(): LegacyRate[] {
+  const raw = replicaRead<unknown>(LEGACY_RATE_KEY, []);
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((row) => {
+    if (!row || typeof row !== "object") return [];
+    const item = row as {
+      category?: unknown;
+      serviceName?: unknown;
+      price?: unknown;
+      addOns?: unknown;
+    };
+    const category =
+      typeof item.category === "string"
+        ? LEGACY_CATEGORY[item.category.trim().toLowerCase()]
+        : undefined;
+    const serviceName =
+      typeof item.serviceName === "string" ? item.serviceName.trim().slice(0, 80) : "";
+    if (!category || serviceName.length < 2) return [];
+    if (typeof item.price !== "number" || !Number.isFinite(item.price) || item.price < 0) {
+      return [];
+    }
+    return [
+      {
+        category,
+        serviceName,
+        price: Math.min(10_000_000, Math.round(item.price)),
+        addOns: normalizeAddOns(item.addOns),
+      },
+    ];
+  });
+}
+
+/**
+ * Move the old Rate Card rows into Service Master. Old rows become "Fixed"
+ * services with the same category, price and add-ons. Rows that already exist
+ * in Service Master are skipped. The old replica key is removed only after the
+ * merge is saved.
+ */
+export async function migrateLegacyRates(): Promise<{ migrated: number; warning?: string }> {
+  const legacy = readLegacyRates();
+  if (legacy.length === 0) {
+    replicaRemove(LEGACY_RATE_KEY);
+    return { migrated: 0 };
+  }
+  const rows = listServices();
+  const drafts: ServiceMasterEntry[] = [];
+  for (const item of legacy) {
+    const candidate = {
+      serviceName: item.serviceName,
+      category: item.category,
+      pricingType: "Fixed" as PricingType,
+      basePrice: item.price,
+      addOns: item.addOns,
+    };
+    if (
+      rows.some((row) => sameService(row, candidate)) ||
+      drafts.some((row) => sameService(row, candidate))
+    ) {
+      continue;
+    }
+    drafts.push({
+      id: newId(),
+      ...candidate,
+      updatedAt: new Date().toISOString(),
+    });
+  }
+  if (drafts.length === 0) {
+    replicaRemove(LEGACY_RATE_KEY);
+    return { migrated: 0 };
+  }
+
+  const saved: ServiceMasterEntry[] = [...rows];
+  const client = supabaseClient();
+  let warning: string | undefined;
+  if (client) {
+    for (const draft of drafts) {
+      const { data, error } = await client
+        .from(TABLE)
+        .insert(toRow(draft))
+        .select(COLUMNS)
+        .maybeSingle();
+      if (error) {
+        if (isMissingTable(error)) {
+          // No table yet: keep the merged rows in the local replica.
+          warning = SERVICES_MASTER_SETUP_HINT;
+          saved.push(draft);
+          continue;
+        }
+        // The table refused the write (for example, not signed in as staff).
+        // Keep every old row working in the local replica and keep the old key
+        // so the merge is tried again on the next load.
+        saved.push(...drafts.slice(saved.length - rows.length));
+        saveReplica(saved);
+        return { migrated: 0, warning: describeSupabaseError(error) };
+      }
+      saved.push(data ? rowToEntry(data as Row) ?? draft : draft);
+    }
+  } else {
+    saved.push(...drafts);
+    warning = "Saved on this device only. The database is not configured.";
+  }
+  saveReplica(saved);
+  replicaRemove(LEGACY_RATE_KEY);
+  return warning ? { migrated: drafts.length, warning } : { migrated: drafts.length };
+}
+
 /** Load the table into the local replica. Safe to call from any effect. */
 export async function loadServicesMaster(): Promise<{
   ok: boolean;
   missing: boolean;
   error: string | null;
+  migrated: number;
+  warning: string | null;
 }> {
   const client = supabaseClient();
-  if (!client) return { ok: false, missing: false, error: "The database is not configured." };
+  if (!client) {
+    const old = await migrateLegacyRates();
+    return {
+      ok: false,
+      missing: false,
+      error: "The database is not configured.",
+      migrated: old.migrated,
+      warning: old.warning ?? null,
+    };
+  }
   const { data, error } = await client
     .from(TABLE)
     .select(COLUMNS)
     .order("service_name", { ascending: true });
   if (error) {
     const missing = isMissingTable(error);
+    if (missing) {
+      // Table not created yet: merge the old Rate Card into the replica.
+      const old = await migrateLegacyRates();
+      return {
+        ok: false,
+        missing: true,
+        error: SERVICES_MASTER_SETUP_HINT,
+        migrated: old.migrated,
+        warning: old.warning ?? SERVICES_MASTER_SETUP_HINT,
+      };
+    }
     return {
       ok: false,
-      missing,
-      error: missing ? SERVICES_MASTER_SETUP_HINT : describeSupabaseError(error),
+      missing: false,
+      error: describeSupabaseError(error),
+      migrated: 0,
+      warning: null,
     };
   }
   const rows = ((data ?? []) as Row[])
     .map(rowToEntry)
     .filter((row): row is ServiceMasterEntry => row !== null);
   replicaCache(KEY, rows);
-  return { ok: true, missing: false, error: null };
+  // Table exists: push any old Rate Card rows into it.
+  const old = await migrateLegacyRates();
+  return {
+    ok: true,
+    missing: false,
+    error: null,
+    migrated: old.migrated,
+    warning: old.warning ?? null,
+  };
 }
 
 /* ------------------------------------------------------------------ write */

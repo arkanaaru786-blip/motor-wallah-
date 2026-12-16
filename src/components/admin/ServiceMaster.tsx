@@ -64,6 +64,12 @@ export function ServiceMasterPanel({ session }: { session: AdminSession }) {
     void loadServicesMaster().then((result) => {
       if (!alive) return;
       if (result.missing) setNotice(SERVICES_MASTER_SETUP_HINT);
+      else if (result.warning) setNotice(result.warning);
+      if (result.migrated > 0) {
+        setFlash(
+          `Merged ${result.migrated} old Rate Card ${result.migrated === 1 ? "entry" : "entries"} into Service Master.`,
+        );
+      }
       setVersion((v) => v + 1);
     });
     return () => {
@@ -175,7 +181,8 @@ export function ServiceMasterPanel({ session }: { session: AdminSession }) {
             <p>
               Type the service name yourself, for example Sunroof Repair or ECU Tuning. Pick the
               vehicle category, the pricing type and the base price in rupees. Add-ons are optional
-              extras, such as Teflon Coating.
+              extras, such as Teflon Coating. This page is the only rate list: the booking form and
+              the workshop estimate read every price from here.
             </p>
           </div>
         </div>

@@ -1,19 +1,9 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { RateCardPanel } from "@/components/admin/RateCard";
-import { useAdminSession } from "@/lib/admin-auth";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 
+// The old Rate Card page is now part of Service Master. Keep this path as a
+// redirect so old bookmarks and links land on the single rate list.
 export const Route = createFileRoute("/master-admin/rate-card")({
-  head: () => ({
-    meta: [
-      { title: "Rate Card | Motor Wallah Master Control" },
-      { name: "robots", content: "noindex, nofollow" },
-    ],
-  }),
-  component: RateCardRoute,
+  beforeLoad: () => {
+    throw redirect({ to: "/master-admin/service-master" });
+  },
 });
-
-function RateCardRoute() {
-  const { session } = useAdminSession();
-  if (!session) return null;
-  return <RateCardPanel session={session} />;
-}
