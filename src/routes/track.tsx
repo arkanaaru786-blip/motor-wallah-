@@ -33,11 +33,13 @@ import {
   SERVICE_STATUSES,
 } from "@/lib/service-tracking";
 import { payPrepaid } from "@/lib/razorpay-checkout";
+import { verifyRazorpayPaymentLink } from "@/lib/payments";
 import { PHONE_DISPLAY, PHONE_HREF, whatsappLink } from "@/lib/site";
 import {
   approveEnquiryEstimate,
   balanceDue as enquiryBalanceDue,
   CUSTOMER_STATUS_LABEL,
+  confirmEnquiryLinkPayment,
   confirmEnquiryPayment,
   enquiryStageIndex,
   estimateTotals,
@@ -68,7 +70,19 @@ const DESCRIPTION =
 export const Route = createFileRoute("/track")({
   validateSearch: (search: Record<string, unknown>): TrackSearch => {
     const id = search["id"];
-    return { id: typeof id === "string" && isTrackingId(id) ? id.trim() : undefined };
+    const text = (key: string) =>
+      typeof search[key] === "string" && (search[key] as string).trim()
+        ? (search[key] as string).trim()
+        : undefined;
+    // Razorpay appends these after a Payment Link checkout succeeds.
+    return {
+      id: typeof id === "string" && isTrackingId(id) ? id.trim() : undefined,
+      razorpay_payment_link_id: text("razorpay_payment_link_id"),
+      razorpay_payment_link_reference_id: text("razorpay_payment_link_reference_id"),
+      razorpay_payment_link_status: text("razorpay_payment_link_status"),
+      razorpay_payment_id: text("razorpay_payment_id"),
+      razorpay_signature: text("razorpay_signature"),
+    };
   },
   head: () => ({
     meta: [
@@ -86,6 +100,12 @@ export const Route = createFileRoute("/track")({
 type TrackSearch = {
   /** ?id=MW-SRV-12345 prefills the form from the success screen. */
   id?: string | undefined;
+  /** Razorpay Payment Link return values (server-verified, then applied). */
+  razorpay_payment_link_id?: string | undefined;
+  razorpay_payment_link_reference_id?: string | undefined;
+  razorpay_payment_link_status?: string | undefined;
+  razorpay_payment_id?: string | undefined;
+  razorpay_signature?: string | undefined;
 };
 
 /** Date-only values are parsed as local calendar dates, never UTC midnight. */
@@ -108,13 +128,54 @@ type TrackResult = {
 };
 
 function Page() {
-  const { id } = Route.useSearch();
+  const search = Route.useSearch();
+  const { id } = search;
   const [error, setError] = useState<string | null>(null);
+  const [linkFlash, setLinkFlash] = useState<string | null>(null);
+  const linkChecked = useRef(false);
   const [result, setResult] = useState<TrackResult | null>(null);
   const [enquiry, setEnquiry] = useState<WorkshopEnquiry | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const createdAtRef = useRef<number | null>(null);
   const resultRef = useRef<HTMLDivElement>(null);
+
+  // Payment Link return: verify the Razorpay signature on the server, then
+  // mark the matching 80% advance or 20% balance as paid.
+  useEffect(() => {
+    if (linkChecked.current) return;
+    const linkId = search.razorpay_payment_link_id;
+    const paymentId = search.razorpay_payment_id;
+    const signature = search.razorpay_signature;
+    if (!linkId || !paymentId || !signature) return;
+    linkChecked.current = true;
+    void (async () => {
+      const checked = await verifyRazorpayPaymentLink({
+        data: {
+          linkId,
+          referenceId: search.razorpay_payment_link_reference_id ?? "",
+          status: search.razorpay_payment_link_status ?? "",
+          paymentId,
+          signature,
+        },
+      });
+      if (!checked.ok || !checked.verified) {
+        setError(checked.message ?? "This payment link could not be verified.");
+        return;
+      }
+      const saved = confirmEnquiryLinkPayment(linkId, paymentId);
+      if (!saved.ok) {
+        setError(`${saved.error} Razorpay payment ID: ${paymentId}`);
+        return;
+      }
+      setLinkFlash("Payment received through Razorpay payment link. The booking is updated.");
+    })();
+  }, [
+    search.razorpay_payment_link_id,
+    search.razorpay_payment_link_reference_id,
+    search.razorpay_payment_link_status,
+    search.razorpay_payment_id,
+    search.razorpay_signature,
+  ]);
 
   // Keep the submitted Tracking ID in sync with ?id= when navigating back.
   const [trackingId, setTrackingId] = useState(id ?? "");
@@ -327,6 +388,11 @@ function Page() {
                 </p>
               </div>
             </form>
+            {linkFlash ? (
+              <p className="mw-trk-mock" role="status" data-testid="track-link-flash">
+                <CheckCircle2 size={13} aria-hidden="true" /> {linkFlash}
+              </p>
+            ) : null}
           </div>
         </section>
 
@@ -1020,6 +1086,41 @@ function CustomerEnquiryCard({
             </dl>
           ) : null}
 
+          {enquiry.payment.status === "Paid" &&
+          (enquiry.status === "Ready for Delivery" ||
+            enquiry.status === "Delivered" ||
+            enquiry.status === "Completed") ? (
+            <dl
+              className="mw-trk-estimate-total mw-trk-final-bill"
+              data-testid="track-final-breakdown"
+            >
+              <div>
+                <dt>Parts</dt>
+                <dd data-testid="track-bill-parts">{rupees(bill.summary.parts)}</dd>
+              </div>
+              <div>
+                <dt>Labour</dt>
+                <dd data-testid="track-bill-labour">{rupees(bill.summary.labour)}</dd>
+              </div>
+              <div className="is-discount">
+                <dt>Discounts</dt>
+                <dd data-testid="track-bill-discount">− {rupees(bill.summary.discount)}</dd>
+              </div>
+              <div className="is-total">
+                <dt>Total</dt>
+                <dd data-testid="track-bill-total">{rupees(bill.summary.total)}</dd>
+              </div>
+              <div>
+                <dt>80% advance paid</dt>
+                <dd>{rupees(enquiry.payment.advanceAmount ?? 0)}</dd>
+              </div>
+              <div className="is-total">
+                <dt>20% balance {enquiry.payment.balanceStatus === "Paid" ? "paid" : "due"}</dt>
+                <dd data-testid="track-bill-balance">{rupees(balanceDue)}</dd>
+              </div>
+            </dl>
+          ) : null}
+
           {sent &&
           enquiry.payment.balanceStatus !== "Paid" &&
           enquiry.status !== "Rejected" &&
@@ -1160,6 +1261,39 @@ function CustomerEnquiryCard({
                   <dd>{rupees(split.balance)}</dd>
                 </div>
               </dl>
+              {enquiry.payment.advanceLink ? (
+                <div className="mw-trk-payment-link" data-testid="track-advance-link">
+                  <span>
+                    <CreditCard size={14} /> 80% advance payment link ·{" "}
+                    {enquiry.payment.advanceLink.provider === "Razorpay" ? "Razorpay" : "Preview"}
+                  </span>
+                  <strong>{rupees(enquiry.payment.advanceLink.amount)}</strong>
+                  {enquiry.payment.advanceLink.provider === "Razorpay" ? (
+                    <a
+                      href={enquiry.payment.advanceLink.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="mw-trk-pay-btn"
+                      data-testid="track-advance-link-open"
+                    >
+                      Open Razorpay payment link
+                    </a>
+                  ) : (
+                    <button
+                      type="button"
+                      className="mw-trk-pay-btn"
+                      onClick={() => setPreviewCheckout("advance")}
+                      data-testid="track-advance-link-open"
+                    >
+                      Open preview payment link
+                    </button>
+                  )}
+                  <small>
+                    Generated automatically when you approved the estimate. It is 80% of{" "}
+                    {rupees(lockedAmount)}.
+                  </small>
+                </div>
+              ) : null}
               <p className="mw-trk-prepaid-notice">
                 <ShieldCheck size={15} /> {PREPAID_ONLY_NOTICE}
               </p>
@@ -1315,18 +1449,53 @@ function CustomerEnquiryCard({
             </div>
           ) : null}
 
-          {enquiry.status === "Delivered" && enquiry.payment.balanceStatus !== "Paid" ? (
+          {(enquiry.status === "Ready for Delivery" || enquiry.status === "Delivered") &&
+          enquiry.payment.balanceStatus !== "Paid" ? (
             <div className="mw-trk-payment" data-testid="track-balance-payment">
               <div className="mw-trk-payment-head">
                 <span>
                   <CreditCard size={15} /> Step 4 · final 20% payment
                 </span>
-                <strong>{rupees(balanceDue)}</strong>
+                <strong>{rupees(enquiry.payment.balanceLink?.amount ?? balanceDue)}</strong>
               </div>
               <p>
-                The vehicle is delivered. Pay the remaining {rupees(balanceDue)} to close the job,
-                then rate the workshop.
+                {enquiry.status === "Ready for Delivery"
+                  ? `The workshop marked your vehicle Ready for Delivery. Pay the remaining ${rupees(balanceDue)} now, or after inspecting the vehicle.`
+                  : `The vehicle is delivered. Pay the remaining ${rupees(balanceDue)} to close the job, then rate the workshop.`}
               </p>
+              {enquiry.payment.balanceLink ? (
+                <div className="mw-trk-payment-link" data-testid="track-balance-link">
+                  <span>
+                    <CreditCard size={14} /> Final 20% payment link ·{" "}
+                    {enquiry.payment.balanceLink.provider === "Razorpay" ? "Razorpay" : "Preview"}
+                  </span>
+                  <strong>{rupees(enquiry.payment.balanceLink.amount)}</strong>
+                  {enquiry.payment.balanceLink.provider === "Razorpay" ? (
+                    <a
+                      href={enquiry.payment.balanceLink.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="mw-trk-pay-btn"
+                      data-testid="track-balance-link-open"
+                    >
+                      Open Razorpay payment link
+                    </a>
+                  ) : (
+                    <button
+                      type="button"
+                      className="mw-trk-pay-btn"
+                      onClick={() => setPreviewCheckout("balance")}
+                      data-testid="track-balance-link-open"
+                    >
+                      Open preview payment link
+                    </button>
+                  )}
+                  <small>
+                    Auto-calculated when the job was marked Ready for Delivery: final bill minus the
+                    80% advance already paid.
+                  </small>
+                </div>
+              ) : null}
               <p className="mw-trk-prepaid-notice">
                 <ShieldCheck size={15} /> {PREPAID_ONLY_NOTICE}
               </p>

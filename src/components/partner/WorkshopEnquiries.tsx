@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   ChevronRight,
   ClipboardCheck,
+  Clock,
   CreditCard,
   Inbox,
   KeyRound,
@@ -42,6 +43,7 @@ import { uploadProofPhoto, uploadProofVideo } from "@/lib/job-proofs";
 import type { PartnerSession } from "@/lib/partner-session";
 import {
   acceptEnquiry,
+  acceptRoutedJob,
   addRepairItem,
   allWorkshopEnquiries,
   addReplaceItem,
@@ -49,6 +51,8 @@ import {
   balanceDue,
   estimateTotals,
   finalBill,
+  formatOfferCountdown,
+  leadOfferRemainingMs,
   isEnginePart,
   lineTotal,
   markLineRepaired,
@@ -57,6 +61,7 @@ import {
   MW_AUTO_PARTS,
   paymentSplit,
   reRequestExtraPart,
+  rejectRoutedEnquiry,
   requestExtraPart,
   respondLabourDiscount,
   removeEnquiryLine,
@@ -66,6 +71,7 @@ import {
   PREPAID_ONLY_NOTICE,
   setEnquiryDiscount,
   setEnquiryNotes,
+  sweepLeadRouting,
   VEHICLE_READY_NOTICE,
   verifyEnquiryOtp,
   verifyFinalOtp,
@@ -111,8 +117,21 @@ export function WorkshopEnquiries({
   const [query, setQuery] = useState("");
   const [flash, setFlash] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [now, setNow] = useState(() => Date.now());
 
   const profile = workshopProfile(session.partnerId);
+
+  // Live 15-minute accept timer: tick every second and move expired leads to
+  // the next eligible workshop automatically.
+  useEffect(() => {
+    sweepLeadRouting();
+    const timer = window.setInterval(() => {
+      const moved = sweepLeadRouting();
+      setNow(Date.now());
+      if (moved) setVersion((value) => value + 1);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const rows = useMemo(() => {
     const own = workshopEnquiries(session.partnerId);
@@ -306,13 +325,34 @@ export function WorkshopEnquiries({
               className="mw-enq-card"
               data-testid={`enquiry-card-${enquiry.id}`}
             >
-              <div className="mw-enq-card-head">
-                <span className={`mw-dealer-chip ${ENQUIRY_CHIP[enquiry.status]}`}>
-                  {WORKSHOP_STATUS_LABEL[enquiry.status]}
-                </span>
-                <span className="mw-enq-id">{enquiry.id}</span>
-                <span className="mw-enq-when">{relativeTime(enquiry.createdAt)}</span>
-              </div>
+              {(() => {
+                const offered =
+                  enquiry.status === "New" &&
+                  enquiry.partnerId === null &&
+                  enquiry.routing?.currentPartnerId === session.partnerId;
+                const remaining = leadOfferRemainingMs(enquiry, now);
+                return (
+                  <div className="mw-enq-card-head">
+                    <span
+                      className={`mw-dealer-chip ${ENQUIRY_CHIP[enquiry.status]}`}
+                      data-testid={`enquiry-status-${enquiry.id}`}
+                    >
+                      {offered ? "New Request" : WORKSHOP_STATUS_LABEL[enquiry.status]}
+                    </span>
+                    <span className="mw-enq-id">{enquiry.id}</span>
+                    {offered ? (
+                      <span
+                        className="mw-dealer-chip is-pending"
+                        data-testid={`enquiry-timer-${enquiry.id}`}
+                        title="Time left to accept this job"
+                      >
+                        <Clock size={12} /> {formatOfferCountdown(remaining)} left
+                      </span>
+                    ) : null}
+                    <span className="mw-enq-when">{relativeTime(enquiry.createdAt)}</span>
+                  </div>
+                );
+              })()}
               <div className="mw-enq-card-body">
                 <h2>{departmentLabel(enquiry)}</h2>
                 <p className="mw-enq-service">{enquiry.serviceType}</p>
@@ -356,6 +396,46 @@ export function WorkshopEnquiries({
                 >
                   <Phone size={13} /> Call customer
                 </a>
+                {enquiry.status === "New" &&
+                enquiry.partnerId === null &&
+                enquiry.routing?.currentPartnerId === session.partnerId ? (
+                  <>
+                    <button
+                      type="button"
+                      className="mw-dealer-btn is-primary is-small"
+                      onClick={() =>
+                        run(
+                          acceptRoutedJob({
+                            partnerId: session.partnerId,
+                            workshopName: session.business,
+                            workshopMobile: session.mobile,
+                            enquiryId: enquiry.id,
+                          }),
+                          "Job accepted and locked to your workshop.",
+                        )
+                      }
+                      data-testid={`enquiry-accept-job-${enquiry.id}`}
+                    >
+                      <CheckCircle2 size={13} /> Accept Job
+                    </button>
+                    <button
+                      type="button"
+                      className="mw-dealer-btn is-small is-danger"
+                      onClick={() => {
+                        const result = rejectRoutedEnquiry(session.partnerId, enquiry.id);
+                        if (!result.ok) {
+                          setError(result.error);
+                          return;
+                        }
+                        setSelectedId(null);
+                        changed("Rejected as busy. The job moved to the next eligible workshop.");
+                      }}
+                      data-testid={`enquiry-reject-busy-${enquiry.id}`}
+                    >
+                      <XCircle size={13} /> Reject (Busy)
+                    </button>
+                  </>
+                ) : null}
                 <button
                   type="button"
                   className="mw-dealer-btn is-primary is-small"
@@ -1637,6 +1717,46 @@ function DeliveryPanel({
         </span>
       </div>
 
+      {(() => {
+        const bill = finalBill(enquiry);
+        return (
+          <div className="mw-enq-final-bill" data-testid="enquiry-final-breakdown">
+            <dl className="mw-enq-payment-meta">
+              <div>
+                <dt>Parts</dt>
+                <dd data-testid="enquiry-bill-parts">{rupees(bill.summary.parts)}</dd>
+              </div>
+              <div>
+                <dt>Labour</dt>
+                <dd data-testid="enquiry-bill-labour">{rupees(bill.summary.labour)}</dd>
+              </div>
+              <div>
+                <dt>Discounts</dt>
+                <dd data-testid="enquiry-bill-discount">− {rupees(bill.summary.discount)}</dd>
+              </div>
+              <div>
+                <dt>Total</dt>
+                <dd data-testid="enquiry-bill-total">{rupees(bill.summary.total)}</dd>
+              </div>
+              <div>
+                <dt>80% advance paid</dt>
+                <dd>{rupees(enquiry.payment.advanceAmount ?? 0)}</dd>
+              </div>
+              <div>
+                <dt>20% balance</dt>
+                <dd data-testid="enquiry-bill-balance">{rupees(balanceDue(enquiry))}</dd>
+              </div>
+            </dl>
+            {enquiry.payment.balanceLink ? (
+              <p className="mw-dealer-field-hint" data-testid="enquiry-balance-link">
+                20% payment link generated · {rupees(enquiry.payment.balanceLink.amount)}{" "}
+                {enquiry.payment.balanceLink.provider === "Razorpay" ? "(Razorpay)" : "(preview)"}
+              </p>
+            ) : null}
+          </div>
+        );
+      })()}
+
       {needsParts ? (
         order ? (
           <div className="mw-enq-parts-order" data-testid="enquiry-parts-order">
@@ -1723,12 +1843,14 @@ function DeliveryPanel({
             type="button"
             className="mw-dealer-btn is-primary"
             disabled={!partsReady}
-            onClick={() =>
-              run(
-                markReadyForDelivery(session.partnerId, enquiry.id),
-                "Vehicle marked Ready for Delivery. The customer has been asked to inspect it and share the final OTP.",
-              )
-            }
+            onClick={() => {
+              void (async () => {
+                run(
+                  await markReadyForDelivery(session.partnerId, enquiry.id),
+                  "Vehicle marked Ready for Delivery. The 20% payment link is ready for the customer.",
+                );
+              })();
+            }}
             data-testid="enquiry-mark-ready"
           >
             <PackageCheck size={15} /> Mark Ready for Delivery

@@ -15,8 +15,14 @@
 import { replicaRead, replicaWrite } from "@/lib/cloud-store";
 import { ensureWorkshopPartsOrder, partsOrderForEnquiry } from "@/lib/partner-data";
 import { newTrackingId } from "@/lib/service-tracking";
+import { eligibleWorkshopsForJob } from "@/lib/workshop-services";
+import type { PaymentLink } from "@/lib/razorpay-checkout";
 
 const KEY = "mw_workshop_enquiries_v1";
+
+/** How long a workshop has to accept a routed lead before it moves on. */
+export const LEAD_OFFER_MINUTES = 15;
+export const LEAD_OFFER_MS = LEAD_OFFER_MINUTES * 60 * 1000;
 
 /* ------------------------------------------------------------ departments */
 
@@ -272,6 +278,25 @@ export type EnquiryPayment = {
   balanceAmount: number | null;
   balancePaidAt: string | null;
   balanceStatus: "Pending" | "Paid";
+  /** Auto-generated 80% payment link, created when the customer approves. */
+  advanceLink?: PaymentLink | null;
+  /** Auto-generated 20% payment link, created when the job is ready. */
+  balanceLink?: PaymentLink | null;
+};
+
+/**
+ * Auto lead routing. A new lead is offered to one eligible workshop at a time
+ * for 15 minutes. Reject (Busy) or timer expiry moves the offer to the next
+ * eligible workshop in the same list.
+ */
+export type LeadRouting = {
+  currentPartnerId: string | null;
+  currentWorkshopName: string | null;
+  offeredAt: string | null;
+  expiresAt: string | null;
+  offeredTo: string[];
+  declinedBy: string[];
+  exhausted: boolean;
 };
 
 export type EnquiryDelivery = {
@@ -354,6 +379,8 @@ const emptyPayment = (): EnquiryPayment => ({
   balanceAmount: null,
   balancePaidAt: null,
   balanceStatus: "Pending",
+  advanceLink: null,
+  balanceLink: null,
 });
 
 const emptyHandover = (): EnquiryHandover => ({
@@ -415,6 +442,8 @@ export type WorkshopEnquiry = {
   /** Estimated total shown to the customer at booking (₹). */
   quotedTotal?: number | null;
   status: EnquiryStatus;
+  /** Auto-routing state: which workshop holds the 15-minute offer. */
+  routing: LeadRouting | null;
   assignment: EnquiryAssignment | null;
   vehicleReceivedAt: string | null;
   handover: EnquiryHandover;
@@ -481,6 +510,23 @@ export const MW_AUTO_PARTS: AutoPart[] = [
 
 /* ------------------------------------------------------------------ read */
 
+function normaliseRouting(raw: unknown): LeadRouting | null {
+  if (!raw || typeof raw !== "object") return null;
+  const item = raw as Partial<LeadRouting>;
+  const strings = (value: unknown) =>
+    Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string") : [];
+  return {
+    currentPartnerId: typeof item.currentPartnerId === "string" ? item.currentPartnerId : null,
+    currentWorkshopName:
+      typeof item.currentWorkshopName === "string" ? item.currentWorkshopName : null,
+    offeredAt: typeof item.offeredAt === "string" ? item.offeredAt : null,
+    expiresAt: typeof item.expiresAt === "string" ? item.expiresAt : null,
+    offeredTo: Array.from(new Set(strings(item.offeredTo))),
+    declinedBy: Array.from(new Set(strings(item.declinedBy))),
+    exhausted: Boolean(item.exhausted),
+  };
+}
+
 /** Phase 2 records predate approval/payment, so fill their new fields on read. */
 function normaliseEnquiry(row: WorkshopEnquiry): WorkshopEnquiry {
   return {
@@ -493,6 +539,7 @@ function normaliseEnquiry(row: WorkshopEnquiry): WorkshopEnquiry {
     quotedTotal: typeof row.quotedTotal === "number" ? row.quotedTotal : null,
     extraParts: Array.isArray(row.extraParts) ? row.extraParts : [],
     discountRequest: row.discountRequest ?? null,
+    routing: normaliseRouting(row.routing),
     // Jobs paid before the 80/20 split: treat the old full amount as the advance.
     payment:
       row.payment?.status === "Paid" && (row.payment.advanceAmount ?? null) === null
@@ -520,19 +567,31 @@ function replaceEnquiry(rows: WorkshopEnquiry[], next: WorkshopEnquiry): Enquiry
 }
 
 /** Every enquiry on this device: the TAT leaderboard and admin views need all of them. */
-export const allWorkshopEnquiries = (): WorkshopEnquiry[] =>
-  readAll().sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+export const allWorkshopEnquiries = (): WorkshopEnquiry[] => {
+  sweepLeadRouting();
+  return readAll().sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+};
 
-/** New unclaimed enquiries plus everything this workshop has accepted. */
-export const workshopEnquiries = (partnerId: string): WorkshopEnquiry[] =>
-  readAll()
-    .filter((row) => row.partnerId === partnerId || row.partnerId === null)
+/**
+ * Jobs this workshop owns, plus the one new lead currently offered to it by
+ * the automatic router. Other workshops never see a lead offered elsewhere.
+ */
+export const workshopEnquiries = (partnerId: string): WorkshopEnquiry[] => {
+  sweepLeadRouting();
+  return readAll()
+    .filter((row) => {
+      if (row.partnerId !== null) return row.partnerId === partnerId;
+      if (row.status !== "New") return true;
+      return row.routing ? row.routing.currentPartnerId === partnerId : true;
+    })
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+};
 
 export const findEnquiryByTracking = (
   trackingId: string,
   mobile?: string,
 ): WorkshopEnquiry | null => {
+  sweepLeadRouting();
   const wanted = trackingId.trim().toUpperCase();
   return (
     readAll().find(
@@ -545,6 +604,124 @@ export const findEnquiryByTracking = (
 
 export const getEnquiry = (id: string): WorkshopEnquiry | null =>
   readAll().find((row) => row.id === id) ?? null;
+
+/* ------------------------------------------------------- auto routing */
+
+/**
+ * Pick the next workshop for a lead. Only workshops that match ALL criteria
+ * (approved, skill, level, vehicle category) are in the list, best level
+ * first. The booked workshop is preferred first when it is eligible. A
+ * workshop that is already in `declinedBy` is never offered the lead again.
+ */
+function routeLead(
+  job: { serviceType: string; category: string },
+  now: number,
+  previous: LeadRouting | null,
+  declinePartnerId?: string | null,
+  preferPartnerId?: string | null,
+): LeadRouting {
+  const eligible = eligibleWorkshopsForJob({ serviceType: job.serviceType, category: job.category });
+  const declined = new Set(previous?.declinedBy ?? []);
+  if (declinePartnerId) declined.add(declinePartnerId);
+  const preferred = preferPartnerId
+    ? (eligible.find((profile) => profile.partnerId === preferPartnerId) ?? null)
+    : null;
+  const next =
+    (preferred && !declined.has(preferred.partnerId) ? preferred : null) ??
+    eligible.find((profile) => !declined.has(profile.partnerId)) ??
+    null;
+  const offeredTo = [...(previous?.offeredTo ?? [])];
+  if (next && !offeredTo.includes(next.partnerId)) offeredTo.push(next.partnerId);
+  return {
+    currentPartnerId: next?.partnerId ?? null,
+    currentWorkshopName: next?.name ?? null,
+    offeredAt: next ? new Date(now).toISOString() : null,
+    expiresAt: next ? new Date(now + LEAD_OFFER_MS).toISOString() : null,
+    offeredTo,
+    declinedBy: [...declined],
+    exhausted: next === null,
+  };
+}
+
+/**
+ * Move every waiting lead forward: route new legacy leads, and move any lead
+ * whose 15-minute accept timer has expired to the next eligible workshop.
+ * Called on every workshop/enquiry read and on a one-second dashboard tick.
+ */
+export function sweepLeadRouting(now = Date.now()): boolean {
+  const rows = readAll();
+  let changed = false;
+  const next = rows.map((row) => {
+    if (row.partnerId !== null || row.status !== "New") return row;
+    const routing = row.routing;
+    if (!routing) {
+      changed = true;
+      return { ...row, routing: routeLead(row, now, null) };
+    }
+    if (routing.currentPartnerId) {
+      const expired = Boolean(routing.expiresAt && Date.parse(routing.expiresAt) <= now);
+      const stillEligible = eligibleWorkshopsForJob({
+        serviceType: row.serviceType,
+        category: row.category,
+      }).some((profile) => profile.partnerId === routing.currentPartnerId);
+      if (expired || !stillEligible) {
+        changed = true;
+        return { ...row, routing: routeLead(row, now, routing, routing.currentPartnerId) };
+      }
+      return row;
+    }
+    if (!routing.exhausted) {
+      changed = true;
+      return { ...row, routing: routeLead(row, now, routing) };
+    }
+    return row;
+  });
+  if (!changed) return false;
+  writeAll(next);
+  return true;
+}
+
+/** Milliseconds left on the 15-minute accept timer, never negative. */
+export function leadOfferRemainingMs(
+  enquiry: Pick<WorkshopEnquiry, "routing">,
+  now = Date.now(),
+): number {
+  const expires = enquiry.routing?.expiresAt ? Date.parse(enquiry.routing.expiresAt) : NaN;
+  return Number.isFinite(expires) ? Math.max(0, expires - now) : 0;
+}
+
+/** "14:59" style countdown label. */
+export function formatOfferCountdown(ms: number): string {
+  const total = Math.max(0, Math.ceil(ms / 1000));
+  const minutes = Math.floor(total / 60);
+  const seconds = total % 60;
+  return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+}
+
+/** A workshop may accept only the offer it currently holds, before expiry. */
+function offerError(
+  enquiry: WorkshopEnquiry,
+  partnerId: string,
+  nowMs: number,
+): string | null {
+  if (enquiry.partnerId !== null) {
+    return enquiry.partnerId === partnerId
+      ? null
+      : "Another workshop has already accepted this enquiry.";
+  }
+  const routing = enquiry.routing;
+  if (!routing) return "This job is not offered to this workshop.";
+  if (routing.currentPartnerId !== partnerId) {
+    return routing.exhausted
+      ? "No workshop slot is open for this job."
+      : "This job is not offered to this workshop.";
+  }
+  if (routing.expiresAt && Date.parse(routing.expiresAt) <= nowMs) {
+    sweepLeadRouting(nowMs);
+    return "The 15-minute accept window has expired. The job moved to the next workshop.";
+  }
+  return null;
+}
 
 /* --------------------------------------------------------------- create */
 
@@ -604,9 +781,12 @@ export function createWorkshopEnquiry(input: NewEnquiryInput): CreateEnquiryResu
   const enquiry: WorkshopEnquiry = {
     id: newEnquiryId(rows),
     trackingId: newTrackingId(),
-    partnerId: input.partnerId ?? null,
-    workshopName: input.workshopName ?? null,
-    workshopMobile: input.workshopMobile ?? null,
+    // Automatic routing: the lead is offered to the booked workshop first when
+    // it is eligible, otherwise to the best matching approved workshop. The
+    // lead stays unclaimed until a workshop accepts it.
+    partnerId: null,
+    workshopName: null,
+    workshopMobile: null,
     customerName: name,
     mobile,
     category: input.category,
@@ -631,6 +811,7 @@ export function createWorkshopEnquiry(input: NewEnquiryInput): CreateEnquiryResu
     preferredTime: input.preferredTime,
     photoCount: Math.max(0, Math.round(input.photoCount)),
     status: "New",
+    routing: null,
     assignment: null,
     vehicleReceivedAt: null,
     handover: emptyHandover(),
@@ -651,6 +832,13 @@ export function createWorkshopEnquiry(input: NewEnquiryInput): CreateEnquiryResu
     createdAt: now,
     updatedAt: now,
   };
+  enquiry.routing = routeLead(
+    enquiry,
+    Date.parse(now),
+    null,
+    null,
+    input.partnerId ?? null,
+  );
 
   if (!replicaWrite(KEY, [enquiry, ...rows])) {
     return { ok: false, error: "The enquiry could not be saved. Please try again." };
@@ -680,9 +868,8 @@ export function acceptEnquiry({
   const rows = readAll();
   const enquiry = rows.find((row) => row.id === enquiryId);
   if (!enquiry) return { ok: false, error: "That enquiry could not be found." };
-  if (enquiry.partnerId && enquiry.partnerId !== partnerId) {
-    return { ok: false, error: "Another workshop has already accepted this enquiry." };
-  }
+  const routingProblem = offerError(enquiry, partnerId, Date.now());
+  if (routingProblem) return { ok: false, error: routingProblem };
   if (mode !== "pickup" && mode !== "visit") {
     return { ok: false, error: "Choose pickup or workshop visit." };
   }
@@ -702,6 +889,15 @@ export function acceptEnquiry({
     workshopName,
     workshopMobile,
     status: "Accepted",
+    routing: enquiry.routing
+      ? {
+          ...enquiry.routing,
+          currentPartnerId: null,
+          currentWorkshopName: null,
+          offeredAt: null,
+          expiresAt: null,
+        }
+      : null,
     assignment: {
       mode,
       employeeId: employee?.id ?? null,
@@ -716,6 +912,86 @@ export function acceptEnquiry({
       : enquiry.timeline,
   };
   return replaceEnquiry(rows, next);
+}
+
+/* ------------------------------------------- accept / reject a routed lead */
+
+/**
+ * "Accept Job" on a routed New Request. One click locks the job to this
+ * workshop; the pickup / visit choice can still be set later on the job card.
+ */
+export function acceptRoutedJob({
+  partnerId,
+  workshopName,
+  workshopMobile,
+  enquiryId,
+}: {
+  partnerId: string;
+  workshopName: string;
+  workshopMobile: string;
+  enquiryId: string;
+}): EnquiryResult {
+  const rows = readAll();
+  const enquiry = rows.find((row) => row.id === enquiryId);
+  if (!enquiry) return { ok: false, error: "That enquiry could not be found." };
+  if (enquiry.status !== "New") {
+    return enquiry.partnerId === partnerId
+      ? { ok: true }
+      : { ok: false, error: "Another workshop has already accepted this enquiry." };
+  }
+  const problem = offerError(enquiry, partnerId, Date.now());
+  if (problem) return { ok: false, error: problem };
+
+  const now = new Date().toISOString();
+  const next: WorkshopEnquiry = {
+    ...enquiry,
+    partnerId,
+    workshopName,
+    workshopMobile,
+    status: "Accepted",
+    routing: enquiry.routing
+      ? {
+          ...enquiry.routing,
+          currentPartnerId: null,
+          currentWorkshopName: null,
+          offeredAt: null,
+          expiresAt: null,
+        }
+      : null,
+    assignment: {
+      mode: "visit",
+      employeeId: null,
+      employeeName: null,
+      employeeMobile: null,
+      note: "Accepted from New Request.",
+      acceptedAt: now,
+    },
+    updatedAt: now,
+    timeline: [...enquiry.timeline, { status: "Accepted", at: now }],
+  };
+  return replaceEnquiry(rows, next);
+}
+
+/**
+ * "Reject (Busy)": the lead moves to the next eligible workshop at once and
+ * gets a fresh 15-minute timer there.
+ */
+export function rejectRoutedEnquiry(partnerId: string, enquiryId: string): EnquiryResult {
+  const rows = readAll();
+  const enquiry = rows.find((row) => row.id === enquiryId);
+  if (!enquiry) return { ok: false, error: "That enquiry could not be found." };
+  if (enquiry.status !== "New" || enquiry.partnerId !== null) {
+    return { ok: false, error: "This job is no longer waiting for your reply." };
+  }
+  if (!enquiry.routing || enquiry.routing.currentPartnerId !== partnerId) {
+    return { ok: false, error: "This job is not offered to this workshop." };
+  }
+  const now = Date.now();
+  return replaceEnquiry(rows, {
+    ...enquiry,
+    routing: routeLead(enquiry, now, enquiry.routing, partnerId),
+    updatedAt: new Date(now).toISOString(),
+  });
 }
 
 /* ----------------------------------------------------- vehicle received */
@@ -1164,6 +1440,7 @@ export function finalBill(enquiry: WorkshopEnquiry) {
   );
   const newLabour = originalLabour - discount;
   const parts = base.parts;
+  const total = newLabour + parts + extraPartsCost;
   // Replaced parts go on the final bill with their New / Used type, and the
   // proof photos stay in the saved job record for future reference.
   const replaced = [
@@ -1191,7 +1468,9 @@ export function finalBill(enquiry: WorkshopEnquiry) {
     parts,
     material: base.material,
     extraPartsCost,
-    total: newLabour + parts + extraPartsCost,
+    total,
+    /** Final bill breakdown for display: Parts, Labour, Discounts, Total. */
+    summary: { parts: parts + extraPartsCost, labour: originalLabour, discount, total },
     pendingExtraParts: (enquiry.extraParts ?? []).filter((item) => item.status === "Pending").length,
     pendingDiscount: enquiry.discountRequest?.status === "Pending",
     replaced,
@@ -1213,6 +1492,7 @@ export function balanceDue(enquiry: WorkshopEnquiry): number {
 /** Extra parts and discount asks are open only while the job is live. */
 const liveJob = (enquiry: WorkshopEnquiry) =>
   enquiry.payment.status === "Paid" &&
+  enquiry.payment.balanceStatus !== "Paid" &&
   (enquiry.status === "Paid" || enquiry.status === "Ready for Delivery");
 
 const ownedEnquiry = (
@@ -1549,6 +1829,21 @@ export async function approveEnquiryEstimate(
   const issued = await requestWorkshopOtp(enquiry.id, "approval", enquiry.mobile);
   if (!issued.ok) return { ok: false, error: issued.error };
 
+  // Auto payment calculation: 80% advance is fixed at approval and a Razorpay
+  // payment link is generated for it right away. A preview link is generated
+  // on the development server when Razorpay keys are absent.
+  const split = paymentSplit(totals.total);
+  const { createPaymentLink } = await import("@/lib/razorpay-checkout");
+  const advanceLink = await createPaymentLink({
+    kind: "advance",
+    amount: split.advance,
+    referenceId: enquiry.id,
+    trackingId: enquiry.trackingId,
+    vehicleNumber: enquiry.vehicleNumber,
+    description: `80% advance · ${enquiry.vehicleNumber}`,
+    customer: { name: enquiry.customerName, mobile: enquiry.mobile, city: enquiry.location },
+  });
+
   const now = new Date().toISOString();
   return replaceEnquiry(rows, {
     ...enquiry,
@@ -1560,7 +1855,7 @@ export async function approveEnquiryEstimate(
       otpSentAt: now,
       lockedTotal: totals.total,
     },
-    payment: emptyPayment(),
+    payment: { ...emptyPayment(), advanceLink },
     delivery: emptyDelivery(),
     updatedAt: now,
     timeline: [...enquiry.timeline, { status: "Approved", at: now }],
@@ -1658,10 +1953,14 @@ export function confirmEnquiryPayment(
     if (enquiry.payment.status !== "Paid") {
       return { ok: false, error: "The 80% advance has not been paid for this job." };
     }
-    if (enquiry.status !== "Delivered" && enquiry.status !== "Completed") {
+    if (
+      enquiry.status !== "Delivered" &&
+      enquiry.status !== "Completed" &&
+      enquiry.status !== "Ready for Delivery"
+    ) {
       return {
         ok: false,
-        error: "The workshop must verify the completion OTP before the final payment.",
+        error: "The workshop must mark the vehicle Ready for Delivery before the final payment.",
       };
     }
 
@@ -1691,17 +1990,25 @@ export function confirmEnquiryPayment(
       };
     }
 
+    // Paying at "Ready for Delivery" does not skip the handover OTP: the job
+    // stays Ready until the workshop verifies the final OTP and delivers it.
+    const readyOnly = enquiry.status === "Ready for Delivery";
     return replaceEnquiry(rows, {
       ...enquiry,
-      status: "Completed",
+      status: readyOnly ? "Ready for Delivery" : "Completed",
       payment: {
         ...enquiry.payment,
         balanceStatus: "Paid",
         balanceAmount: Math.round(expected),
         balancePaidAt: now,
+        balanceLink: enquiry.payment.balanceLink
+          ? { ...enquiry.payment.balanceLink, status: "Paid" }
+          : null,
       },
       updatedAt: now,
-      timeline: [...enquiry.timeline, { status: "Completed", at: now }],
+      timeline: readyOnly
+        ? enquiry.timeline
+        : [...enquiry.timeline, { status: "Completed", at: now }],
     });
   }
 
@@ -1732,6 +2039,9 @@ export function confirmEnquiryPayment(
       advanceAmount: split.advance,
       advancePaidAt: now,
       balanceAmount: split.balance,
+      advanceLink: enquiry.payment.advanceLink
+        ? { ...enquiry.payment.advanceLink, status: "Paid" }
+        : null,
     },
     delivery: emptyDelivery(),
     updatedAt: now,
@@ -1759,6 +2069,28 @@ export function confirmEnquiryPayment(
   return saved;
 }
 
+/**
+ * Confirm a payment made through a generated Razorpay payment link. The link
+ * id identifies the booking and the instalment (advance or balance); the
+ * caller only calls this after the server verified the link signature.
+ */
+export function confirmEnquiryLinkPayment(linkId: string, paymentId: string): EnquiryResult {
+  const rows = readAll();
+  const enquiry = rows.find(
+    (row) =>
+      row.payment.advanceLink?.id === linkId || row.payment.balanceLink?.id === linkId,
+  );
+  if (!enquiry) return { ok: false, error: "This payment link does not match any booking." };
+  const isAdvance = enquiry.payment.advanceLink?.id === linkId;
+  const link = isAdvance ? enquiry.payment.advanceLink! : enquiry.payment.balanceLink!;
+  return confirmEnquiryPayment(
+    enquiry.id,
+    enquiry.mobile,
+    { orderId: linkId, paymentId, amount: link.amount },
+    isAdvance ? "advance" : "balance",
+  );
+}
+
 /* --------------------------------------------------- phase 4 · delivery */
 
 /**
@@ -1766,7 +2098,10 @@ export function confirmEnquiryPayment(
  * part has arrived. The Parts Portal marks its auto order Delivered first; the
  * workshop reads that status and the courier tracking ID from the same order.
  */
-export function markReadyForDelivery(partnerId: string, enquiryId: string): EnquiryResult {
+export async function markReadyForDelivery(
+  partnerId: string,
+  enquiryId: string,
+): Promise<EnquiryResult> {
   const rows = readAll();
   const enquiry = rows.find((row) => row.id === enquiryId);
   if (!enquiry || enquiry.partnerId !== partnerId) {
@@ -1794,12 +2129,41 @@ export function markReadyForDelivery(partnerId: string, enquiryId: string): Enqu
   }
 
   const now = new Date().toISOString();
-  return replaceEnquiry(rows, {
+  const ready: WorkshopEnquiry = {
     ...enquiry,
     status: "Ready for Delivery",
     delivery: { ...emptyDelivery(), ...enquiry.delivery, readyAt: now },
     updatedAt: now,
     timeline: [...enquiry.timeline, { status: "Ready for Delivery", at: now }],
+  };
+
+  // Auto payment calculation: the final bill includes approved extra parts and
+  // any accepted discount; the remaining 20% is the total minus the advance
+  // already paid. A Razorpay payment link is generated for that balance.
+  const bill = finalBill(ready);
+  const advancePaid = enquiry.payment.advanceAmount ?? paymentSplit(bill.total).advance;
+  const balance = Math.max(0, bill.total - Math.round(advancePaid));
+  const { createPaymentLink } = await import("@/lib/razorpay-checkout");
+  const balanceLink =
+    balance > 0
+      ? await createPaymentLink({
+          kind: "balance",
+          amount: balance,
+          referenceId: ready.id,
+          trackingId: ready.trackingId,
+          vehicleNumber: ready.vehicleNumber,
+          description: `20% final payment · ${ready.vehicleNumber}`,
+          customer: { name: ready.customerName, mobile: ready.mobile, city: ready.location },
+        })
+      : null;
+
+  return replaceEnquiry(rows, {
+    ...ready,
+    payment: {
+      ...enquiry.payment,
+      balanceAmount: balance,
+      balanceLink,
+    },
   });
 }
 

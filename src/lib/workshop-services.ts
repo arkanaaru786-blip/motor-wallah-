@@ -15,6 +15,7 @@
  * survives a refresh and is visible to the admin verification queue.
  */
 import { replicaRead, replicaWrite } from "@/lib/cloud-store";
+import { serviceCategoryFromLabel } from "@/lib/service-master";
 
 export type WorkshopLevel = 1 | 2 | 3;
 export type WorkshopType = "Quick" | "Advanced";
@@ -304,6 +305,35 @@ export function workshopsForService(serviceType: string, vehicleCategory?: strin
     .sort((a, b) => b.level - a.level);
 }
 
+/** Canonical vehicle category so "Cars" matches "Cars" and "Taxi" too. */
+function sameVehicleCategory(a: string, b: string): boolean {
+  const left = serviceCategoryFromLabel(a) ?? a.trim().toLowerCase();
+  const right = serviceCategoryFromLabel(b) ?? b.trim().toLowerCase();
+  return left.length > 0 && left === right;
+}
+
+/**
+ * Auto lead routing: workshops that match ALL criteria for a job — approved
+ * status, required skill, required level and the vehicle category. Used by the
+ * automatic router; order is best level first, then by name for a stable queue.
+ */
+export function eligibleWorkshopsForJob(job: {
+  serviceType: string;
+  category: string;
+}): WorkshopProfile[] {
+  const service = serviceDefinition(job.serviceType);
+  const category = job.category.trim();
+  if (!category) return [];
+  return listWorkshopProfiles()
+    .filter((profile) => isWorkshopApproved(profile))
+    .filter((profile) => profile.level >= service.requiredLevel)
+    .filter((profile) => skillMatchesService(profile, service))
+    .filter((profile) =>
+      profile.vehicleCategories.some((item) => sameVehicleCategory(item, category)),
+    )
+    .sort((a, b) => b.level - a.level || a.name.localeCompare(b.name));
+}
+
 /**
  * Does this incoming job fit the workshop's profile? Level, skill and vehicle
  * category must all match, so a Quick-wash desk never sees an engine job.
@@ -318,10 +348,8 @@ export function matchesWorkshop(
   const service = serviceDefinition(job.serviceType);
   if (profile.level < service.requiredLevel) return false;
   if (!skillMatchesService(profile, service)) return false;
-  const category = job.category.trim().toLowerCase();
-  const categoryOk =
-    profile.vehicleCategories.length === 0 ||
-    profile.vehicleCategories.some((item) => item.toLowerCase() === category);
+  const category = job.category.trim();
+  const categoryOk = profile.vehicleCategories.some((item) => sameVehicleCategory(item, category));
   return categoryOk;
 }
 

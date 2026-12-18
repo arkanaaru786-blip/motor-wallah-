@@ -34,7 +34,11 @@ import {
   type JobStatus,
 } from "@/lib/partner-data";
 import type { PartnerSession } from "@/lib/partner-session";
-import { WORKSHOP_STATUS_LABEL, workshopEnquiries } from "@/lib/workshop-enquiries";
+import {
+  sweepLeadRouting,
+  WORKSHOP_STATUS_LABEL,
+  workshopEnquiries,
+} from "@/lib/workshop-enquiries";
 import { workshopProfile } from "@/lib/workshop-services";
 
 const JOB_CHIP: Record<JobStatus, string> = {
@@ -68,6 +72,14 @@ export function WorkshopPortal({ session }: { session: PartnerSession }) {
   const [query, setQuery] = useState("");
   const [flash, setFlash] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  // Keep the overview fresh so new routed requests and expired timers show up.
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (sweepLeadRouting()) setEnquiryVersion((value) => value + 1);
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     seedPartnerData({ partnerId: session.partnerId, type: session.type });
@@ -175,6 +187,29 @@ export function WorkshopPortal({ session }: { session: PartnerSession }) {
               </p>
             );
           })()}
+          {newEnquiries > 0 ? (
+            <section className="mw-dealer-panel" data-testid="workshop-new-requests">
+              <div className="mw-dealer-panel-head">
+                <div>
+                  <h2>
+                    <Inbox size={15} /> New requests
+                  </h2>
+                  <p>
+                    {newEnquiries} new request{newEnquiries === 1 ? "" : "s"} matched to your
+                    workshop. Accept within 15 minutes, or the request moves to the next workshop.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="mw-dealer-btn is-primary is-small"
+                  onClick={() => setTab("enquiries")}
+                  data-testid="workshop-new-requests-open"
+                >
+                  Open New Requests
+                </button>
+              </div>
+            </section>
+          ) : null}
           <div className="mw-dealer-head">
             <div>
               <h1>Workshop overview</h1>

@@ -6,7 +6,11 @@
  * payment is then verified server-side before the order is treated as paid.
  */
 import { replicaRead, replicaWrite } from "@/lib/cloud-store";
-import { createRazorpayOrder, verifyRazorpayPayment } from "@/lib/payments";
+import {
+  createRazorpayOrder,
+  createRazorpayPaymentLink,
+  verifyRazorpayPayment,
+} from "@/lib/payments";
 
 const CHECKOUT_SCRIPT = "https://checkout.razorpay.com/v1/checkout.js";
 const PAYMENTS_KEY = "mw_payments";
@@ -91,6 +95,82 @@ function recordPayment(
   } catch {
     /* the lead record below still carries the payment id */
   }
+}
+
+/**
+ * A Razorpay Payment Link for one instalment (80% advance or 20% balance).
+ * On the development preview (no Razorpay secret) a Preview link points back
+ * to the Track Service page, so the flow can be tested without real money.
+ */
+export type PaymentLink = {
+  id: string;
+  url: string;
+  /** Rupees. */
+  amount: number;
+  provider: "Razorpay" | "Preview";
+  status: "Active" | "Paid";
+  kind: "advance" | "balance";
+  createdAt: string;
+};
+
+/**
+ * Generate a payment link for an instalment. Returns null when Razorpay is not
+ * configured in a production build (the Track page then keeps the normal
+ * checkout button as the fallback).
+ */
+export async function createPaymentLink(input: {
+  kind: "advance" | "balance";
+  amount: number;
+  referenceId: string;
+  trackingId: string;
+  vehicleNumber: string;
+  description: string;
+  customer: { name: string; mobile: string; city?: string };
+}): Promise<PaymentLink | null> {
+  if (!Number.isFinite(input.amount) || input.amount < 1) return null;
+  const createdAt = new Date().toISOString();
+  const origin = typeof window !== "undefined" ? window.location.origin : "";
+  try {
+    const result = await createRazorpayPaymentLink({
+      data: {
+        amount: input.amount,
+        referenceId: input.referenceId.slice(0, 40),
+        description: input.description,
+        customerName: input.customer.name,
+        customerMobile: input.customer.mobile,
+        callbackUrl: `${origin}/track?id=${encodeURIComponent(input.trackingId)}`,
+        notes: {
+          enquiryId: input.referenceId,
+          trackingId: input.trackingId,
+          part: input.kind,
+          vehicleNumber: input.vehicleNumber,
+        },
+      },
+    });
+    if (result.ok) {
+      return {
+        id: result.linkId,
+        url: result.shortUrl,
+        amount: Math.round(input.amount),
+        provider: "Razorpay",
+        status: "Active",
+        kind: input.kind,
+        createdAt,
+      };
+    }
+    if (result.code !== "not_configured" || !import.meta.env.DEV) return null;
+  } catch {
+    if (!import.meta.env.DEV) return null;
+  }
+  return {
+    id: `plink_preview_${input.kind}_${Date.now()}`,
+    url: `${origin}/track?id=${encodeURIComponent(input.trackingId)}&pay=${input.kind}`,
+    amount: Math.round(input.amount),
+    provider: "Preview",
+    status: "Active",
+    kind: input.kind,
+    createdAt,
+  };
 }
 
 export type PrepaidInput = {

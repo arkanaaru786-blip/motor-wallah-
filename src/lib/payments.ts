@@ -15,7 +15,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
-import { isValidRazorpaySignature } from "@/lib/payment-signature";
+import { hmacSha256Hex, isValidRazorpaySignature } from "@/lib/payment-signature";
 
 /**
  * Real gateway unless RAZORPAY_API_BASE points somewhere else, which is only
@@ -24,6 +24,11 @@ import { isValidRazorpaySignature } from "@/lib/payment-signature";
 function ordersUrl(): string {
   const base = pickEnv("RAZORPAY_API_BASE") || "https://api.razorpay.com";
   return `${base.replace(/\/+$/, "")}/v1/orders`;
+}
+
+function paymentLinksUrl(): string {
+  const base = pickEnv("RAZORPAY_API_BASE") || "https://api.razorpay.com";
+  return `${base.replace(/\/+$/, "")}/v1/payment_links`;
 }
 
 /**
@@ -218,6 +223,134 @@ const verifyInput = z.object({
   paymentId: z.string().min(4).max(120),
   signature: z.string().min(8).max(256),
 });
+
+/* ------------------------------------------------- payment links (80/20) */
+
+export type CreatePaymentLinkResult =
+  | { ok: true; linkId: string; shortUrl: string; amount: number }
+  | { ok: false; code: "not_configured" | "gateway_error"; message: string };
+
+const paymentLinkInput = z.object({
+  /** Rupees; converted to paise here. */
+  amount: z.number().finite().min(1).max(500000),
+  /** Our booking reference (enquiry id), kept under Razorpay's 40-char limit. */
+  referenceId: z.string().min(3).max(40),
+  description: z.string().max(200).optional(),
+  customerName: z.string().min(1).max(120),
+  customerMobile: z.string().min(6).max(20),
+  /** Where Razorpay sends the customer after payment. */
+  callbackUrl: z.string().url().optional(),
+  notes: z.record(z.string(), z.string().max(500)).optional(),
+});
+
+/** Create a Razorpay Payment Link (hosted checkout URL) for one instalment. */
+export const createRazorpayPaymentLink = createServerFn({ method: "POST" })
+  .validator((input: unknown) => paymentLinkInput.parse(input))
+  .handler(async ({ data }): Promise<CreatePaymentLinkResult> => {
+    const { keyId, keySecret } = readEnv();
+    if (!keyId || isPlaceholderSecret(keySecret)) {
+      return {
+        ok: false,
+        code: "not_configured",
+        message: "Online payment is not switched on yet, so a payment link could not be created.",
+      };
+    }
+    const amountPaise = Math.round(data.amount * 100);
+    const auth = btoa(`${keyId}:${keySecret}`);
+    const body: Record<string, unknown> = {
+      amount: amountPaise,
+      currency: "INR",
+      accept_partial: false,
+      reference_id: data.referenceId,
+      description: data.description ?? "",
+      customer: { name: data.customerName, contact: data.customerMobile },
+      notify: { sms: true, email: false },
+      reminder_enable: false,
+      notes: { ...(data.notes ?? {}), description: data.description ?? "" },
+    };
+    if (data.callbackUrl) {
+      body["callback_url"] = data.callbackUrl;
+      body["callback_method"] = "get";
+    }
+    try {
+      const response = await fetch(paymentLinksUrl(), {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Basic ${auth}` },
+        body: JSON.stringify(body),
+      });
+      const result = (await response.json().catch(() => null)) as {
+        id?: string;
+        short_url?: string;
+        amount?: number;
+        error?: { description?: string };
+      } | null;
+      if (!response.ok || !result?.id || !result.short_url) {
+        return {
+          ok: false,
+          code: "gateway_error",
+          message:
+            result?.error?.description ??
+            `Razorpay rejected the payment link request (HTTP ${response.status}).`,
+        };
+      }
+      return {
+        ok: true,
+        linkId: result.id,
+        shortUrl: result.short_url,
+        amount: result.amount ?? amountPaise,
+      };
+    } catch {
+      return {
+        ok: false,
+        code: "gateway_error",
+        message: "Could not reach Razorpay. Check the connection and try again.",
+      };
+    }
+  });
+
+const verifyLinkInput = z.object({
+  linkId: z.string().min(4).max(120),
+  referenceId: z.string().min(1).max(120),
+  status: z.string().min(1).max(40),
+  paymentId: z.string().min(4).max(120),
+  signature: z.string().min(8).max(256),
+});
+
+/**
+ * Verify the signature Razorpay adds when the customer returns from a
+ * Payment Link: HMAC-SHA256 of linkId|referenceId|status|paymentId.
+ */
+export const verifyRazorpayPaymentLink = createServerFn({ method: "POST" })
+  .validator((input: unknown) => verifyLinkInput.parse(input))
+  .handler(async ({ data }): Promise<VerifyPaymentResult> => {
+    const { keySecret } = readEnv();
+    if (isPlaceholderSecret(keySecret)) {
+      return {
+        ok: false,
+        code: "not_configured",
+        message: "Payment verification is not configured on the server.",
+      };
+    }
+    const expected = await hmacSha256Hex(
+      `${data.linkId}|${data.referenceId}|${data.status}|${data.paymentId}`,
+      keySecret,
+    );
+    const provided = data.signature.trim().toLowerCase();
+    let same = expected.length === provided.length;
+    let diff = 0;
+    for (let i = 0; i < expected.length; i += 1) diff |= expected.charCodeAt(i) ^ (provided.charCodeAt(i) || 0);
+    same = same && diff === 0;
+    if (!same || data.status.toLowerCase() !== "paid") {
+      return {
+        ok: true,
+        verified: false,
+        orderId: data.linkId,
+        paymentId: data.paymentId,
+        message: "This payment link could not be verified, so the job was not marked paid.",
+      };
+    }
+    return { ok: true, verified: true, orderId: data.linkId, paymentId: data.paymentId };
+  });
 
 export const verifyRazorpayPayment = createServerFn({ method: "POST" })
   .validator((input: unknown) => verifyInput.parse(input))

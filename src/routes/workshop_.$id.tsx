@@ -152,7 +152,7 @@ function Page() {
               </div>
               <p className="mw-wp-sub">
                 {profile.skills.slice(0, 3).join(" · ") || "Vehicle service"} · {profile.city} ·{" "}
-                Level {profile.level} {profile.type} workshop
+                {profile.type} workshop
               </p>
               <div className="mw-wp-rating">
                 <Stars rating={showcase.rating} />
@@ -281,7 +281,7 @@ function Page() {
                 About this workshop
               </h2>
               <p className="mw-wp-text">
-                {profile.name} is a Level {profile.level} {profile.type.toLowerCase()} workshop in{" "}
+                {profile.name} is a {profile.type.toLowerCase()} workshop in{" "}
                 {showcase.locality}. The floor has {profile.areaSqft.toLocaleString("en-IN")} sqft of
                 working space and parking for {profile.parkingCapacity} vehicle
                 {profile.parkingCapacity === 1 ? "" : "s"}. The team works on{" "}

@@ -886,8 +886,7 @@ function Page() {
                       <span className="mw-sell-field-label">Delivery time</span>
                       <p className="mw-sell-form-note">
                         <strong>{serviceInfo.standardTat}</strong> for {serviceInfo.name} — this
-                        time is set by the service and is the same at every workshop. Workshop
-                        level decides who may accept the job, not how long it takes.
+                        time is set by the service and is the same at every workshop.
                         {isSameDay(serviceInfo.name) ? (
                           <span className="mw-sell-chip" data-testid="same-day-badge">
                             Same-Day Delivery
@@ -898,7 +897,7 @@ function Page() {
                         {matchedWorkshops.length === 0
                           ? `No verified workshop can take this job yet. Send the enquiry and the desk will arrange one.`
                           : `Workshops that can take this job: ${matchedWorkshops
-                              .map((shop) => `${shop.name} (Level ${shop.level})`)
+                              .map((shop) => shop.name)
                               .join(", ")}.`}
                       </p>
                     </div>
