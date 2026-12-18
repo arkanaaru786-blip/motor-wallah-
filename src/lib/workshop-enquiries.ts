@@ -614,13 +614,18 @@ export const getEnquiry = (id: string): WorkshopEnquiry | null =>
  * workshop that is already in `declinedBy` is never offered the lead again.
  */
 function routeLead(
-  job: { serviceType: string; category: string },
+  job: { serviceType: string; category: string; department?: string | null; fuel?: string | null },
   now: number,
   previous: LeadRouting | null,
   declinePartnerId?: string | null,
   preferPartnerId?: string | null,
 ): LeadRouting {
-  const eligible = eligibleWorkshopsForJob({ serviceType: job.serviceType, category: job.category });
+  const eligible = eligibleWorkshopsForJob({
+    serviceType: job.serviceType,
+    category: job.category,
+    department: job.department ?? null,
+    fuel: job.fuel ?? null,
+  });
   const declined = new Set(previous?.declinedBy ?? []);
   if (declinePartnerId) declined.add(declinePartnerId);
   const preferred = preferPartnerId
@@ -663,6 +668,8 @@ export function sweepLeadRouting(now = Date.now()): boolean {
       const stillEligible = eligibleWorkshopsForJob({
         serviceType: row.serviceType,
         category: row.category,
+        department: row.department ?? null,
+        fuel: row.fuel ?? null,
       }).some((profile) => profile.partnerId === routing.currentPartnerId);
       if (expired || !stillEligible) {
         changed = true;

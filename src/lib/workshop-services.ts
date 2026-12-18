@@ -15,12 +15,188 @@
  * survives a refresh and is visible to the admin verification queue.
  */
 import { replicaRead, replicaWrite } from "@/lib/cloud-store";
-import { serviceCategoryFromLabel } from "@/lib/service-master";
 
 export type WorkshopLevel = 1 | 2 | 3;
 export type WorkshopType = "Quick" | "Advanced";
 export type VerificationStatus = "pending" | "verified";
 export type ApprovalStatus = "pending" | "approved" | "rejected";
+
+/* ------------------------------------------------ vehicle & trade options */
+
+/** Single-select vehicle categories on the onboarding page. */
+export const VEHICLE_CATEGORIES = [
+  "Car",
+  "Bike",
+  "3-Wheeler",
+  "Truck",
+  "Bus",
+  "Tractor",
+  "Taxi/Commercial",
+  "EV",
+] as const;
+
+export type VehicleCategory = (typeof VEHICLE_CATEGORIES)[number];
+
+const CAR_TRADES = [
+  "Mechanical",
+  "Denting",
+  "Painting",
+  "Detailing",
+  "Electrical",
+  "AC Repair",
+  "Car Wash",
+  "CNG/LPG",
+];
+const BIKE_TRADES = [
+  "Mechanical",
+  "Denting",
+  "Painting",
+  "Detailing",
+  "Electrical",
+  "Car Wash",
+  "CNG/LPG",
+];
+const TRACTOR_TRADES = ["Mechanical", "Denting", "Painting", "Electrical", "CNG/LPG"];
+const EV_TRADES = [
+  "Mechanical",
+  "Electrical",
+  "Battery Care",
+  "Denting",
+  "Painting",
+  "Detailing",
+  "Car Wash",
+];
+
+/** Trade options allowed for each vehicle category. */
+export const VEHICLE_TRADES: Record<VehicleCategory, string[]> = {
+  Car: CAR_TRADES,
+  Bike: BIKE_TRADES,
+  "3-Wheeler": BIKE_TRADES,
+  Truck: CAR_TRADES,
+  Bus: CAR_TRADES,
+  Tractor: TRACTOR_TRADES,
+  "Taxi/Commercial": CAR_TRADES,
+  EV: EV_TRADES,
+};
+
+const cleanKey = (value: string) =>
+  value
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+
+/** Map old and new category labels to one canonical vehicle category. */
+export function canonicalVehicle(value: string | null | undefined): string {
+  const key = cleanKey(value ?? "");
+  switch (key) {
+    case "car":
+    case "cars":
+      return "Car";
+    case "bike":
+    case "bikes":
+      return "Bike";
+    case "3 wheeler":
+    case "3 wheelers":
+    case "three wheeler":
+    case "three wheelers":
+      return "3-Wheeler";
+    case "truck":
+    case "trucks":
+    case "scv":
+    case "scv mini trucks":
+    case "small commercial vehicle":
+      return "Truck";
+    case "bus":
+    case "buses":
+      return "Bus";
+    case "tractor":
+    case "tractors":
+      return "Tractor";
+    case "taxi":
+    case "taxi commercial":
+    case "taxi commercial car":
+    case "taxi commercial cars":
+      return "Taxi/Commercial";
+    case "ev":
+    case "evs":
+    case "electric vehicle":
+    case "electric vehicles":
+      return "EV";
+    default:
+      return (value ?? "").trim();
+  }
+}
+
+/** Trades for the selected vehicle. A Bike gets no AC Repair, an EV gets Battery Care. */
+export function tradesForVehicle(vehicle: string | null | undefined): string[] {
+  const key = canonicalVehicle(vehicle) as VehicleCategory;
+  return VEHICLE_TRADES[key] ? [...VEHICLE_TRADES[key]] : [];
+}
+
+/** Map old skill names to the new trade names. */
+export function normalizeTrade(value: string): string {
+  const key = cleanKey(value);
+  switch (key) {
+    case "ac":
+    case "ac repair":
+    case "air conditioning":
+      return "AC Repair";
+    case "cng":
+    case "lpg":
+    case "cng lpg":
+      return "CNG/LPG";
+    case "car wash":
+    case "wash":
+      return "Car Wash";
+    case "battery":
+    case "battery care":
+      return "Battery Care";
+    case "mechanical":
+    case "general service":
+    case "engine":
+    case "transmission":
+    case "brakes":
+    case "suspension":
+    case "clutch":
+      return "Mechanical";
+    default:
+      return value.trim();
+  }
+}
+
+export function normalizeTrades(values: string[] | undefined | null): string[] {
+  const out: string[] = [];
+  for (const raw of values ?? []) {
+    if (typeof raw !== "string") continue;
+    const trade = normalizeTrade(raw);
+    if (!trade) continue;
+    if (!out.some((item) => item.toLowerCase() === trade.toLowerCase())) out.push(trade);
+  }
+  return out;
+}
+
+const TRADE_SERVICES: Record<string, string[]> = {
+  Mechanical: ["Periodic/General Service"],
+  Denting: ["Denting & Painting"],
+  Painting: ["Denting & Painting"],
+  Detailing: ["Detailing & Car Spa"],
+  Electrical: ["Electrical & Battery"],
+  "AC Repair": ["AC Repair & Gas Refill"],
+  "Car Wash": ["Foam Wash & Detailing"],
+  "CNG/LPG": ["Electrical & Battery"],
+  "Battery Care": ["Electrical & Battery"],
+};
+
+/** Service names offered by a workshop, from its selected trades. */
+export function serviceTypesForTrades(trades: string[]): string[] {
+  const out: string[] = [];
+  for (const trade of trades) {
+    for (const name of TRADE_SERVICES[trade] ?? []) {
+      if (!out.includes(name)) out.push(name);
+    }
+  }
+  return out;
+}
 
 export type TatLabel = "2-4 Hours" | "Same Day" | "2-5 Days" | "3-7 Days";
 
@@ -123,6 +299,17 @@ export type WorkshopProfile = {
   approvalStatus: ApprovalStatus;
   areaSqft: number;
   parkingCapacity: number;
+  /** Page 2: one vehicle category chosen on the onboarding form. */
+  vehicleCategory?: string | undefined;
+  /** Page 3: trades chosen for the vehicle (multi-select). */
+  trades?: string[] | undefined;
+  /** Page 4: rate card in rupees for each selected trade. */
+  rateCard?: Record<string, number> | undefined;
+  /** Page 5: full address, landmark, state and optional maps link. */
+  addressLine?: string | undefined;
+  landmark?: string | undefined;
+  state?: string | undefined;
+  mapsUrl?: string | undefined;
   updatedAt: string;
 };
 
@@ -166,6 +353,20 @@ export function listWorkshopProfiles(): WorkshopProfile[] {
       skills: Array.isArray(row.skills) ? row.skills : [],
       vehicleCategories: Array.isArray(row.vehicleCategories) ? row.vehicleCategories : [],
       serviceTypes: Array.isArray(row.serviceTypes) ? row.serviceTypes : [],
+      vehicleCategory:
+        row.vehicleCategory ??
+        (Array.isArray(row.vehicleCategories) && row.vehicleCategories.length
+          ? canonicalVehicle(row.vehicleCategories[0])
+          : undefined),
+      trades: normalizeTrades(
+        Array.isArray(row.trades) && row.trades.length ? row.trades : row.skills,
+      ),
+      rateCard:
+        row.rateCard && typeof row.rateCard === "object" ? row.rateCard : {},
+      addressLine: typeof row.addressLine === "string" ? row.addressLine : "",
+      landmark: typeof row.landmark === "string" ? row.landmark : "",
+      state: typeof row.state === "string" ? row.state : "",
+      mapsUrl: typeof row.mapsUrl === "string" ? row.mapsUrl : "",
     }));
 }
 
@@ -175,10 +376,17 @@ export function workshopProfile(partnerId: string): WorkshopProfile | null {
 
 export function saveWorkshopProfile(input: WorkshopProfile): { ok: true } | { ok: false; error: string } {
   if (!input.partnerId) return { ok: false, error: "A workshop profile needs a partner ID." };
-  if (!input.serviceTypes.length) return { ok: false, error: "Choose at least one service type." };
-  if (!input.skills.length) return { ok: false, error: "Choose at least one skill." };
-  if (!input.vehicleCategories.length) {
-    return { ok: false, error: "Choose at least one vehicle category." };
+  const vehicleCategory = canonicalVehicle(
+    input.vehicleCategory ?? input.vehicleCategories?.[0] ?? "",
+  );
+  if (!vehicleCategory) return { ok: false, error: "Choose a vehicle category." };
+  const allowed = tradesForVehicle(vehicleCategory);
+  const rawTrades = normalizeTrades(
+    Array.isArray(input.trades) && input.trades.length ? input.trades : input.skills,
+  );
+  const trades = rawTrades.filter((trade) => allowed.length === 0 || allowed.includes(trade));
+  if (!trades.length) {
+    return { ok: false, error: "Choose at least one trade for this vehicle." };
   }
   if (!/^\d{6}$/.test(input.pincode)) return { ok: false, error: "Enter the 6-digit pincode." };
 
@@ -188,12 +396,30 @@ export function saveWorkshopProfile(input: WorkshopProfile): { ok: true } | { ok
     : 0;
   // Level is forced by capacity, never chosen by hand.
   const level = levelFromCapacity(areaSqft, parkingCapacity);
+  const serviceTypes = input.serviceTypes?.length ? input.serviceTypes : serviceTypesForTrades(trades);
+  const rateCard: Record<string, number> = {};
+  for (const trade of trades) {
+    const value = Number(input.rateCard?.[trade]);
+    rateCard[trade] = Number.isFinite(value) && value > 0 ? Math.round(value) : 0;
+  }
 
   const rows = listWorkshopProfiles();
   const existing = rows.find((row) => row.partnerId === input.partnerId);
+  let mapsUrl = (input.mapsUrl ?? "").trim().slice(0, 500);
+  if (mapsUrl && !/^https?:\/\//i.test(mapsUrl)) mapsUrl = `https://${mapsUrl}`;
   const next: WorkshopProfile = {
     ...input,
     level,
+    vehicleCategory,
+    vehicleCategories: [vehicleCategory],
+    trades,
+    skills: trades,
+    serviceTypes,
+    rateCard,
+    addressLine: (input.addressLine ?? "").trim().slice(0, 200),
+    landmark: (input.landmark ?? "").trim().slice(0, 120),
+    state: (input.state ?? "").trim().slice(0, 80),
+    mapsUrl,
     name: input.name.trim().slice(0, 120),
     city: input.city.trim().slice(0, 80),
     areaSqft,
@@ -240,7 +466,13 @@ export function setApprovalStatus(
   if (!profile) return { ok: false, error: "That workshop profile does not exist." };
   const next = rows.map((row) =>
     row.partnerId === partnerId
-      ? { ...row, approvalStatus: status, updatedAt: new Date().toISOString() }
+      ? {
+          ...row,
+          approvalStatus: status,
+          // Approval also clears KYC, so the workshop goes live at once.
+          verificationStatus: status === "approved" ? "verified" : row.verificationStatus,
+          updatedAt: new Date().toISOString(),
+        }
       : row,
   );
   if (!replicaWrite(PROFILES_KEY, next)) {
@@ -261,96 +493,159 @@ export function levelFromCapacity(areaSqft: number, parkingCapacity: number): Wo
 /** Heavy work types that need a Level 3 workshop. */
 export const HEAVY_SKILLS = ["Engine", "Denting", "Painting"];
 
-/** True when a workshop profile may accept this service (skill + level + category + approval). */
-function skillMatchesService(profile: WorkshopProfile, service: { department: string }): boolean {
-  const skillMap: Record<string, string[]> = {
-    mechanical: ["Mechanical", "Engine", "Transmission", "Brakes", "Suspension", "Clutch", "General Service"],
-    painting: ["Denting", "Painting"],
-    electrical: ["Electrical", "AC", "CNG/LPG"],
-    "car-wash": ["Car Wash", "Detailing"],
-    detailing: ["Detailing"],
-  };
-  const required = skillMap[service.department] ?? [service.department];
-  return profile.skills.some((skill) =>
-    required.some((item) => item.toLowerCase() === skill.toLowerCase()),
+/** Trades the workshop selected. Old profiles fall back to their skill list. */
+export function profileTrades(profile: WorkshopProfile): string[] {
+  return normalizeTrades(
+    Array.isArray(profile.trades) && profile.trades.length ? profile.trades : profile.skills,
   );
 }
 
-/** Is this workshop approved to go live? */
+/** Vehicle categories the workshop covers. */
+export function profileVehicles(profile: WorkshopProfile): string[] {
+  if (profile.vehicleCategory) return [canonicalVehicle(profile.vehicleCategory)];
+  return (profile.vehicleCategories ?? []).map(canonicalVehicle).filter(Boolean);
+}
+
+/**
+ * Trades that can do this job. A service name and its department are checked,
+ * so "Denting" needs the Denting trade, "AC Repair" needs AC Repair and
+ * "Electrical & Battery" can go to Electrical or Battery Care.
+ */
+export function tradesForJob(job: {
+  serviceType: string;
+  department?: string | null | undefined;
+}): string[] {
+  const text = `${job.serviceType ?? ""} ${job.department ?? ""}`.toLowerCase();
+  const out: string[] = [];
+  const add = (trade: string) => {
+    if (!out.includes(trade)) out.push(trade);
+  };
+  if (/(^|[^a-z])(ac|a\/c)([^a-z]|$)|air cond|cooling|gas refill/.test(text)) add("AC Repair");
+  if (/cng|lpg/.test(text)) add("CNG/LPG");
+  if (/battery/.test(text)) {
+    add("Battery Care");
+    add("Electrical");
+  }
+  if (/dent|panel|body/.test(text)) add("Denting");
+  if (/paint/.test(text)) add("Painting");
+  if (/wash|foam|vacuum/.test(text)) add("Car Wash");
+  if (/detail|spa|polish|ceramic|coating/.test(text)) add("Detailing");
+  if (/electric|wiring|light|alternator|starter/.test(text)) add("Electrical");
+  if (
+    /mechanical|engine|brake|clutch|suspension|gearbox|transmission|overhaul|hydraulic|general service|periodic|tyre|tire/.test(
+      text,
+    )
+  ) {
+    add("Mechanical");
+  }
+  if (out.length === 0) {
+    const dept = (job.department ?? "").toLowerCase();
+    if (dept === "denting") add("Denting");
+    else if (dept === "painting") add("Painting");
+    else if (dept === "electrical") add("Electrical");
+    else if (dept === "detailing") add("Detailing");
+    else if (dept === "car-wash") add("Car Wash");
+    else add("Mechanical");
+  }
+  return out;
+}
+
+/** True when the workshop has at least one trade this job needs. */
+function tradesMatchJob(
+  profile: WorkshopProfile,
+  job: { serviceType: string; department?: string | null | undefined },
+): boolean {
+  const required = tradesForJob(job);
+  const owned = profileTrades(profile);
+  return owned.some((trade) => required.some((item) => item.toLowerCase() === trade.toLowerCase()));
+}
+
+/** Is this workshop approved to go live? A rejected workshop is never live. */
 export function isWorkshopApproved(profile: WorkshopProfile | null): boolean {
   if (!profile) return true;
+  if (profile.approvalStatus === "rejected") return false;
   return (
     profile.approvalStatus === "approved" || profile.verificationStatus === "verified"
   );
 }
 
 /**
- * Workshops that may accept this service: level high enough, skill present and
+ * Workshops that may accept this service: level high enough, trade present and
  * the vehicle category supported. Only approved workshops are shown.
  */
-export function workshopsForService(serviceType: string, vehicleCategory?: string): WorkshopProfile[] {
+export function workshopsForService(
+  serviceType: string,
+  vehicleCategory?: string,
+  department?: string | null | undefined,
+): WorkshopProfile[] {
   const service = serviceDefinition(serviceType);
   return listWorkshopProfiles()
     .filter((profile) => isWorkshopApproved(profile))
     .filter((profile) => profile.level >= service.requiredLevel)
-    .filter((profile) => skillMatchesService(profile, service))
+    .filter((profile) => tradesMatchJob(profile, { serviceType, department }))
     .filter(
       (profile) =>
         !vehicleCategory ||
-        profile.vehicleCategories.length === 0 ||
-        profile.vehicleCategories.some(
-          (category) => category.toLowerCase() === vehicleCategory.toLowerCase(),
-        ),
+        profileVehicles(profile).length === 0 ||
+        profileVehicles(profile).some((category) => sameVehicleCategory(category, vehicleCategory)),
     )
     .sort((a, b) => b.level - a.level);
 }
 
-/** Canonical vehicle category so "Cars" matches "Cars" and "Taxi" too. */
+/** Canonical vehicle comparison, so "Cars" matches "Car" and the new labels. */
 function sameVehicleCategory(a: string, b: string): boolean {
-  const left = serviceCategoryFromLabel(a) ?? a.trim().toLowerCase();
-  const right = serviceCategoryFromLabel(b) ?? b.trim().toLowerCase();
-  return left.length > 0 && left === right;
+  const left = canonicalVehicle(a);
+  const right = canonicalVehicle(b);
+  return left.length > 0 && left.toLowerCase() === right.toLowerCase();
 }
 
 /**
  * Auto lead routing: workshops that match ALL criteria for a job — approved
- * status, required skill, required level and the vehicle category. Used by the
- * automatic router; order is best level first, then by name for a stable queue.
+ * status, required trade, required level and the vehicle category. Order is
+ * best level first, then by name for a stable queue.
  */
 export function eligibleWorkshopsForJob(job: {
   serviceType: string;
   category: string;
+  department?: string | null | undefined;
+  fuel?: string | null | undefined;
 }): WorkshopProfile[] {
   const service = serviceDefinition(job.serviceType);
-  const category = job.category.trim();
+  const electric = /electric|^ev$|\bev\b/i.test((job.fuel ?? "").trim());
+  const category = electric ? "EV" : job.category.trim();
   if (!category) return [];
   return listWorkshopProfiles()
     .filter((profile) => isWorkshopApproved(profile))
     .filter((profile) => profile.level >= service.requiredLevel)
-    .filter((profile) => skillMatchesService(profile, service))
+    .filter((profile) => tradesMatchJob(profile, job))
     .filter((profile) =>
-      profile.vehicleCategories.some((item) => sameVehicleCategory(item, category)),
+      profileVehicles(profile).some((item) => sameVehicleCategory(item, category)),
     )
     .sort((a, b) => b.level - a.level || a.name.localeCompare(b.name));
 }
 
 /**
- * Does this incoming job fit the workshop's profile? Level, skill and vehicle
- * category must all match, so a Quick-wash desk never sees an engine job.
+ * Does this incoming job fit the workshop's profile? Level, trade and vehicle
+ * category must all match, so a Bike workshop never sees a Car lead.
  */
 export function matchesWorkshop(
   profile: WorkshopProfile | null,
-  job: { serviceType: string; category: string },
+  job: {
+    serviceType: string;
+    category: string;
+    department?: string | null | undefined;
+    fuel?: string | null | undefined;
+  },
 ): boolean {
   if (!profile) return true; // an unregistered desk sees everything, as before
   // A workshop that is not approved does not receive leads.
   if (!isWorkshopApproved(profile)) return false;
   const service = serviceDefinition(job.serviceType);
   if (profile.level < service.requiredLevel) return false;
-  if (!skillMatchesService(profile, service)) return false;
-  const category = job.category.trim();
-  const categoryOk = profile.vehicleCategories.some((item) => sameVehicleCategory(item, category));
-  return categoryOk;
+  if (!tradesMatchJob(profile, job)) return false;
+  const electric = /electric|^ev$|\bev\b/i.test((job.fuel ?? "").trim());
+  const category = electric ? "EV" : job.category;
+  return profileVehicles(profile).some((item) => sameVehicleCategory(item, category));
 }
 
 /* ------------------------------------------------------------------ TAT timer */

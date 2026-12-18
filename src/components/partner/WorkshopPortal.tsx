@@ -554,7 +554,9 @@ export function WorkshopPortal({ session }: { session: PartnerSession }) {
         </>
       ) : null}
 
-      {tab === "profile" ? <WorkshopProfilePanel session={session} /> : null}
+      {tab === "profile" ? (
+        <WorkshopProfilePanel session={session} onSubmitted={() => setVersion((value) => value + 1)} />
+      ) : null}
 
       {tab === "reviews" ? <WorkshopReviews session={session} /> : null}
 

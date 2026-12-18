@@ -62,6 +62,7 @@ import { Route as WarrantyPolicyRouteImport } from './routes/warranty-policy'
 import { Route as WarrantyRsaRouteImport } from './routes/warranty-rsa'
 import { Route as WorkshopRouteImport } from './routes/workshop'
 import { Route as WorkshopLoginRouteImport } from './routes/workshop-login'
+import { Route as WorkshopOnboardingRouteImport } from './routes/workshop-onboarding'
 import { Route as ApiSplatRouteImport } from './routes/api/$'
 import { Route as ApiAdLeadRouteImport } from './routes/api/ad-lead'
 import { Route as ApiRazorpayWebhookRouteImport } from './routes/api/razorpay-webhook'
@@ -378,6 +379,11 @@ const WorkshopLoginRoute = WorkshopLoginRouteImport.update({
   path: '/workshop-login',
   getParentRoute: () => rootRouteImport,
 } as any)
+const WorkshopOnboardingRoute = WorkshopOnboardingRouteImport.update({
+  id: '/workshop-onboarding',
+  path: '/workshop-onboarding',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiSplatRoute = ApiSplatRouteImport.update({
   id: '/api/$',
   path: '/api/$',
@@ -686,6 +692,7 @@ export interface FileRoutesByFullPath {
   '/warranty-rsa': typeof WarrantyRsaRoute
   '/workshop': typeof WorkshopRoute
   '/workshop-login': typeof WorkshopLoginRoute
+  '/workshop-onboarding': typeof WorkshopOnboardingRoute
   '/api/$': typeof ApiSplatRoute
   '/api/ad-lead': typeof ApiAdLeadRoute
   '/api/razorpay-webhook': typeof ApiRazorpayWebhookRoute
@@ -790,6 +797,7 @@ export interface FileRoutesByTo {
   '/warranty-rsa': typeof WarrantyRsaRoute
   '/workshop': typeof WorkshopRoute
   '/workshop-login': typeof WorkshopLoginRoute
+  '/workshop-onboarding': typeof WorkshopOnboardingRoute
   '/api/$': typeof ApiSplatRoute
   '/api/ad-lead': typeof ApiAdLeadRoute
   '/api/razorpay-webhook': typeof ApiRazorpayWebhookRoute
@@ -896,6 +904,7 @@ export interface FileRoutesById {
   '/warranty-rsa': typeof WarrantyRsaRoute
   '/workshop': typeof WorkshopRoute
   '/workshop-login': typeof WorkshopLoginRoute
+  '/workshop-onboarding': typeof WorkshopOnboardingRoute
   '/api/$': typeof ApiSplatRoute
   '/api/ad-lead': typeof ApiAdLeadRoute
   '/api/razorpay-webhook': typeof ApiRazorpayWebhookRoute
@@ -1003,6 +1012,7 @@ export interface FileRouteTypes {
     | '/warranty-rsa'
     | '/workshop'
     | '/workshop-login'
+    | '/workshop-onboarding'
     | '/api/$'
     | '/api/ad-lead'
     | '/api/razorpay-webhook'
@@ -1107,6 +1117,7 @@ export interface FileRouteTypes {
     | '/warranty-rsa'
     | '/workshop'
     | '/workshop-login'
+    | '/workshop-onboarding'
     | '/api/$'
     | '/api/ad-lead'
     | '/api/razorpay-webhook'
@@ -1212,6 +1223,7 @@ export interface FileRouteTypes {
     | '/warranty-rsa'
     | '/workshop'
     | '/workshop-login'
+    | '/workshop-onboarding'
     | '/api/$'
     | '/api/ad-lead'
     | '/api/razorpay-webhook'
@@ -1318,6 +1330,7 @@ export interface RootRouteChildren {
   WarrantyRsaRoute: typeof WarrantyRsaRoute
   WorkshopRoute: typeof WorkshopRoute
   WorkshopLoginRoute: typeof WorkshopLoginRoute
+  WorkshopOnboardingRoute: typeof WorkshopOnboardingRoute
   ApiSplatRoute: typeof ApiSplatRoute
   ApiAdLeadRoute: typeof ApiAdLeadRoute
   ApiRazorpayWebhookRoute: typeof ApiRazorpayWebhookRoute
@@ -1717,6 +1730,13 @@ declare module '@tanstack/react-router' {
       path: '/workshop-login'
       fullPath: '/workshop-login'
       preLoaderRoute: typeof WorkshopLoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/workshop-onboarding': {
+      id: '/workshop-onboarding'
+      path: '/workshop-onboarding'
+      fullPath: '/workshop-onboarding'
+      preLoaderRoute: typeof WorkshopOnboardingRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/$': {
@@ -2194,6 +2214,7 @@ const rootRouteChildren: RootRouteChildren = {
   WarrantyRsaRoute: WarrantyRsaRoute,
   WorkshopRoute: WorkshopRoute,
   WorkshopLoginRoute: WorkshopLoginRoute,
+  WorkshopOnboardingRoute: WorkshopOnboardingRoute,
   ApiSplatRoute: ApiSplatRoute,
   ApiAdLeadRoute: ApiAdLeadRoute,
   ApiRazorpayWebhookRoute: ApiRazorpayWebhookRoute,

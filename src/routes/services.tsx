@@ -344,7 +344,9 @@ function Page() {
     (masterService ? masterService.basePrice : 0) +
     pickedAddOns.reduce((sum, item) => sum + item.price, 0);
   const matchedWorkshops =
-    selectedService && category ? workshopsForService(selectedService, category.label) : [];
+    selectedService && category
+      ? workshopsForService(selectedService, category.label, department?.id)
+      : [];
 
   const resetFlowState = () => {
     setBrand("");
