@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import {
-  Activity,
   BarChart3,
   BrainCircuit,
   Bug,
@@ -15,7 +14,6 @@ import {
   TrendingUp,
   Users,
 } from "lucide-react";
-import { AdminShell } from "@/components/admin/AdminShell";
 import { LiveVisitorMap } from "@/components/admin/LiveVisitorMap";
 import type { AdminSession } from "@/lib/admin-auth";
 import { loadAnalyticsSnapshot, type AnalyticsSnapshot } from "@/lib/analytics";
@@ -84,16 +82,7 @@ export function AdvancedAnalytics({ session }: { session: AdminSession }) {
   const topScored = scores?.scored.slice(0, 8) ?? [];
 
   return (
-    <AdminShell
-      session={session}
-      title="Advanced Analytics"
-      subtitle="GA4 + Supabase tracking, AI lead scoring, forecasting, live visitors and bot detection"
-      actions={
-        <span className="mw-admin-topbartag">
-          <Activity size={13} /> Live tracking
-        </span>
-      }
-    >
+    <>
       <div className="mw-adv-analytics">
         <section className="mw-adv-hero">
           <div>
@@ -502,6 +491,6 @@ export function AdvancedAnalytics({ session }: { session: AdminSession }) {
           </article>
         )}
       </div>
-    </AdminShell>
+    </>
   );
 }

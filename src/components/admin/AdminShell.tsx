@@ -1,30 +1,42 @@
-import type { ReactNode } from "react";
-import { Link } from "@tanstack/react-router";
 import {
-  Activity,
-  BarChart3,
-  Boxes,
-  BriefcaseBusiness,
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { Link, useRouterState } from "@tanstack/react-router";
+import {
+  Bell,
+  BadgeCheck,
   Building2,
+  ChevronDown,
   ClipboardList,
+  Contact,
   Images,
   Inbox,
   LayoutDashboard,
-  ListChecks,
   LogOut,
+  MapPin,
   Megaphone,
+  Menu,
   Package,
+  Palette,
+  ScrollText,
+  Search,
+  Settings,
   ShieldAlert,
   ShieldCheck,
-  ScrollText,
-  Settings,
   ShoppingBag,
   Store,
+  Tag,
   UserRound,
   Users,
   Wallet,
   Wrench,
-  Zap,
+  X,
 } from "lucide-react";
 import {
   ADMIN_SOURCE_LABEL,
@@ -32,20 +44,66 @@ import {
   signOutAdmin,
   type AdminSession,
 } from "@/lib/admin-auth";
-import { actorFromSession, can, canViewAutomation, isSuperAdmin } from "@/lib/admin-rbac";
+import { actorFromSession, can, isSuperAdmin } from "@/lib/admin-rbac";
+import { ensureAdminDatabase, visibleCases } from "@/lib/admin-crm";
+import { ensureDealers, listDealers, subscribeToDealers } from "@/lib/dealers";
+import { ensurePartners, listPartners, subscribeToPartners } from "@/lib/partners";
+import { listWorkshopProfiles } from "@/lib/workshop-services";
+import { allWorkshopEnquiries } from "@/lib/workshop-enquiries";
+import { loadApprovals } from "@/lib/vehicle-approvals";
+
+/** Fired after a dashboard approval action so sidebar/bell badges refresh. */
+export const ADMIN_APPROVALS_EVENT = "mw-admin-approvals";
+
+const AdminCityContext = createContext<string>("all");
+
+/** The city picked in the top header bar. Dashboard widgets filter by it. */
+export function useAdminCity() {
+  return useContext(AdminCityContext);
+}
+
+type IconType = typeof LayoutDashboard;
 
 type NavItem = {
   to: string;
   label: string;
-  icon: typeof LayoutDashboard;
+  icon: IconType;
+  testId: string;
   exact?: boolean;
-  count?: number;
   search?: { scope: "my" | "all" };
+  partnerType?: "dealer" | "workshop" | "parts" | "decor";
+  count?: number;
+  countTone?: "danger" | "neutral";
+  /** Some links share a path (tracker scopes); keep them from both lighting up. */
+  quietActive?: boolean;
 };
 
-const LOCKED: { label: string; icon: typeof LayoutDashboard; phase: string }[] = [
-  { label: "Inventory & Listings", icon: Boxes, phase: "Phase 4" },
-  { label: "Finance Desk", icon: Wallet, phase: "Phase 4" },
+type NavGroup = {
+  id: string;
+  label: string;
+  icon: IconType;
+  items: NavItem[];
+};
+
+type SearchHit =
+  | { key: string; kind: "Lead"; title: string; detail: string; caseId: string }
+  | {
+      key: string;
+      kind: "Partner";
+      title: string;
+      detail: string;
+      partnerType: "dealer" | "workshop" | "parts" | "decor";
+    }
+  | { key: string; kind: "Tracking"; title: string; detail: string };
+
+const BASE_CITIES = [
+  "Indore",
+  "Bhopal",
+  "Mumbai",
+  "Pune",
+  "Hyderabad",
+  "Delhi",
+  "Bengaluru",
 ];
 
 const initials = (name: string) =>
@@ -56,7 +114,50 @@ const initials = (name: string) =>
     .map((part) => part.charAt(0).toUpperCase())
     .join("");
 
-const navTestId = (label: string) => `admin-nav-${label.toLowerCase().replace(/\s+/g, "-")}`;
+const navTestId = (value: string) => `admin-nav-${value}`;
+
+/** Which sidebar group holds the active route. */
+function groupForPath(pathname: string): string {
+  if (pathname === "/master-admin" || pathname === "/master-admin/") return "overview";
+  if (pathname.startsWith("/master-admin/tracker")) return "crm";
+  if (
+    pathname.startsWith("/master-admin/verifications") ||
+    pathname.startsWith("/master-admin/vehicle-approvals") ||
+    pathname.startsWith("/master-admin/disputes")
+  ) {
+    return "approvals";
+  }
+  if (
+    pathname.startsWith("/master-admin/partners") ||
+    pathname.startsWith("/master-admin/dealers")
+  ) {
+    return "partners";
+  }
+  if (pathname.startsWith("/master-admin/service-master")) return "pricing";
+  if (
+    pathname.startsWith("/master-admin/orders") ||
+    pathname.startsWith("/master-admin/payouts")
+  ) {
+    return "commerce";
+  }
+  if (
+    pathname.startsWith("/master-admin/ad-leads") ||
+    pathname.startsWith("/master-admin/stories")
+  ) {
+    return "content";
+  }
+  if (
+    pathname.startsWith("/master-admin/employees") ||
+    pathname.startsWith("/master-admin/audit") ||
+    pathname.startsWith("/master-admin/settings")
+  ) {
+    return "system";
+  }
+  return "";
+}
+
+const CITY_KEY = "mw_admin_city";
+const COLLAPSE_KEY = "mw_admin_sidebar_collapsed";
 
 export function AdminShell({
   session,
@@ -65,10 +166,8 @@ export function AdminShell({
   actions,
   children,
   openCount,
-  myCount,
-  employeeCount,
-  ruleCount,
   disputeCount,
+  workshopCount,
 }: {
   session: AdminSession;
   title: string;
@@ -80,187 +179,849 @@ export function AdminShell({
   employeeCount?: number;
   ruleCount?: number;
   disputeCount?: number;
+  workshopCount?: number;
 }) {
-  const actor = actorFromSession(session);
-  const nav: NavItem[] = [
-    { to: "/master-admin", label: "Overview", icon: LayoutDashboard, exact: true },
-    {
-      to: "/master-admin/tracker",
-      label: "Master Tracker",
-      icon: ClipboardList,
-      ...(typeof openCount === "number" ? { count: openCount } : {}),
-    },
-    {
-      to: "/master-admin/tracker",
-      label: "My Tasks",
-      icon: ListChecks,
-      search: { scope: "my" },
-      ...(typeof myCount === "number" ? { count: myCount } : {}),
-    },
-  ];
+  const actor = useMemo(() => actorFromSession(session), [session]);
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const isOverview = pathname === "/master-admin" || pathname === "/master-admin/";
 
-  if (can(actor, "employee.view")) {
-    nav.push({
-      to: "/master-admin/employees",
-      label: "Employees",
-      icon: Users,
-      ...(typeof employeeCount === "number" ? { count: employeeCount } : {}),
+  const [collapsed, setCollapsed] = useState(() => {
+    if (typeof window === "undefined") return false;
+    return window.localStorage.getItem(COLLAPSE_KEY) === "1";
+  });
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [city, setCity] = useState(() => {
+    if (typeof window === "undefined") return "all";
+    return window.localStorage.getItem(CITY_KEY) ?? "all";
+  });
+  const [cities, setCities] = useState<string[]>(BASE_CITIES);
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
+  const [menu, setMenu] = useState<"notify" | "profile" | null>(null);
+  const [query, setQuery] = useState("");
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [vehiclePending, setVehiclePending] = useState(0);
+
+  const topbarRef = useRef<HTMLDivElement | null>(null);
+  const searchRef = useRef<HTMLDivElement | null>(null);
+
+  const superAdmin = isSuperAdmin(actor);
+
+  /* ---------------------------------------------------------- city dropdown */
+
+  useEffect(() => {
+    let active = true;
+    const collect = () => {
+      if (!active) return;
+      const names = new Set<string>(BASE_CITIES);
+      for (const dealer of listDealers()) if (dealer.city.trim()) names.add(dealer.city.trim());
+      for (const partner of listPartners()) if (partner.city.trim()) names.add(partner.city.trim());
+      for (const profile of listWorkshopProfiles()) {
+        if (profile.city.trim()) names.add(profile.city.trim());
+      }
+      setCities([...names].sort((a, b) => a.localeCompare(b)));
+    };
+    collect();
+    void ensureDealers().then(collect).catch(() => {});
+    void ensurePartners().then(collect).catch(() => {});
+    const offDealers = subscribeToDealers(collect);
+    const offPartners = subscribeToPartners(collect);
+    return () => {
+      active = false;
+      offDealers();
+      offPartners();
+    };
+  }, []);
+
+  /* --------------------------------------------------- pending vehicle count */
+
+  useEffect(() => {
+    if (!superAdmin) {
+      setVehiclePending(0);
+      return;
+    }
+    let active = true;
+    const refresh = () => {
+      void loadApprovals()
+        .then((result) => {
+          if (!active) return;
+          setVehiclePending(result.approvals.filter((row) => row.status === "Pending").length);
+        })
+        .catch(() => {});
+    };
+    refresh();
+    window.addEventListener(ADMIN_APPROVALS_EVENT, refresh);
+    return () => {
+      active = false;
+      window.removeEventListener(ADMIN_APPROVALS_EVENT, refresh);
+    };
+  }, [superAdmin]);
+
+  /* ------------------------------------------------------- outside click/esc */
+
+  useEffect(() => {
+    const onDown = (event: MouseEvent) => {
+      const target = event.target as Node;
+      if (topbarRef.current && !topbarRef.current.contains(target)) setMenu(null);
+      if (searchRef.current && !searchRef.current.contains(target)) setSearchOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setMenu(null);
+        setSearchOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, []);
+
+  /* -------------------------------------------------------- route reactions */
+
+  useEffect(() => {
+    setMobileOpen(false);
+    setMenu(null);
+    setSearchOpen(false);
+    const groupId = groupForPath(pathname);
+    if (!groupId) return;
+    setOpenGroups((prev) => (prev[groupId] === false ? { ...prev, [groupId]: true } : prev));
+  }, [pathname]);
+
+  const toggleSidebar = () => {
+    if (typeof window !== "undefined" && window.innerWidth <= 1024) {
+      setMobileOpen((value) => !value);
+      return;
+    }
+    setCollapsed((value) => {
+      const next = !value;
+      try {
+        window.localStorage.setItem(COLLAPSE_KEY, next ? "1" : "0");
+      } catch {
+        /* preference is best-effort */
+      }
+      return next;
     });
-  }
-  if (can(actor, "employee.view")) {
-    nav.push({ to: "/master-admin/dealers", label: "Dealers", icon: Store });
-  }
-  if (can(actor, "employee.view")) {
-    nav.push({ to: "/master-admin/partners", label: "Partners", icon: Building2 });
-  }
-  if (can(actor, "audit.view")) {
-    nav.push({
-      to: "/master-admin/disputes",
-      label: "Disputes",
-      icon: ShieldAlert,
-      ...(typeof disputeCount === "number" ? { count: disputeCount } : {}),
-    });
-    nav.push({ to: "/master-admin/audit", label: "Audit Log", icon: ScrollText });
-  }
-  if (canViewAutomation(actor)) {
-    nav.push({
-      to: "/master-admin/automation",
-      label: "Autopilot",
-      icon: Zap,
-      ...(typeof ruleCount === "number" ? { count: ruleCount } : {}),
-    });
-  }
-  if (can(actor, "reports.view")) {
-    nav.push({ to: "/master-admin/analytics", label: "Reports & Analytics", icon: BarChart3 });
-  }
-  if (isSuperAdmin(actor)) {
-    nav.push({ to: "/master-admin/customers", label: "Customers", icon: UserRound });
-    nav.push({ to: "/master-admin/parts", label: "Parts Inventory", icon: Package });
-    nav.push({ to: "/master-admin/orders", label: "Orders", icon: ShoppingBag });
-    nav.push({
-      to: "/master-admin/vehicle-approvals",
-      label: "Vehicle Approvals",
-      icon: ShieldCheck,
-    });
-    nav.push({
-      to: "/master-admin/job-vacancies",
-      label: "Job Vacancies",
-      icon: BriefcaseBusiness,
-    });
-    nav.push({ to: "/master-admin/payouts", label: "Payouts", icon: Wallet });
-    nav.push({ to: "/master-admin/verifications", label: "Workshop KYC", icon: ShieldCheck });
-    nav.push({ to: "/master-admin/work-types", label: "Work Types", icon: ListChecks });
-    nav.push({ to: "/master-admin/service-master", label: "Service Master", icon: Wrench });
-    nav.push({ to: "/master-admin/banners", label: "Banners & Ads", icon: Megaphone });
-    nav.push({ to: "/master-admin/stories", label: "Stories Moderation", icon: Images });
-    nav.push({ to: "/master-admin/ad-leads", label: "Ad Leads", icon: Inbox });
-    nav.push({ to: "/master-admin/settings", label: "Site Settings", icon: Settings });
-  }
+  };
+
+  const chooseCity = (value: string) => {
+    setCity(value);
+    try {
+      window.localStorage.setItem(CITY_KEY, value);
+    } catch {
+      /* preference is best-effort */
+    }
+  };
+
+  /* ------------------------------------------------------- grouped sidebar */
+
+  const groups = useMemo<NavGroup[]>(() => {
+    const list: NavGroup[] = [
+      {
+        id: "overview",
+        label: "Overview",
+        icon: LayoutDashboard,
+        items: [
+          {
+            to: "/master-admin",
+            label: "Dashboard",
+            icon: LayoutDashboard,
+            exact: true,
+            testId: "dashboard",
+          },
+        ],
+      },
+      {
+        id: "crm",
+        label: "CRM",
+        icon: Contact,
+        items: [
+          {
+            to: "/master-admin/tracker",
+            label: "Unified Leads",
+            icon: ClipboardList,
+            testId: "unified-leads",
+            ...(typeof openCount === "number" && openCount > 0
+              ? { count: openCount, countTone: "neutral" as const }
+              : {}),
+          },
+          {
+            to: "/master-admin/tracker",
+            label: "Requests",
+            icon: Inbox,
+            search: { scope: "my" },
+            testId: "requests",
+            quietActive: true,
+          },
+        ],
+      },
+      {
+        id: "approvals",
+        label: "Approvals",
+        icon: ShieldCheck,
+        items: [
+          ...(superAdmin
+            ? [
+                {
+                  to: "/master-admin/verifications",
+                  label: "Workshop Approvals",
+                  icon: BadgeCheck,
+                  testId: "workshop-approvals",
+                  ...(typeof workshopCount === "number" && workshopCount > 0
+                    ? { count: workshopCount, countTone: "danger" as const }
+                    : {}),
+                },
+                {
+                  to: "/master-admin/vehicle-approvals",
+                  label: "Vehicle Approvals",
+                  icon: ShieldCheck,
+                  testId: "vehicle-approvals",
+                  ...(vehiclePending > 0
+                    ? { count: vehiclePending, countTone: "danger" as const }
+                    : {}),
+                },
+              ]
+            : []),
+          ...(can(actor, "audit.view")
+            ? [
+                {
+                  to: "/master-admin/disputes",
+                  label: "Disputes",
+                  icon: ShieldAlert,
+                  testId: "disputes",
+                  ...(typeof disputeCount === "number" && disputeCount > 0
+                    ? { count: disputeCount, countTone: "danger" as const }
+                    : {}),
+                },
+              ]
+            : []),
+        ],
+      },
+      {
+        id: "partners",
+        label: "Partners",
+        icon: Building2,
+        items: can(actor, "employee.view")
+          ? [
+              {
+                to: "/master-admin/partners",
+                label: "Dealers",
+                icon: Store,
+                testId: "dealers",
+                partnerType: "dealer",
+                quietActive: true,
+              },
+              {
+                to: "/master-admin/partners",
+                label: "Workshops",
+                icon: Wrench,
+                testId: "workshops",
+                partnerType: "workshop",
+                quietActive: true,
+              },
+              {
+                to: "/master-admin/partners",
+                label: "Parts Shops",
+                icon: Package,
+                testId: "parts-shops",
+                partnerType: "parts",
+                quietActive: true,
+              },
+              {
+                to: "/master-admin/partners",
+                label: "Decor Studios",
+                icon: Palette,
+                testId: "decor-studios",
+                partnerType: "decor",
+                quietActive: true,
+              },
+            ]
+          : [],
+      },
+      {
+        id: "pricing",
+        label: "Pricing",
+        icon: Tag,
+        items: superAdmin
+          ? [
+              {
+                to: "/master-admin/service-master",
+                label: "Service Master",
+                icon: Wrench,
+                testId: "service-master",
+              },
+            ]
+          : [],
+      },
+      {
+        id: "commerce",
+        label: "Commerce",
+        icon: ShoppingBag,
+        items: superAdmin
+          ? [
+              {
+                to: "/master-admin/orders",
+                label: "Orders",
+                icon: ShoppingBag,
+                testId: "orders",
+              },
+              {
+                to: "/master-admin/payouts",
+                label: "Payouts",
+                icon: Wallet,
+                testId: "payouts",
+              },
+            ]
+          : [],
+      },
+      {
+        id: "content",
+        label: "Content",
+        icon: Megaphone,
+        items: superAdmin
+          ? [
+              {
+                to: "/master-admin/ad-leads",
+                label: "Ad Leads",
+                icon: Megaphone,
+                testId: "ad-leads",
+              },
+              {
+                to: "/master-admin/stories",
+                label: "Stories Moderation",
+                icon: Images,
+                testId: "stories-moderation",
+              },
+            ]
+          : [],
+      },
+      {
+        id: "system",
+        label: "System",
+        icon: Settings,
+        items: [
+          ...(can(actor, "employee.view")
+            ? [
+                {
+                  to: "/master-admin/employees",
+                  label: "Employees",
+                  icon: Users,
+                  testId: "employees",
+                },
+              ]
+            : []),
+          ...(can(actor, "audit.view")
+            ? [
+                {
+                  to: "/master-admin/audit",
+                  label: "Audit Log",
+                  icon: ScrollText,
+                  testId: "audit-log",
+                },
+              ]
+            : []),
+          ...(superAdmin
+            ? [
+                {
+                  to: "/master-admin/settings",
+                  label: "Settings",
+                  icon: Settings,
+                  testId: "settings",
+                },
+              ]
+            : []),
+        ],
+      },
+    ];
+    return list.filter((group) => group.items.length > 0);
+  }, [actor, superAdmin, openCount, workshopCount, vehiclePending, disputeCount]);
+
+  /* --------------------------------------------------------- global search */
+
+  const trimmed = query.trim().toLowerCase();
+  const hits = useMemo<SearchHit[]>(() => {
+    if (trimmed.length < 2) return [];
+    const out: SearchHit[] = [];
+    const matches = (...values: (string | null | undefined)[]) =>
+      values.some((value) => (value ?? "").toLowerCase().includes(trimmed));
+
+    const cases = visibleCases(actor, ensureAdminDatabase().cases);
+    for (const item of cases) {
+      if (
+        matches(
+          item.customerName,
+          item.mobile,
+          item.id,
+          item.vehicle,
+          item.summary,
+          item.type,
+          item.source,
+        )
+      ) {
+        out.push({
+          key: `case:${item.id}`,
+          kind: "Lead",
+          title: item.customerName,
+          detail: `${item.id} · ${item.type}${item.vehicle ? ` · ${item.vehicle}` : ""}`,
+          caseId: item.id,
+        });
+        if (out.length >= 5) break;
+      }
+    }
+
+    for (const dealer of listDealers()) {
+      if (matches(dealer.showroom, dealer.name, dealer.id, dealer.city, dealer.mobile, dealer.email)) {
+        out.push({
+          key: `dealer:${dealer.id}`,
+          kind: "Partner",
+          title: dealer.showroom || dealer.name,
+          detail: `Dealer · ${dealer.id} · ${dealer.city}`,
+          partnerType: "dealer",
+        });
+        if (out.length >= 8) break;
+      }
+    }
+    for (const partner of listPartners()) {
+      if (
+        matches(partner.business, partner.name, partner.id, partner.city, partner.mobile, partner.email)
+      ) {
+        out.push({
+          key: `partner:${partner.id}`,
+          kind: "Partner",
+          title: partner.business || partner.name,
+          detail: `${partner.type} partner · ${partner.id} · ${partner.city}`,
+          partnerType: partner.type,
+        });
+        if (out.length >= 11) break;
+      }
+    }
+    if (out.length < 11) {
+      for (const profile of listWorkshopProfiles()) {
+        if (matches(profile.name, profile.partnerId, profile.city, profile.trades?.join(" "), profile.skills.join(" "))) {
+          out.push({
+            key: `workshop:${profile.partnerId}`,
+            kind: "Partner",
+            title: profile.name,
+            detail: `Workshop profile · ${profile.partnerId} · ${profile.city}`,
+            partnerType: "workshop",
+          });
+          if (out.length >= 11) break;
+        }
+      }
+    }
+    if (out.length < 12) {
+      for (const enquiry of allWorkshopEnquiries()) {
+        if (matches(enquiry.trackingId, enquiry.customerName, enquiry.vehicleNumber, enquiry.mobile)) {
+          out.push({
+            key: `track:${enquiry.id}`,
+            kind: "Tracking",
+            title: enquiry.trackingId,
+            detail: `${enquiry.customerName} · ${enquiry.vehicle || enquiry.vehicleNumber || "Service"} · ${enquiry.status}`,
+          });
+          if (out.length >= 12) break;
+        }
+      }
+    }
+    return out;
+  }, [trimmed, actor]);
+
+  const workshopPending = workshopCount ?? 0;
+  const disputePending = disputeCount ?? 0;
+  const pendingTotal = workshopPending + vehiclePending + disputePending;
+
+  const cityOptions = city !== "all" && !cities.includes(city) ? [city, ...cities] : cities;
 
   return (
-    <div className="mw-admin mw-admin-shell">
-      <aside className="mw-admin-side">
-        <Link to="/master-admin" className="mw-admin-brand" aria-label="Master control room home">
-          <span className="mw-admin-brandmark">MW</span>
-          <span className="mw-admin-brandtext">
-            <strong>Motor Wallah</strong>
-            <small>Master Control</small>
-          </span>
-        </Link>
+    <AdminCityContext.Provider value={city}>
+      <div
+        className={`mw-admin mw-admin-shell${collapsed ? " is-collapsed" : ""}${
+          mobileOpen ? " is-mobile-open" : ""
+        }`}
+      >
+        {mobileOpen ? (
+          <button
+            type="button"
+            className="mw-admin-side-backdrop"
+            aria-label="Close navigation"
+            onClick={() => setMobileOpen(false)}
+          />
+        ) : null}
 
-        <p className="mw-admin-navlabel">Control room</p>
-        <nav className="mw-admin-nav" aria-label="Control room sections">
-          {nav.map((item) => (
-            <Link
-              key={`${item.to}-${item.label}`}
-              to={item.to}
-              {...(item.search ? { search: item.search } : {})}
-              activeOptions={{ exact: item.exact ?? false }}
-              className="mw-admin-navlink"
-              activeProps={{ className: "mw-admin-navlink is-active", "aria-current": "page" }}
-              inactiveProps={{ className: "mw-admin-navlink" }}
-              data-testid={navTestId(item.label)}
-            >
-              <item.icon size={17} />
-              <span>{item.label}</span>
-              {typeof item.count === "number" ? (
-                <em className="mw-admin-navcount">{item.count}</em>
-              ) : null}
-            </Link>
-          ))}
-        </nav>
-
-        <p className="mw-admin-navlabel">Next phases</p>
-        <ul className="mw-admin-navlocked">
-          {LOCKED.map((item) => (
-            <li key={item.label}>
-              <item.icon size={15} />
-              <span>{item.label}</span>
-              <small>{item.phase}</small>
-            </li>
-          ))}
-        </ul>
-
-        <div className="mw-admin-sidefoot" data-testid="admin-role-foot">
-          <ShieldCheck size={15} />
-          <div>
-            <strong>{sessionRoleLabel(session)}</strong>
-            <span>{ADMIN_SOURCE_LABEL[session.source]}</span>
-          </div>
-        </div>
-      </aside>
-
-      <div className="mw-admin-body">
-        <header className="mw-admin-topbar">
-          <div className="mw-admin-topbar-lead">
-            <span className="mw-admin-topbartag">
-              <Activity size={13} /> Live
+        <aside className="mw-admin-side" id="mw-admin-sidebar">
+          <Link to="/master-admin" className="mw-admin-brand" aria-label="Master control room home">
+            <span className="mw-admin-brandmark">MW</span>
+            <span className="mw-admin-brandtext">
+              <strong>Motor Wallah</strong>
+              <small>Master Control</small>
             </span>
-            <div>
-              <h1 data-testid="admin-page-title">{title}</h1>
-              <p>{subtitle}</p>
-            </div>
-          </div>
-          <div className="mw-admin-topbar-actions">
-            {actions}
-            <div className="mw-admin-user">
-              <span className="mw-admin-avatar" aria-hidden="true">
-                {initials(session.name)}
-              </span>
-              <span className="mw-admin-usertext">
-                <strong>{session.name}</strong>
-                <small data-testid="admin-user-role">{sessionRoleLabel(session)}</small>
-              </span>
-            </div>
-            <button
-              type="button"
-              className="mw-admin-signout"
-              onClick={() => signOutAdmin()}
-              data-testid="admin-signout"
-            >
-              <LogOut size={15} /> Sign out
-            </button>
-          </div>
-        </header>
+          </Link>
 
-        <main className="mw-admin-main">
-          {session.database === "not-staff" ? (
-            <div className="mw-admin-dbwarn" role="status" data-testid="admin-db-warning">
-              <ShieldAlert size={17} />
-              <div>
-                <strong>This browser has no staff database session</strong>
-                <span>
-                  You are signed in to the panel on this device, but Supabase did not accept{" "}
-                  <b>{session.email}</b> as a staff user, so Storage uploads and settings saves will
-                  be refused with a row-level-security error. Banners &amp; Ads and Site Settings
-                  show the database sign-in for exactly this reason.
-                </span>
+          <nav className="mw-admin-nav" aria-label="Control room sections">
+            {groups.map((group) => {
+              const open = openGroups[group.id] !== false;
+              return (
+                <div
+                  key={group.id}
+                  className={`mw-admin-navgroup${open ? " is-open" : ""}`}
+                  data-testid={`admin-group-${group.id}`}
+                >
+                  <button
+                    type="button"
+                    className="mw-admin-navgroup-head"
+                    aria-expanded={open}
+                    onClick={() =>
+                      setOpenGroups((prev) => ({ ...prev, [group.id]: !(prev[group.id] !== false) }))
+                    }
+                  >
+                    <span className="mw-admin-navgroup-title">
+                      <group.icon size={16} />
+                      <span>{group.label}</span>
+                    </span>
+                    <ChevronDown size={14} className="mw-admin-navgroup-chev" />
+                  </button>
+                  <div className="mw-admin-navgroup-panel">
+                    <div className="mw-admin-navgroup-items">
+                      {group.items.map((item) => {
+                        const common = {
+                          to: item.to,
+                          title: item.label,
+                          "data-testid": navTestId(item.testId),
+                          onClick: () => {
+                            if (typeof window !== "undefined" && window.innerWidth <= 1024) {
+                              setMobileOpen(false);
+                            }
+                          },
+                        } as const;
+                        const body = (
+                          <>
+                            <item.icon size={17} />
+                            <span>{item.label}</span>
+                            {typeof item.count === "number" && item.count > 0 ? (
+                              <em
+                                className={`mw-admin-navcount${
+                                  item.countTone === "neutral" ? " is-neutral" : " is-danger"
+                                }`}
+                              >
+                                {item.count > 99 ? "99+" : item.count}
+                              </em>
+                            ) : null}
+                          </>
+                        );
+                        if (item.partnerType) {
+                          return (
+                            <Link
+                              key={`${item.to}-${item.label}`}
+                              {...common}
+                              search={{ type: item.partnerType }}
+                              activeOptions={{ exact: true, includeSearch: true }}
+                              className="mw-admin-navlink"
+                              activeProps={{
+                                className: "mw-admin-navlink is-active",
+                                "aria-current": "page",
+                              }}
+                              inactiveProps={{ className: "mw-admin-navlink" }}
+                            >
+                              {body}
+                            </Link>
+                          );
+                        }
+                        if (item.quietActive) {
+                          return (
+                            <Link
+                              key={`${item.to}-${item.label}`}
+                              {...common}
+                              {...(item.search ? { search: item.search } : {})}
+                              activeOptions={{ exact: item.exact ?? false }}
+                              activeProps={{ className: "mw-admin-navlink" }}
+                              inactiveProps={{ className: "mw-admin-navlink" }}
+                            >
+                              {body}
+                            </Link>
+                          );
+                        }
+                        return (
+                          <Link
+                            key={`${item.to}-${item.label}`}
+                            {...common}
+                            {...(item.search ? { search: item.search } : {})}
+                            activeOptions={{ exact: item.exact ?? false }}
+                            className="mw-admin-navlink"
+                            activeProps={{
+                              className: "mw-admin-navlink is-active",
+                              "aria-current": "page",
+                            }}
+                            inactiveProps={{ className: "mw-admin-navlink" }}
+                          >
+                            {body}
+                          </Link>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </nav>
+
+          <div className="mw-admin-sidefoot" data-testid="admin-role-foot">
+            <ShieldCheck size={15} />
+            <div>
+              <strong>{sessionRoleLabel(session)}</strong>
+              <span>{ADMIN_SOURCE_LABEL[session.source]}</span>
+            </div>
+          </div>
+        </aside>
+
+        <div className="mw-admin-body">
+          <header className="mw-admin-topbar" ref={topbarRef}>
+            <div className="mw-admin-topbar-left">
+              <button
+                type="button"
+                className="mw-admin-iconbtn"
+                onClick={toggleSidebar}
+                aria-label={mobileOpen ? "Close navigation" : "Toggle navigation"}
+                aria-controls="mw-admin-sidebar"
+                aria-expanded={mobileOpen || !collapsed}
+                data-testid="admin-sidebar-toggle"
+              >
+                {mobileOpen ? <X size={19} /> : <Menu size={19} />}
+              </button>
+
+              <label className="mw-admin-city" title="Filter dashboard by city">
+                <MapPin size={15} />
+                <span className="sr-only">City</span>
+                <select
+                  value={city}
+                  onChange={(event) => chooseCity(event.target.value)}
+                  data-testid="admin-city-filter"
+                >
+                  <option value="all">All Cities</option>
+                  {cityOptions.map((name) => (
+                    <option key={name} value={name}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            <div className="mw-admin-globalsearch" ref={searchRef}>
+              <Search size={16} />
+              <input
+                type="search"
+                value={query}
+                onChange={(event) => {
+                  setQuery(event.target.value);
+                  setSearchOpen(true);
+                }}
+                onFocus={() => setSearchOpen(true)}
+                placeholder="Search across admin..."
+                aria-label="Search across admin"
+                data-testid="admin-global-search"
+              />
+              {searchOpen ? (
+                <div className="mw-admin-searchpanel" role="listbox" aria-label="Search results">
+                  {trimmed.length < 2 ? (
+                    <p className="mw-admin-searchhint">
+                      Search leads, partners, orders and tracking IDs. Type at least 2 characters.
+                    </p>
+                  ) : hits.length === 0 ? (
+                    <p className="mw-admin-searchhint">No results for “{query.trim()}”.</p>
+                  ) : (
+                    <ul>
+                      {hits.map((hit) => {
+                        const content = (
+                          <>
+                            <span className="mw-admin-searchkind">{hit.kind}</span>
+                            <span className="mw-admin-searchtext">
+                              <strong>{hit.title}</strong>
+                              <small>{hit.detail}</small>
+                            </span>
+                          </>
+                        );
+                        if (hit.kind === "Lead") {
+                          return (
+                            <li key={hit.key}>
+                              <Link
+                                to="/master-admin/tracker"
+                                search={{ case: hit.caseId }}
+                                onClick={() => {
+                                  setSearchOpen(false);
+                                  setQuery("");
+                                }}
+                              >
+                                {content}
+                              </Link>
+                            </li>
+                          );
+                        }
+                        if (hit.kind === "Partner") {
+                          return (
+                            <li key={hit.key}>
+                              <Link
+                                to="/master-admin/partners"
+                                search={{ type: hit.partnerType }}
+                                onClick={() => {
+                                  setSearchOpen(false);
+                                  setQuery("");
+                                }}
+                              >
+                                {content}
+                              </Link>
+                            </li>
+                          );
+                        }
+                        return (
+                          <li key={hit.key}>
+                            <Link
+                              to="/master-admin/tracker"
+                              onClick={() => {
+                                setSearchOpen(false);
+                                setQuery("");
+                              }}
+                            >
+                              {content}
+                            </Link>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </div>
+              ) : null}
+            </div>
+
+            <div className="mw-admin-topbar-right" data-testid="admin-topbar">
+              <div className="mw-admin-menu-wrap">
+                <button
+                  type="button"
+                  className="mw-admin-iconbtn"
+                  aria-label={`Notifications, ${pendingTotal} pending`}
+                  aria-expanded={menu === "notify"}
+                  onClick={() => setMenu((value) => (value === "notify" ? null : "notify"))}
+                  data-testid="admin-bell"
+                >
+                  <Bell size={18} />
+                  {pendingTotal > 0 ? (
+                    <span className="mw-admin-bellbadge" data-testid="admin-bell-count">
+                      {pendingTotal > 99 ? "99+" : pendingTotal}
+                    </span>
+                  ) : null}
+                </button>
+                {menu === "notify" ? (
+                  <div className="mw-admin-dropdown mw-admin-dropdown--notify">
+                    <p className="mw-admin-dropdown-title">Pending work</p>
+                    <ul className="mw-admin-notifylist">
+                      {superAdmin ? (
+                        <>
+                          <li>
+                            <Link to="/master-admin/verifications" onClick={() => setMenu(null)}>
+                              <ShieldCheck size={15} />
+                              <span>Workshop approvals</span>
+                              <b>{workshopPending}</b>
+                            </Link>
+                          </li>
+                          <li>
+                            <Link to="/master-admin/vehicle-approvals" onClick={() => setMenu(null)}>
+                              <BadgeCheck size={15} />
+                              <span>Vehicle approvals</span>
+                              <b>{vehiclePending}</b>
+                            </Link>
+                          </li>
+                        </>
+                      ) : null}
+                      {can(actor, "audit.view") ? (
+                        <li>
+                          <Link to="/master-admin/disputes" onClick={() => setMenu(null)}>
+                            <ShieldAlert size={15} />
+                            <span>Open disputes</span>
+                            <b>{disputePending}</b>
+                          </Link>
+                        </li>
+                      ) : null}
+                    </ul>
+                    {pendingTotal === 0 ? (
+                      <p className="mw-admin-searchhint">You are all caught up. Nothing is pending.</p>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+
+              <div className="mw-admin-menu-wrap">
+                <button
+                  type="button"
+                  className="mw-admin-profilebtn"
+                  aria-label="Admin profile"
+                  aria-expanded={menu === "profile"}
+                  onClick={() => setMenu((value) => (value === "profile" ? null : "profile"))}
+                  data-testid="admin-profile-button"
+                >
+                  <span className="mw-admin-avatar" aria-hidden="true">
+                    {initials(session.name)}
+                  </span>
+                  <span className="mw-admin-usertext">
+                    <strong>{session.name}</strong>
+                    <small data-testid="admin-user-role">{sessionRoleLabel(session)}</small>
+                  </span>
+                  <ChevronDown size={14} />
+                </button>
+                {menu === "profile" ? (
+                  <div className="mw-admin-dropdown mw-admin-dropdown--profile">
+                    <div className="mw-admin-profilecard">
+                      <span className="mw-admin-avatar" aria-hidden="true">
+                        {initials(session.name)}
+                      </span>
+                      <div>
+                        <strong>{session.name}</strong>
+                        <small>{sessionRoleLabel(session)}</small>
+                        <small>{session.email}</small>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="mw-admin-dropdown-action"
+                      onClick={() => signOutAdmin()}
+                      data-testid="admin-signout"
+                    >
+                      <LogOut size={15} /> Logout
+                    </button>
+                  </div>
+                ) : null}
               </div>
             </div>
-          ) : null}
-          {children}
-        </main>
+          </header>
+
+          <main className="mw-admin-main">
+            {session.database === "not-staff" ? (
+              <div className="mw-admin-dbwarn" role="status" data-testid="admin-db-warning">
+                <ShieldAlert size={17} />
+                <div>
+                  <strong>This browser has no staff database session</strong>
+                  <span>
+                    You are signed in to the panel on this device, but Supabase did not accept{" "}
+                    <b>{session.email}</b> as a staff user, so Storage uploads and settings saves
+                    will be refused with a row-level-security error. Banners &amp; Ads and Site
+                    Settings show the database sign-in for exactly this reason.
+                  </span>
+                </div>
+              </div>
+            ) : null}
+
+            {isOverview ? null : (
+              <div className="mw-admin-pagehead">
+                <div>
+                  <h1 data-testid="admin-page-title">{title}</h1>
+                  <p>{subtitle}</p>
+                </div>
+                {actions ? <div className="mw-admin-pagehead-actions">{actions}</div> : null}
+              </div>
+            )}
+
+            {children}
+          </main>
+        </div>
       </div>
-    </div>
+    </AdminCityContext.Provider>
   );
 }

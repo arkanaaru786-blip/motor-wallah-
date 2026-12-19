@@ -6,7 +6,7 @@ import {
   useNavigate,
   useRouterState,
 } from "@tanstack/react-router";
-import { AdminShell } from "@/components/admin/AdminShell";
+import { ADMIN_APPROVALS_EVENT, AdminShell } from "@/components/admin/AdminShell";
 import { currentAdmin, useAdminSession } from "@/lib/admin-auth";
 import {
   ensureAdminDatabase,
@@ -19,6 +19,7 @@ import {
 import { actorFromSession } from "@/lib/admin-rbac";
 import { ensureAutopilot, listRules, visibleRules } from "@/lib/admin-automation";
 import { DISPUTE_EVENT, openDisputeCount } from "@/lib/workshop-disputes";
+import { listWorkshopProfiles } from "@/lib/workshop-services";
 
 /**
  * Master control room layout.
@@ -48,8 +49,8 @@ export const Route = createFileRoute("/master-admin")({
 
 const HEADINGS: Record<string, { title: string; subtitle: string }> = {
   overview: {
-    title: "Master Dashboard",
-    subtitle: "Live snapshot of revenue, demand and what needs a decision today.",
+    title: "Dashboard",
+    subtitle: "Welcome back! Here's what's happening with Motor Wallah.",
   },
   tracker: {
     title: "Master Tracker",
@@ -117,8 +118,8 @@ const HEADINGS: Record<string, { title: string; subtitle: string }> = {
     subtitle: "Customer photos and clips — approve before they appear on /stories.",
   },
   verifications: {
-    title: "Workshop KYC",
-    subtitle: "Workshop verification queue: pending profiles move to verified before they take jobs.",
+    title: "Workshop Approvals",
+    subtitle: "Workshop onboarding profiles and their verification status in one queue.",
   },
   "work-types": {
     title: "Work Types",
@@ -175,12 +176,16 @@ function MasterAdminLayout() {
   useEffect(() => {
     const refresh = () => setVersion((value) => value + 1);
     window.addEventListener(DISPUTE_EVENT, refresh);
-    return () => window.removeEventListener(DISPUTE_EVENT, refresh);
+    window.addEventListener(ADMIN_APPROVALS_EVENT, refresh);
+    return () => {
+      window.removeEventListener(DISPUTE_EVENT, refresh);
+      window.removeEventListener(ADMIN_APPROVALS_EVENT, refresh);
+    };
   }, []);
 
   const counts = useMemo(() => {
     void version;
-    if (!session) return { open: 0, mine: 0, employees: 0, rules: 0, disputes: 0 };
+    if (!session) return { open: 0, mine: 0, employees: 0, rules: 0, disputes: 0, workshops: 0 };
     const data = ensureAdminDatabase();
     ensureAutopilot();
     const actor = actorFromSession(session);
@@ -191,6 +196,8 @@ function MasterAdminLayout() {
       employees: visibleEmployees(actor, data.employees).length,
       rules: visibleRules(actor, listRules()).filter((rule) => rule.enabled).length,
       disputes: openDisputeCount(),
+      workshops: listWorkshopProfiles().filter((profile) => profile.approvalStatus === "pending")
+        .length,
     };
   }, [session, version]);
 
@@ -215,6 +222,7 @@ function MasterAdminLayout() {
       employeeCount={counts.employees}
       ruleCount={counts.rules}
       disputeCount={counts.disputes}
+      workshopCount={counts.workshops}
     >
       <Outlet />
     </AdminShell>

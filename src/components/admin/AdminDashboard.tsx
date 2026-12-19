@@ -1,382 +1,957 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import {
-  AlertTriangle,
   ArrowUpRight,
   BadgeIndianRupee,
-  CalendarClock,
+  Building2,
+  CalendarDays,
   ClipboardList,
-  Clock3,
-  Layers,
-  ShieldAlert,
+  MessageCircle,
+  Phone,
   ShieldCheck,
-  UserCheck,
-  Users,
+  Star,
+  TrendingDown,
+  TrendingUp,
 } from "lucide-react";
+import type { AdminSession } from "@/lib/admin-auth";
+import { actorFromSession, can, isSuperAdmin } from "@/lib/admin-rbac";
 import {
-  actionRequired,
-  adminKpis,
-  employeeName,
   ensureAdminDatabase,
   inr,
   isOpenStatus,
-  recentAudit,
-  relativeTime,
-  slaFor,
-  statusBreakdown,
+  shortDate,
   subscribeToAdminData,
-  typeBreakdown,
-  visibleAudit,
   visibleCases,
-  visibleEmployees,
-  type AdminEmployee,
   type CrmCase,
 } from "@/lib/admin-crm";
-import { ROLE_LABEL, actorFromSession, scopeLabel, type Actor } from "@/lib/admin-rbac";
-import type { AdminSession } from "@/lib/admin-auth";
+import { ensureDealers, listDealers, subscribeToDealers } from "@/lib/dealers";
+import { ensurePartners, listPartners, subscribeToPartners } from "@/lib/partners";
+import { allWorkshopEnquiries } from "@/lib/workshop-enquiries";
+import { reviewStats } from "@/lib/workshop-reviews";
+import {
+  listWorkshopProfiles,
+  setApprovalStatus,
+  workshopRating,
+  type WorkshopProfile,
+} from "@/lib/workshop-services";
+import {
+  DISPUTE_EVENT,
+  resolveWorkshopDispute,
+  workshopDisputes,
+  type WorkshopDispute,
+} from "@/lib/workshop-disputes";
+import {
+  decideApproval,
+  loadApprovals,
+  type VehicleApproval,
+} from "@/lib/vehicle-approvals";
+import { ADMIN_APPROVALS_EVENT, useAdminCity } from "./AdminShell";
 import { AiAssistant } from "./AiAssistant";
 import { ReliabilityCard } from "./ReliabilityCard";
 
-const toneForPriority = (priority: CrmCase["priority"]) => `is-${priority.toLowerCase()}`;
+type RangeId = "7d" | "30d" | "90d" | "all";
+
+const RANGES: { id: RangeId; label: string; days: number }[] = [
+  { id: "7d", label: "Last 7 Days", days: 7 },
+  { id: "30d", label: "Last 30 Days", days: 30 },
+  { id: "90d", label: "Last 90 Days", days: 90 },
+  { id: "all", label: "All Time", days: 0 },
+];
+
+const DAY = 86_400_000;
+
+const CITY_NAMES = [
+  "Indore",
+  "Bhopal",
+  "Mumbai",
+  "Pune",
+  "Hyderabad",
+  "Delhi",
+  "Bengaluru",
+  "Bangalore",
+  "Jaipur",
+  "Ahmedabad",
+  "Chennai",
+  "Kolkata",
+  "Nagpur",
+  "Surat",
+  "Lucknow",
+  "Chandigarh",
+  "Noida",
+  "Gurugram",
+];
+
+type TopPartner = {
+  key: string;
+  name: string;
+  city: string;
+  rating: number | null;
+  jobs: number;
+  status: string;
+};
+
+type PendingRow =
+  | {
+      key: string;
+      type: "Workshop";
+      title: string;
+      detail: string;
+      submittedBy: string;
+      date: string;
+      profile: WorkshopProfile;
+    }
+  | {
+      key: string;
+      type: "Vehicle";
+      title: string;
+      detail: string;
+      submittedBy: string;
+      date: string;
+      approval: VehicleApproval;
+    }
+  | {
+      key: string;
+      type: "Dispute";
+      title: string;
+      detail: string;
+      submittedBy: string;
+      date: string;
+      dispute: WorkshopDispute;
+    };
+
+function inWindow(iso: string | null | undefined, start: number, end: number): boolean {
+  if (!iso) return false;
+  const time = Date.parse(iso);
+  return Number.isFinite(time) && time >= start && time < end;
+}
+
+function changePct(current: number, previous: number): number {
+  if (previous <= 0) return current > 0 ? 100 : 0;
+  return Math.round(((current - previous) / previous) * 100);
+}
+
+function buildBuckets(
+  entries: { at: string; value?: number }[],
+  start: number,
+  end: number,
+  count = 8,
+): number[] {
+  const buckets = Array.from({ length: count }, () => 0);
+  const span = Math.max(1, end - start);
+  for (const entry of entries) {
+    const time = Date.parse(entry.at);
+    if (!Number.isFinite(time) || time < start || time > end) continue;
+    const index = Math.min(count - 1, Math.max(0, Math.floor(((time - start) / span) * count)));
+    buckets[index] = (buckets[index] ?? 0) + (entry.value ?? 1);
+  }
+  return buckets;
+}
+
+function sparkPoints(values: number[]): string {
+  const max = Math.max(1, ...values);
+  const step = values.length > 1 ? 100 / (values.length - 1) : 100;
+  return values
+    .map((value, index) => {
+      const x = index * step;
+      const y = 28 - (value / max) * 24;
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    })
+    .join(" ");
+}
+
+function cityForCase(item: CrmCase): string {
+  const text = `${item.summary} ${item.vehicle ?? ""}`.toLowerCase();
+  return CITY_NAMES.find((name) => text.includes(name.toLowerCase())) ?? "—";
+}
+
+function Trend({ pct }: { pct: number }) {
+  const dir = pct > 0 ? "up" : pct < 0 ? "down" : "flat";
+  const Icon = dir === "down" ? TrendingDown : TrendingUp;
+  return (
+    <span className={`mw-dash-trend is-${dir}`}>
+      <Icon size={14} aria-hidden="true" />
+      {dir === "flat" ? "0%" : `${pct > 0 ? "+" : ""}${pct}%`}
+    </span>
+  );
+}
+
+function initialsOf(value: string): string {
+  return value
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part.charAt(0).toUpperCase())
+    .join("");
+}
 
 export function AdminDashboard({ session }: { session: AdminSession }) {
   const actor = useMemo(() => actorFromSession(session), [session]);
+  const superAdmin = isSuperAdmin(actor);
+  const city = useAdminCity();
+
   const [tick, setTick] = useState(() => Date.now());
   const [version, setVersion] = useState(0);
+  const [partnerVersion, setPartnerVersion] = useState(0);
+  const [rangeId, setRangeId] = useState<RangeId>("30d");
+  const [vehicleApprovals, setVehicleApprovals] = useState<VehicleApproval[]>([]);
+  const [approvalsLoading, setApprovalsLoading] = useState(true);
+  const [vehicleError, setVehicleError] = useState<string | null>(null);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [flash, setFlash] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     const refresh = () => setVersion((value) => value + 1);
     const unsubscribe = subscribeToAdminData(refresh);
+    window.addEventListener(DISPUTE_EVENT, refresh);
+    window.addEventListener(ADMIN_APPROVALS_EVENT, refresh);
     const timer = window.setInterval(() => setTick(Date.now()), 60_000);
     return () => {
       unsubscribe();
+      window.removeEventListener(DISPUTE_EVENT, refresh);
+      window.removeEventListener(ADMIN_APPROVALS_EVENT, refresh);
       window.clearInterval(timer);
     };
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    void ensureDealers().then(() => {
+      if (active) setPartnerVersion((value) => value + 1);
+    });
+    void ensurePartners().then(() => {
+      if (active) setPartnerVersion((value) => value + 1);
+    });
+    const offDealers = subscribeToDealers(() => setPartnerVersion((value) => value + 1));
+    const offPartners = subscribeToPartners(() => setPartnerVersion((value) => value + 1));
+    return () => {
+      active = false;
+      offDealers();
+      offPartners();
+    };
+  }, []);
+
+  const reloadApprovals = useCallback(async () => {
+    if (!superAdmin) {
+      setVehicleApprovals([]);
+      setApprovalsLoading(false);
+      return;
+    }
+    const result = await loadApprovals();
+    setVehicleApprovals(result.approvals);
+    setVehicleError(result.error);
+    setApprovalsLoading(false);
+  }, [superAdmin]);
+
+  useEffect(() => {
+    void reloadApprovals();
+  }, [reloadApprovals, version]);
+
+  const notify = (message: string) => {
+    setFlash(message);
+    window.setTimeout(() => setFlash((current) => (current === message ? null : current)), 3200);
+  };
 
   const data = useMemo(() => {
     void version;
     return ensureAdminDatabase();
   }, [version]);
 
-  /** Only what this person's role may see — every KPI below is scoped. */
-  const cases = useMemo(() => visibleCases(actor, data.cases), [actor, data.cases]);
-  const employees = useMemo(() => visibleEmployees(actor, data.employees), [actor, data.employees]);
+  const cases = useMemo(() => visibleCases(actor, data.cases), [actor, data]);
 
-  const kpis = useMemo(() => adminKpis(cases, tick), [cases, tick]);
-  const attention = useMemo(() => actionRequired(cases, tick), [cases, tick]);
-  const activity = useMemo(
-    () => recentAudit(visibleAudit(actor, data.audit), 7),
-    [actor, data.audit],
+  const profiles = useMemo(() => {
+    void version;
+    return listWorkshopProfiles();
+  }, [version]);
+
+  const disputes = useMemo(() => {
+    void version;
+    return workshopDisputes();
+  }, [version]);
+
+  const dealers = useMemo(() => {
+    void partnerVersion;
+    return listDealers();
+  }, [partnerVersion]);
+
+  const partners = useMemo(() => {
+    void partnerVersion;
+    return listPartners();
+  }, [partnerVersion]);
+
+  const enquiries = useMemo(() => {
+    void version;
+    void partnerVersion;
+    return allWorkshopEnquiries();
+  }, [version, partnerVersion]);
+
+  /* --------------------------------------------------------------- ranges */
+
+  const range = RANGES.find((item) => item.id === rangeId) ?? RANGES[1]!;
+  const now = Math.max(tick, Date.now());
+  const windowStart = range.days > 0 ? now - range.days * DAY : 0;
+  const prevEnd = range.days > 0 ? windowStart : now - 30 * DAY;
+  const prevStart = range.days > 0 ? windowStart - range.days * DAY : prevEnd - 30 * DAY;
+  const periodStart = range.days > 0 ? windowStart : 0;
+  const sparkStart = range.days > 0 ? windowStart : now - 90 * DAY;
+
+  const matchesCity = (value: string | null | undefined) =>
+    city === "all" || (value ?? "").toLowerCase().includes(city.toLowerCase());
+
+  /* ----------------------------------------------------------------- leads */
+
+  const periodCases = cases.filter((item) => inWindow(item.createdAt, periodStart, now));
+  const leadCur = cases.filter((item) => inWindow(item.createdAt, windowStart, now)).length;
+  const leadPrev = cases.filter((item) => inWindow(item.createdAt, prevStart, prevEnd)).length;
+  const leadSpark = sparkPoints(
+    buildBuckets(
+      periodCases.map((item) => ({ at: item.createdAt })),
+      sparkStart,
+      now,
+    ),
   );
-  const mine = useMemo(
-    () => cases.filter((item) => item.assignedTo === actor.id && isOpenStatus(item.status)),
-    [cases, actor.id],
+
+  const recentLeads = useMemo(
+    () =>
+      [...periodCases]
+        .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+        .slice(0, 6),
+    [periodCases],
   );
-  const pipeline = useMemo(() => statusBreakdown(cases), [cases]);
-  const types = useMemo(() => typeBreakdown(cases), [cases]);
-  const maxStatus = Math.max(1, ...pipeline.map((row) => row.count));
-  const maxType = Math.max(1, ...types.map((row) => row.count));
+
+  /* -------------------------------------------------------------- partners */
+
+  const approvedWorkshops = profiles.filter((profile) => profile.approvalStatus === "approved");
+  const activeWorkshops = approvedWorkshops.filter((profile) => matchesCity(profile.city));
+  const activeDealers = dealers.filter(
+    (dealer) => dealer.status === "Active" && matchesCity(dealer.city),
+  );
+  const activePartners = partners.filter(
+    (partner) => partner.status === "Active" && matchesCity(partner.city),
+  );
+
+  const activeIds = new Set<string>();
+  for (const dealer of activeDealers) activeIds.add(dealer.id);
+  for (const partner of activePartners) activeIds.add(partner.id);
+  for (const profile of activeWorkshops) activeIds.add(profile.partnerId);
+
+  const partnerDates = [
+    ...activeDealers.map((dealer) => ({ at: dealer.createdAt })),
+    ...activePartners.map((partner) => ({ at: partner.createdAt })),
+    ...activeWorkshops.map((profile) => ({ at: profile.updatedAt })),
+  ];
+  const partnerCur = partnerDates.filter((entry) => inWindow(entry.at, windowStart, now)).length;
+  const partnerPrev = partnerDates.filter((entry) =>
+    inWindow(entry.at, prevStart, prevEnd),
+  ).length;
+  const partnerSpark = sparkPoints(buildBuckets(partnerDates, sparkStart, now));
+
+  const topPartners: TopPartner[] = [];
+  for (const profile of activeWorkshops) {
+    const stats = workshopRating(profile.partnerId, enquiries);
+    const reviews = reviewStats(profile.partnerId);
+    const rating = stats.jobs > 0 ? stats.rating : reviews.count > 0 ? reviews.rating : null;
+    topPartners.push({
+      key: `workshop:${profile.partnerId}`,
+      name: profile.name,
+      city: profile.city || "—",
+      rating,
+      jobs: stats.jobs,
+      status: "Active",
+    });
+  }
+  for (const dealer of activeDealers) {
+    topPartners.push({
+      key: `dealer:${dealer.id}`,
+      name: dealer.showroom || dealer.name,
+      city: dealer.city || "—",
+      rating: null,
+      jobs: 0,
+      status: "Active",
+    });
+  }
+  for (const partner of activePartners) {
+    topPartners.push({
+      key: `partner:${partner.id}`,
+      name: partner.business || partner.name,
+      city: partner.city || "—",
+      rating: null,
+      jobs: 0,
+      status: "Active",
+    });
+  }
+  topPartners.sort(
+    (a, b) =>
+      (b.rating ?? -1) - (a.rating ?? -1) ||
+      b.jobs - a.jobs ||
+      a.name.localeCompare(b.name),
+  );
+  const topPartnersList = topPartners.slice(0, 5);
+
+  /* ----------------------------------------------------- pending approvals */
+
+  const pendingRows: PendingRow[] = [];
+  if (superAdmin) {
+    for (const profile of profiles) {
+      if (profile.approvalStatus !== "pending" || !matchesCity(profile.city)) continue;
+      const trades = (profile.trades ?? profile.skills).slice(0, 3).join(", ");
+      pendingRows.push({
+        key: `workshop:${profile.partnerId}`,
+        type: "Workshop",
+        title: profile.name,
+        detail: [profile.vehicleCategory, trades, profile.city].filter(Boolean).join(" · "),
+        submittedBy: "Workshop onboarding",
+        date: profile.updatedAt,
+        profile,
+      });
+    }
+    for (const row of vehicleApprovals) {
+      if (row.status !== "Pending" || !matchesCity(row.city)) continue;
+      pendingRows.push({
+        key: `vehicle:${row.id}`,
+        type: "Vehicle",
+        title: row.vehicleName,
+        detail: [row.city || "—", inr(row.price), `${row.brand} ${row.model}`].join(" · "),
+        submittedBy: row.dealerName || (row.sellerType === "customer" ? "Customer" : "Dealer"),
+        date: row.createdAt,
+        approval: row,
+      });
+    }
+  }
+  if (can(actor, "audit.view")) {
+    for (const dispute of disputes) {
+      if (dispute.status !== "Open") continue;
+      if (city !== "all") {
+        const profile = profiles.find((item) => item.partnerId === dispute.partnerId);
+        if (!profile || !matchesCity(profile.city)) continue;
+      }
+      pendingRows.push({
+        key: `dispute:${dispute.id}`,
+        type: "Dispute",
+        title: `${dispute.workshopName} · ${inr(dispute.amount)}`,
+        detail: `${dispute.trackingId} · ${dispute.reason}`,
+        submittedBy: dispute.customerName,
+        date: dispute.createdAt,
+        dispute,
+      });
+    }
+  }
+  pendingRows.sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
+
+  const pendingDates = pendingRows.map((row) => ({ at: row.date }));
+  const pendingCur = pendingDates.filter((entry) => inWindow(entry.at, windowStart, now)).length;
+  const pendingPrev = pendingDates.filter((entry) =>
+    inWindow(entry.at, prevStart, prevEnd),
+  ).length;
+  const pendingSpark = sparkPoints(buildBuckets(pendingDates, sparkStart, now));
+
+  /* --------------------------------------------------------------- revenue */
+
+  const wonCases = cases.filter((item) => item.status === "Won");
+  const periodWon =
+    range.days > 0 ? wonCases.filter((item) => inWindow(item.updatedAt, windowStart, now)) : wonCases;
+  const revenue = periodWon.reduce((sum, item) => sum + item.value, 0);
+  const revenueCur = wonCases
+    .filter((item) => inWindow(item.updatedAt, windowStart, now))
+    .reduce((sum, item) => sum + item.value, 0);
+  const revenuePrev = wonCases
+    .filter((item) => inWindow(item.updatedAt, prevStart, prevEnd))
+    .reduce((sum, item) => sum + item.value, 0);
+  const revenueSpark = sparkPoints(
+    buildBuckets(
+      wonCases.map((item) => ({ at: item.updatedAt, value: item.value })),
+      sparkStart,
+      now,
+    ),
+  );
+
+  /* ------------------------------------------------------------------- KPIs */
+
+  const kpis = [
+    {
+      key: "leads",
+      label: "Total Leads",
+      icon: ClipboardList,
+      value: String(periodCases.length),
+      trend: changePct(leadCur, leadPrev),
+      spark: leadSpark,
+      sub: `${periodCases.filter((item) => isOpenStatus(item.status)).length} open`,
+      testId: "kpi-leads",
+      tone: "blue",
+    },
+    {
+      key: "partners",
+      label: "Active Partners",
+      icon: Building2,
+      value: String(activeIds.size),
+      trend: changePct(partnerCur, partnerPrev),
+      spark: partnerSpark,
+      sub: `${activeDealers.length + activePartners.length} accounts · ${activeWorkshops.length} workshops`,
+      testId: "kpi-partners",
+      tone: "green",
+    },
+    {
+      key: "approvals",
+      label: "Pending Approvals",
+      icon: ShieldCheck,
+      value: String(pendingRows.length),
+      trend: changePct(pendingCur, pendingPrev),
+      spark: pendingSpark,
+      sub: "Workshops, vehicles and disputes",
+      testId: "kpi-approvals",
+      tone: "amber",
+    },
+    {
+      key: "revenue",
+      label: "Revenue",
+      icon: BadgeIndianRupee,
+      value: inr(revenue),
+      trend: changePct(revenueCur, revenuePrev),
+      spark: revenueSpark,
+      sub: `${periodWon.length} won ${periodWon.length === 1 ? "deal" : "deals"}`,
+      testId: "kpi-revenue",
+      tone: "green",
+    },
+  ];
+
+  /* -------------------------------------------------------------- actions */
+
+  const dispatchApprovals = () => {
+    window.dispatchEvent(new Event(ADMIN_APPROVALS_EVENT));
+  };
+
+  const decideWorkshop = (profile: WorkshopProfile, status: "approved" | "rejected") => {
+    setError(null);
+    const result = setApprovalStatus(profile.partnerId, status);
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+    notify(
+      status === "approved"
+        ? `${profile.name} approved and live. It can now get matching leads.`
+        : `${profile.name} rejected. It will not get leads.`,
+    );
+    setVersion((value) => value + 1);
+    dispatchApprovals();
+  };
+
+  const decideVehicle = async (row: VehicleApproval, status: "Approved" | "Rejected") => {
+    const key = `vehicle:${row.id}`;
+    setBusyKey(key);
+    setError(null);
+    const result = await decideApproval(row.id, status);
+    setBusyKey(null);
+    if (!result.ok) {
+      setError(result.error ?? "Could not update this listing.");
+      return;
+    }
+    setVehicleApprovals((current) =>
+      current.map((item) =>
+        item.id === row.id
+          ? { ...item, status, decidedAt: new Date().toISOString() }
+          : item,
+      ),
+    );
+    notify(
+      status === "Approved"
+        ? `${row.vehicleName} approved and live on the marketplace.`
+        : `${row.vehicleName} rejected.`,
+    );
+    dispatchApprovals();
+  };
+
+  const resolveDispute = (dispute: WorkshopDispute) => {
+    setError(null);
+    const result = resolveWorkshopDispute(
+      dispute.id,
+      session.name,
+      "Resolved from the admin dashboard.",
+    );
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+    notify(`Dispute ${dispute.id} resolved.`);
+    setVersion((value) => value + 1);
+    dispatchApprovals();
+  };
 
   return (
-    <div className="mw-admin-dash" data-testid="admin-dashboard">
-      <section className="mw-admin-bento" aria-label="Key performance indicators">
-        <article className="mw-admin-kpi is-hero">
-          <header>
-            <span className="mw-admin-kpi-icon">
-              <BadgeIndianRupee size={18} />
-            </span>
-            <span className="mw-admin-kpi-label">Total revenue</span>
-          </header>
-          <p className="mw-admin-kpi-value" data-testid="kpi-revenue">
-            {inr(kpis.revenue)}
-          </p>
-          <footer>
-            <span>{kpis.revenueWon} won cases</span>
-            <span className="mw-admin-kpi-sub">Closed-won value in the tracker</span>
-          </footer>
-        </article>
-
-        <article className="mw-admin-kpi">
-          <header>
-            <span className="mw-admin-kpi-icon">
-              <ClipboardList size={18} />
-            </span>
-            <span className="mw-admin-kpi-label">Total leads</span>
-          </header>
-          <p className="mw-admin-kpi-value" data-testid="kpi-leads">
-            {kpis.leads}
-          </p>
-          <footer>
-            <span>{kpis.openCases} open</span>
-            <span className="mw-admin-kpi-sub">Every business line, one queue</span>
-          </footer>
-        </article>
-
-        <article className="mw-admin-kpi">
-          <header>
-            <span className="mw-admin-kpi-icon">
-              <ShieldAlert size={18} />
-            </span>
-            <span className="mw-admin-kpi-label">Pending approvals</span>
-          </header>
-          <p className="mw-admin-kpi-value" data-testid="kpi-approvals">
-            {kpis.pendingApprovals}
-          </p>
-          <footer>
-            <span>{kpis.unassigned} unassigned</span>
-            <span className="mw-admin-kpi-sub">Needs a manager decision</span>
-          </footer>
-        </article>
-
-        <article className="mw-admin-kpi">
-          <header>
-            <span className="mw-admin-kpi-icon">
-              <Users size={18} />
-            </span>
-            <span className="mw-admin-kpi-label">Active users</span>
-          </header>
-          <p className="mw-admin-kpi-value" data-testid="kpi-users">
-            {kpis.activeUsers}
-          </p>
-          <footer>
-            <span>{kpis.wonRate}% win rate</span>
-            <span className="mw-admin-kpi-sub">Customers active in 30 days</span>
-          </footer>
-        </article>
-      </section>
-
-      <section className="mw-admin-scope is-dash" data-testid="dashboard-scope">
-        <span className="mw-admin-scope-icon">
-          <ShieldCheck size={15} />
-        </span>
+    <div className="mw-admin-dash mw-dash" data-testid="admin-dashboard">
+      <header className="mw-admin-pagehead mw-dash-head">
         <div>
-          <strong>{scopeLabel(actor)}</strong>
-          <small>
-            {ROLE_LABEL[actor.role]} · every number on this page is limited to what your role can
-            see.
-          </small>
+          <h1 data-testid="admin-page-title">Dashboard</h1>
+          <p>Welcome back! Here's what's happening with Motor Wallah.</p>
         </div>
-        <Link to="/master-admin/tracker" search={{ scope: "my" }} className="mw-admin-link">
-          My tasks ({mine.length}) <ArrowUpRight size={13} />
-        </Link>
+        <label className="mw-dash-range">
+          <CalendarDays size={15} aria-hidden="true" />
+          <span className="sr-only">Date range</span>
+          <select
+            value={rangeId}
+            onChange={(event) => setRangeId(event.target.value as RangeId)}
+            data-testid="dash-range"
+          >
+            {RANGES.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      </header>
+
+      {flash ? (
+        <p className="mw-admin-flash" role="status">
+          {flash}
+        </p>
+      ) : null}
+      {error ? (
+        <p className="mw-admin-error" role="alert">
+          {error}
+        </p>
+      ) : null}
+
+      <section className="mw-dash-kpis" aria-label="Key performance indicators">
+        {kpis.map((kpi) => (
+          <article key={kpi.key} className={`mw-dash-kpi is-${kpi.tone}`}>
+            <header>
+              <span className="mw-dash-kpi-icon">
+                <kpi.icon size={19} />
+              </span>
+              <span className="mw-dash-kpi-label">{kpi.label}</span>
+            </header>
+            <div className="mw-dash-kpi-main">
+              <p className="mw-dash-kpi-value" data-testid={kpi.testId}>
+                {kpi.value}
+              </p>
+              <svg
+                className="mw-dash-spark"
+                viewBox="0 0 100 32"
+                preserveAspectRatio="none"
+                aria-hidden="true"
+              >
+                <polyline
+                  points={kpi.spark}
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  vectorEffect="non-scaling-stroke"
+                />
+              </svg>
+            </div>
+            <footer>
+              <Trend pct={kpi.trend} />
+              <span className="mw-dash-kpi-sub">{kpi.sub}</span>
+            </footer>
+          </article>
+        ))}
       </section>
 
-      <div className="mw-admin-bento" data-testid="intelligence-row">
+      <div className="mw-dash-grid">
+        <div className="mw-dash-col-main">
+          {/* ---------------------------------------------- recent leads */}
+          <section className="mw-dash-card" aria-labelledby="dash-recent-leads">
+            <header className="mw-dash-card-head">
+              <div>
+                <h2 id="dash-recent-leads">CRM – Recent Leads</h2>
+                <p>Latest leads across every business line.</p>
+              </div>
+              <Link to="/master-admin/tracker" className="mw-admin-link">
+                View All <ArrowUpRight size={14} />
+              </Link>
+            </header>
+
+            {recentLeads.length === 0 ? (
+              <p className="mw-admin-empty">No leads in this date range yet.</p>
+            ) : (
+              <div className="mw-dash-tablewrap">
+                <table className="mw-admin-table mw-dash-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">#</th>
+                      <th scope="col">Name</th>
+                      <th scope="col">Vehicle Interest</th>
+                      <th scope="col">City</th>
+                      <th scope="col">Priority</th>
+                      <th scope="col">Status</th>
+                      <th scope="col">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {recentLeads.map((item, index) => {
+                      const digits = item.mobile.replace(/\D/g, "");
+                      const dialable = item.mobile !== "—" && digits.length >= 10;
+                      const telHref = `tel:${item.mobile}`;
+                      const chatHref = `https://wa.me/${
+                        digits.length === 10 ? `91${digits}` : digits
+                      }`;
+                      return (
+                        <tr key={item.id}>
+                          <td data-label="#" className="mw-dash-index">
+                            {index + 1}
+                          </td>
+                          <td data-label="Name">
+                            <Link
+                              to="/master-admin/tracker"
+                              search={{ case: item.id }}
+                              className="mw-dash-leadname"
+                            >
+                              <strong>{item.customerName}</strong>
+                              <small>
+                                {item.id} · {item.type}
+                              </small>
+                            </Link>
+                          </td>
+                          <td data-label="Vehicle Interest">
+                            <span className="mw-dash-vehicle">{item.vehicle ?? "—"}</span>
+                          </td>
+                          <td data-label="City">{cityForCase(item)}</td>
+                          <td data-label="Priority">
+                            <span className={`mw-dash-chip is-pri-${item.priority.toLowerCase()}`}>
+                              {item.priority}
+                            </span>
+                          </td>
+                          <td data-label="Status">
+                            <span
+                              className={`mw-dash-chip is-status-${item.status
+                                .toLowerCase()
+                                .replace(/\s+/g, "-")}`}
+                            >
+                              {item.status}
+                            </span>
+                          </td>
+                          <td data-label="Action">
+                            <div className="mw-dash-actions">
+                              <a
+                                {...(dialable ? { href: telHref } : {})}
+                                className={`mw-dash-act${dialable ? "" : " is-disabled"}`}
+                                aria-label={`Call ${item.customerName}`}
+                                title={`Call ${item.customerName}`}
+                                data-testid={`lead-call-${item.id}`}
+                                onClick={(event) => {
+                                  if (!dialable) event.preventDefault();
+                                }}
+                              >
+                                <Phone size={15} />
+                              </a>
+                              <a
+                                {...(dialable ? { href: chatHref } : {})}
+                                {...(dialable ? { target: "_blank", rel: "noreferrer" } : {})}
+                                className={`mw-dash-act is-chat${dialable ? "" : " is-disabled"}`}
+                                aria-label={`Chat with ${item.customerName}`}
+                                title={`Chat with ${item.customerName}`}
+                                data-testid={`lead-chat-${item.id}`}
+                                onClick={(event) => {
+                                  if (!dialable) event.preventDefault();
+                                }}
+                              >
+                                <MessageCircle size={15} />
+                              </a>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+
+          {/* ------------------------------------------ pending approvals */}
+          <section className="mw-dash-card" aria-labelledby="dash-pending-approvals">
+            <header className="mw-dash-card-head">
+              <div>
+                <h2 id="dash-pending-approvals">Pending Approvals</h2>
+                <p>Workshops, vehicle listings and disputes waiting for a decision.</p>
+              </div>
+              <Link to="/master-admin/verifications" className="mw-admin-link">
+                View All <ArrowUpRight size={14} />
+              </Link>
+            </header>
+
+            {pendingRows.length === 0 ? (
+              <p className="mw-admin-empty">
+                {superAdmin && approvalsLoading
+                  ? "Loading pending approvals…"
+                  : "Nothing is pending. You are all caught up."}
+              </p>
+            ) : (
+              <div className="mw-dash-tablewrap">
+                <table className="mw-admin-table mw-dash-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">#</th>
+                      <th scope="col">Type</th>
+                      <th scope="col">Details</th>
+                      <th scope="col">Submitted By</th>
+                      <th scope="col">Date</th>
+                      <th scope="col">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {pendingRows.slice(0, 6).map((row, index) => {
+                      const busy = busyKey === row.key;
+                      return (
+                        <tr key={row.key}>
+                          <td data-label="#" className="mw-dash-index">
+                            {index + 1}
+                          </td>
+                          <td data-label="Type">
+                            <span className={`mw-dash-chip is-type-${row.type.toLowerCase()}`}>
+                              {row.type}
+                            </span>
+                          </td>
+                          <td data-label="Details">
+                            <span className="mw-dash-detail">
+                              <strong>{row.title}</strong>
+                              <small>{row.detail}</small>
+                            </span>
+                          </td>
+                          <td data-label="Submitted By">{row.submittedBy}</td>
+                          <td data-label="Date">{shortDate(row.date)}</td>
+                          <td data-label="Action">
+                            <div className="mw-dash-actions">
+                              {row.type === "Workshop" ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    className="mw-dash-btn is-primary"
+                                    disabled={busy}
+                                    onClick={() => decideWorkshop(row.profile, "approved")}
+                                    data-testid={`dash-approve-workshop-${row.profile.partnerId}`}
+                                  >
+                                    Approve
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="mw-dash-btn is-danger"
+                                    disabled={busy}
+                                    onClick={() => decideWorkshop(row.profile, "rejected")}
+                                    data-testid={`dash-reject-workshop-${row.profile.partnerId}`}
+                                  >
+                                    Reject
+                                  </button>
+                                </>
+                              ) : null}
+                              {row.type === "Vehicle" ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    className="mw-dash-btn is-primary"
+                                    disabled={busy}
+                                    onClick={() => void decideVehicle(row.approval, "Approved")}
+                                    data-testid={`dash-approve-vehicle-${row.approval.id}`}
+                                  >
+                                    {busy ? "Saving…" : "Approve"}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="mw-dash-btn is-danger"
+                                    disabled={busy}
+                                    onClick={() => void decideVehicle(row.approval, "Rejected")}
+                                    data-testid={`dash-reject-vehicle-${row.approval.id}`}
+                                  >
+                                    Reject
+                                  </button>
+                                </>
+                              ) : null}
+                              {row.type === "Dispute" ? (
+                                <button
+                                  type="button"
+                                  className="mw-dash-btn is-primary"
+                                  disabled={busy}
+                                  onClick={() => resolveDispute(row.dispute)}
+                                  data-testid={`dash-resolve-dispute-${row.dispute.id}`}
+                                >
+                                  Resolve
+                                </button>
+                              ) : null}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+                {superAdmin && vehicleError ? (
+                  <p className="mw-dash-note">
+                    Vehicle approvals could not be loaded from the database right now.
+                  </p>
+                ) : null}
+              </div>
+            )}
+          </section>
+        </div>
+
+        <div className="mw-dash-col-side">
+          {/* ---------------------------------------------- top partners */}
+          <section className="mw-dash-card" aria-labelledby="dash-top-partners">
+            <header className="mw-dash-card-head">
+              <div>
+                <h2 id="dash-top-partners">Top Partners</h2>
+                <p>Top-rated approved workshops and active partners.</p>
+              </div>
+              <Link to="/master-admin/partners" className="mw-admin-link">
+                View All <ArrowUpRight size={14} />
+              </Link>
+            </header>
+
+            {topPartnersList.length === 0 ? (
+              <p className="mw-admin-empty">No active partners yet.</p>
+            ) : (
+              <ul className="mw-dash-partners">
+                {topPartnersList.map((partner) => (
+                  <li key={partner.key}>
+                    <span className="mw-dash-partner-icon" aria-hidden="true">
+                      {partner.name ? initialsOf(partner.name) : <Building2 size={16} />}
+                    </span>
+                    <div className="mw-dash-partner-main">
+                      <strong>{partner.name}</strong>
+                      <small>{partner.city}</small>
+                    </div>
+                    <div className="mw-dash-partner-stats">
+                      <span className="mw-dash-rating">
+                        <Star size={13} aria-hidden="true" />
+                        {partner.rating !== null ? partner.rating.toFixed(1) : "New"}
+                      </span>
+                      <small>
+                        {partner.jobs} {partner.jobs === 1 ? "job" : "jobs"}
+                      </small>
+                    </div>
+                    <span className="mw-dash-chip is-active">{partner.status}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          {/* ------------------------------------------------ branding card */}
+          <aside className="mw-dash-brand" aria-label="Motor Wallah marketplace">
+            <img
+              src="/images/workshop/cover.jpg"
+              alt="Vehicles at a Motor Wallah partner workshop"
+              className="mw-dash-brand-img"
+              loading="lazy"
+            />
+            <div className="mw-dash-brand-body">
+              <p className="mw-dash-brand-kicker">MOTOR WALLAH</p>
+              <h2>Drive Trust. Drive Quality.</h2>
+              <Link to="/buy" className="mw-dash-brandbtn">
+                Go to Marketplace <ArrowUpRight size={15} />
+              </Link>
+            </div>
+          </aside>
+        </div>
+      </div>
+
+      <div className="mw-admin-bento mw-dash-ops" data-testid="intelligence-row">
         <AiAssistant session={session} />
         <ReliabilityCard session={session} />
       </div>
-
-      <div className="mw-admin-bento mw-admin-bento--lower">
-        <section className="mw-admin-panel mw-admin-span-5" aria-labelledby="action-required">
-          <header className="mw-admin-panel-head">
-            <div>
-              <h2 id="action-required">
-                <AlertTriangle size={16} /> Action required
-              </h2>
-              <p>
-                Overdue and due-soon cases{" "}
-                {actor.role === "super_admin" ? "across every desk" : "on your desk"}.
-              </p>
-            </div>
-            <span className="mw-admin-chip is-danger" data-testid="overdue-count">
-              {kpis.overdue} overdue
-            </span>
-          </header>
-
-          {attention.length === 0 ? (
-            <p className="mw-admin-empty">
-              Nothing overdue. Every open case is inside its SLA window.
-            </p>
-          ) : (
-            <ul className="mw-admin-actionlist" data-testid="action-list">
-              {attention.map((item) => {
-                const sla = slaFor(item, tick);
-                return (
-                  <li key={item.id}>
-                    <div className="mw-admin-actionmain">
-                      <span className="mw-admin-actiontype">{item.type}</span>
-                      <strong>{item.customerName}</strong>
-                      <small>
-                        {item.id} · {employeeName(data.employees, item.assignedTo) ?? "Unassigned"}
-                      </small>
-                    </div>
-                    <div className="mw-admin-actionside">
-                      <span
-                        className={`mw-admin-sla is-${sla.state.toLowerCase().replace(" ", "-")}`}
-                      >
-                        <Clock3 size={12} /> {sla.label}
-                      </span>
-                      <Link
-                        to="/master-admin/tracker"
-                        search={{ case: item.id }}
-                        className="mw-admin-link"
-                      >
-                        Open <ArrowUpRight size={13} />
-                      </Link>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </section>
-
-        <section className="mw-admin-panel mw-admin-span-7" aria-labelledby="recent-activity">
-          <header className="mw-admin-panel-head">
-            <div>
-              <h2 id="recent-activity">
-                <UserCheck size={16} /> Recent activity
-              </h2>
-              <p>Status changes, assignments and notes from the team.</p>
-            </div>
-            <Link to="/master-admin/tracker" className="mw-admin-link">
-              Master Tracker <ArrowUpRight size={13} />
-            </Link>
-          </header>
-
-          {activity.length === 0 ? (
-            <p className="mw-admin-empty">No activity recorded yet.</p>
-          ) : (
-            <ol className="mw-admin-activity" data-testid="activity-feed">
-              {activity.map((entry) => (
-                <li key={entry.id}>
-                  <span className="mw-admin-activity-avatar" aria-hidden="true">
-                    {entry.actorName
-                      .split(/\s+/)
-                      .map((part) => part.charAt(0))
-                      .slice(0, 2)
-                      .join("")}
-                  </span>
-                  <div>
-                    <p>
-                      <strong>{entry.actorName}</strong> {entry.summary}
-                    </p>
-                    <small>
-                      {ROLE_LABEL[entry.actorRole]} ·{" "}
-                      {entry.department ? `${entry.department} · ` : ""}
-                      {relativeTime(entry.at, tick)}
-                    </small>
-                  </div>
-                </li>
-              ))}
-            </ol>
-          )}
-        </section>
-
-        <section className="mw-admin-panel mw-admin-span-4" aria-labelledby="pipeline">
-          <header className="mw-admin-panel-head">
-            <div>
-              <h2 id="pipeline">
-                <Layers size={16} /> Pipeline
-              </h2>
-              <p>Every case by current status.</p>
-            </div>
-          </header>
-          <ul className="mw-admin-bars">
-            {pipeline.map((row) => (
-              <li key={row.status}>
-                <span>{row.status}</span>
-                <span className="mw-admin-bar">
-                  <em
-                    className={isOpenStatus(row.status) ? "is-open" : "is-closed"}
-                    style={{ width: `${Math.max(6, (row.count / maxStatus) * 100)}%` }}
-                  />
-                </span>
-                <b>{row.count}</b>
-              </li>
-            ))}
-          </ul>
-        </section>
-
-        <section className="mw-admin-panel mw-admin-span-8" aria-labelledby="by-type">
-          <header className="mw-admin-panel-head">
-            <div>
-              <h2 id="by-type">
-                <CalendarClock size={16} /> Cases by business line
-              </h2>
-              <p>Where demand is coming from on your desk, {session.name.split(" ")[0]}.</p>
-            </div>
-          </header>
-          <ul className="mw-admin-types" data-testid="type-breakdown">
-            {types.map((row) => (
-              <li key={row.type}>
-                <span className="mw-admin-typetop">
-                  <strong>{row.type}</strong>
-                  <em>{row.count}</em>
-                </span>
-                <span className="mw-admin-bar">
-                  <em className="is-open" style={{ width: `${(row.open / maxType) * 100}%` }} />
-                </span>
-                <small>{row.open} open</small>
-              </li>
-            ))}
-          </ul>
-        </section>
-      </div>
-
-      <EmployeesStrip employees={employees} cases={cases} tick={tick} />
     </div>
-  );
-}
-
-function EmployeesStrip({
-  employees,
-  cases,
-  tick,
-}: {
-  employees: AdminEmployee[];
-  cases: CrmCase[];
-  tick: number;
-}) {
-  return (
-    <section className="mw-admin-panel mw-admin-team" aria-labelledby="team-load">
-      <header className="mw-admin-panel-head">
-        <div>
-          <h2 id="team-load">
-            <Users size={16} /> Desk load
-          </h2>
-          <p>Open cases currently sitting with each teammate.</p>
-        </div>
-      </header>
-      <ul>
-        {employees.map((employee) => {
-          const open = cases.filter(
-            (item) => item.assignedTo === employee.id && isOpenStatus(item.status),
-          );
-          const overdue = open.filter((item) => slaFor(item, tick).state === "Overdue").length;
-          return (
-            <li key={employee.id}>
-              <span className={`mw-admin-priority ${toneForPriority(overdue ? "High" : "Low")}`}>
-                {employee.name
-                  .split(" ")
-                  .map((part) => part.charAt(0))
-                  .join("")}
-              </span>
-              <div>
-                <strong>{employee.name}</strong>
-                <small>
-                  {employee.department} · {ROLE_LABEL[employee.role]}
-                </small>
-              </div>
-              <span className={overdue ? "mw-admin-team-overdue" : "mw-admin-team-ok"}>
-                {open.length} open
-                {overdue ? ` · ${overdue} late` : ""}
-              </span>
-            </li>
-          );
-        })}
-        <li className="is-unassigned">
-          <span className="mw-admin-priority">?</span>
-          <div>
-            <strong>Unassigned</strong>
-            <small>Needs an owner</small>
-          </div>
-          <span className="mw-admin-team-overdue">
-            {cases.filter((item) => !item.assignedTo && isOpenStatus(item.status)).length} open
-          </span>
-        </li>
-      </ul>
-    </section>
   );
 }

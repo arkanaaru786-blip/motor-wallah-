@@ -5,7 +5,21 @@ import { PartnerDirectory } from "@/components/admin/PartnerDirectory";
 import { useAdminSession } from "@/lib/admin-auth";
 import { actorFromSession, can } from "@/lib/admin-rbac";
 
+type PartnerTypeFilter = "all" | "dealer" | "workshop" | "parts" | "decor";
+
+type PartnersSearch = { type?: PartnerTypeFilter | undefined };
+
 export const Route = createFileRoute("/master-admin/partners")({
+  validateSearch: (search: Record<string, unknown>): PartnersSearch => ({
+    type:
+      search["type"] === "dealer" ||
+      search["type"] === "workshop" ||
+      search["type"] === "parts" ||
+      search["type"] === "decor" ||
+      search["type"] === "all"
+        ? (search["type"] as PartnerTypeFilter)
+        : undefined,
+  }),
   head: () => ({
     meta: [
       { title: "Partners | Motor Wallah Master Control" },
@@ -17,6 +31,7 @@ export const Route = createFileRoute("/master-admin/partners")({
 
 function PartnersRoute() {
   const { session } = useAdminSession();
+  const search = Route.useSearch();
   if (!session) return null;
   if (!can(actorFromSession(session), "employee.view")) {
     return (
@@ -26,5 +41,5 @@ function PartnersRoute() {
       />
     );
   }
-  return <PartnerDirectory session={session} />;
+  return <PartnerDirectory session={session} initialFilter={search.type ?? "all"} />;
 }

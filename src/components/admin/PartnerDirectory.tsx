@@ -113,14 +113,24 @@ const EMPTY_FORM = {
  * Plaintext passwords are never stored, so the WhatsApp share is offered for
  * the password just created or reset in this session, not for old accounts.
  */
-export function PartnerDirectory({ session }: { session: AdminSession }) {
+export function PartnerDirectory({
+  session,
+  initialFilter = "all",
+}: {
+  session: AdminSession;
+  initialFilter?: AccountType | "all";
+}) {
   const actor = actorFromSession(session);
   const mayManage = can(actor, "employee.manage");
 
   const [dealers, setDealers] = useState<Dealer[]>([]);
   const [partners, setPartners] = useState<Partner[]>([]);
   const [form, setForm] = useState(EMPTY_FORM);
-  const [filter, setFilter] = useState<AccountType | "all">("all");
+  const [filter, setFilter] = useState<AccountType | "all">(initialFilter);
+
+  useEffect(() => {
+    setFilter(initialFilter);
+  }, [initialFilter]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
