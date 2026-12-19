@@ -46,6 +46,12 @@ import {
 } from "@/lib/admin-auth";
 import { actorFromSession, can, isSuperAdmin } from "@/lib/admin-rbac";
 import { ensureAdminDatabase, visibleCases } from "@/lib/admin-crm";
+import {
+  primeRequestSources,
+  searchRequests,
+  subscribeRequestSources,
+} from "@/lib/admin-requests";
+import { leadTrackingId } from "@/lib/crm-leads";
 import { ensureDealers, listDealers, subscribeToDealers } from "@/lib/dealers";
 import { ensurePartners, listPartners, subscribeToPartners } from "@/lib/partners";
 import { listWorkshopProfiles } from "@/lib/workshop-services";
@@ -93,8 +99,10 @@ type SearchHit =
       title: string;
       detail: string;
       partnerType: "dealer" | "workshop" | "parts" | "decor";
+      query: string;
     }
-  | { key: string; kind: "Tracking"; title: string; detail: string };
+  | { key: string; kind: "Request"; title: string; detail: string; requestId: string }
+  | { key: string; kind: "Tracking"; title: string; detail: string; trackingId: string };
 
 const BASE_CITIES = [
   "Indore",
@@ -119,7 +127,12 @@ const navTestId = (value: string) => `admin-nav-${value}`;
 /** Which sidebar group holds the active route. */
 function groupForPath(pathname: string): string {
   if (pathname === "/master-admin" || pathname === "/master-admin/") return "overview";
-  if (pathname.startsWith("/master-admin/tracker")) return "crm";
+  if (
+    pathname.startsWith("/master-admin/crm") ||
+    pathname.startsWith("/master-admin/tracker")
+  ) {
+    return "crm";
+  }
   if (
     pathname.startsWith("/master-admin/verifications") ||
     pathname.startsWith("/master-admin/vehicle-approvals") ||
@@ -200,6 +213,7 @@ export function AdminShell({
   const [query, setQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [vehiclePending, setVehiclePending] = useState(0);
+  const [requestVersion, setRequestVersion] = useState(0);
 
   const topbarRef = useRef<HTMLDivElement | null>(null);
   const searchRef = useRef<HTMLDivElement | null>(null);
@@ -230,6 +244,13 @@ export function AdminShell({
       offDealers();
       offPartners();
     };
+  }, []);
+
+  /* ---------------------------------------------------- request search cache */
+
+  useEffect(() => {
+    void primeRequestSources();
+    return subscribeRequestSources(() => setRequestVersion((value) => value + 1));
   }, []);
 
   /* --------------------------------------------------- pending vehicle count */
@@ -338,21 +359,19 @@ export function AdminShell({
         icon: Contact,
         items: [
           {
-            to: "/master-admin/tracker",
-            label: "Unified Leads",
-            icon: ClipboardList,
-            testId: "unified-leads",
+            to: "/master-admin/crm",
+            label: "Unified CRM",
+            icon: Contact,
+            testId: "unified-crm",
             ...(typeof openCount === "number" && openCount > 0
               ? { count: openCount, countTone: "neutral" as const }
               : {}),
           },
           {
             to: "/master-admin/tracker",
-            label: "Requests",
-            icon: Inbox,
-            search: { scope: "my" },
-            testId: "requests",
-            quietActive: true,
+            label: "Master Tracker",
+            icon: ClipboardList,
+            testId: "master-tracker",
           },
         ],
       },
@@ -406,35 +425,9 @@ export function AdminShell({
           ? [
               {
                 to: "/master-admin/partners",
-                label: "Dealers",
-                icon: Store,
-                testId: "dealers",
-                partnerType: "dealer",
-                quietActive: true,
-              },
-              {
-                to: "/master-admin/partners",
-                label: "Workshops",
-                icon: Wrench,
-                testId: "workshops",
-                partnerType: "workshop",
-                quietActive: true,
-              },
-              {
-                to: "/master-admin/partners",
-                label: "Parts Shops",
-                icon: Package,
-                testId: "parts-shops",
-                partnerType: "parts",
-                quietActive: true,
-              },
-              {
-                to: "/master-admin/partners",
-                label: "Decor Studios",
-                icon: Palette,
-                testId: "decor-studios",
-                partnerType: "decor",
-                quietActive: true,
+                label: "Partners",
+                icon: Building2,
+                testId: "partners",
               },
             ]
           : [],
@@ -541,18 +534,21 @@ export function AdminShell({
 
   const trimmed = query.trim().toLowerCase();
   const hits = useMemo<SearchHit[]>(() => {
+    void requestVersion;
     if (trimmed.length < 2) return [];
     const out: SearchHit[] = [];
     const matches = (...values: (string | null | undefined)[]) =>
       values.some((value) => (value ?? "").toLowerCase().includes(trimmed));
 
-    const cases = visibleCases(actor, ensureAdminDatabase().cases);
-    for (const item of cases) {
+    // Leads: every case type, including AI Mechanic, with case and tracking IDs.
+    let leadHits = 0;
+    for (const item of visibleCases(actor, ensureAdminDatabase().cases)) {
       if (
         matches(
           item.customerName,
           item.mobile,
           item.id,
+          leadTrackingId(item),
           item.vehicle,
           item.summary,
           item.type,
@@ -566,11 +562,15 @@ export function AdminShell({
           detail: `${item.id} · ${item.type}${item.vehicle ? ` · ${item.vehicle}` : ""}`,
           caseId: item.id,
         });
-        if (out.length >= 5) break;
+        leadHits += 1;
+        if (leadHits >= 5) break;
       }
     }
 
+    // Partners: dealers, workshops, parts shops and decor studios.
+    let partnerHits = 0;
     for (const dealer of listDealers()) {
+      if (partnerHits >= 4) break;
       if (matches(dealer.showroom, dealer.name, dealer.id, dealer.city, dealer.mobile, dealer.email)) {
         out.push({
           key: `dealer:${dealer.id}`,
@@ -578,11 +578,13 @@ export function AdminShell({
           title: dealer.showroom || dealer.name,
           detail: `Dealer · ${dealer.id} · ${dealer.city}`,
           partnerType: "dealer",
+          query: dealer.id,
         });
-        if (out.length >= 8) break;
+        partnerHits += 1;
       }
     }
     for (const partner of listPartners()) {
+      if (partnerHits >= 8) break;
       if (
         matches(partner.business, partner.name, partner.id, partner.city, partner.mobile, partner.email)
       ) {
@@ -592,39 +594,54 @@ export function AdminShell({
           title: partner.business || partner.name,
           detail: `${partner.type} partner · ${partner.id} · ${partner.city}`,
           partnerType: partner.type,
+          query: partner.id,
         });
-        if (out.length >= 11) break;
+        partnerHits += 1;
       }
     }
-    if (out.length < 11) {
-      for (const profile of listWorkshopProfiles()) {
-        if (matches(profile.name, profile.partnerId, profile.city, profile.trades?.join(" "), profile.skills.join(" "))) {
-          out.push({
-            key: `workshop:${profile.partnerId}`,
-            kind: "Partner",
-            title: profile.name,
-            detail: `Workshop profile · ${profile.partnerId} · ${profile.city}`,
-            partnerType: "workshop",
-          });
-          if (out.length >= 11) break;
-        }
+    for (const profile of listWorkshopProfiles()) {
+      if (partnerHits >= 10) break;
+      if (matches(profile.name, profile.partnerId, profile.city, profile.trades?.join(" "), profile.skills.join(" "))) {
+        out.push({
+          key: `workshop:${profile.partnerId}`,
+          kind: "Partner",
+          title: profile.name,
+          detail: `Workshop profile · ${profile.partnerId} · ${profile.city}`,
+          partnerType: "workshop",
+          query: profile.partnerId,
+        });
+        partnerHits += 1;
       }
     }
-    if (out.length < 12) {
-      for (const enquiry of allWorkshopEnquiries()) {
-        if (matches(enquiry.trackingId, enquiry.customerName, enquiry.vehicleNumber, enquiry.mobile)) {
-          out.push({
-            key: `track:${enquiry.id}`,
-            kind: "Tracking",
-            title: enquiry.trackingId,
-            detail: `${enquiry.customerName} · ${enquiry.vehicle || enquiry.vehicleNumber || "Service"} · ${enquiry.status}`,
-          });
-          if (out.length >= 12) break;
-        }
+
+    // Business requests: workshop onboarding, franchise, partners, ads, spins, stories.
+    for (const request of searchRequests(trimmed)) {
+      out.push({
+        key: `request:${request.id}`,
+        kind: "Request",
+        title: request.name,
+        detail: `${request.type} · ${request.sourceId} · ${request.status}`,
+        requestId: request.id,
+      });
+    }
+
+    // Workshop tracking IDs.
+    let trackHits = 0;
+    for (const enquiry of allWorkshopEnquiries()) {
+      if (trackHits >= 3) break;
+      if (matches(enquiry.trackingId, enquiry.customerName, enquiry.vehicleNumber, enquiry.mobile)) {
+        out.push({
+          key: `track:${enquiry.id}`,
+          kind: "Tracking",
+          title: enquiry.trackingId,
+          detail: `${enquiry.customerName} · ${enquiry.vehicle || enquiry.vehicleNumber || "Service"} · ${enquiry.status}`,
+          trackingId: enquiry.trackingId,
+        });
+        trackHits += 1;
       }
     }
     return out;
-  }, [trimmed, actor]);
+  }, [trimmed, actor, requestVersion]);
 
   const workshopPending = workshopCount ?? 0;
   const disputePending = disputeCount ?? 0;
@@ -824,7 +841,7 @@ export function AdminShell({
                 <div className="mw-admin-searchpanel" role="listbox" aria-label="Search results">
                   {trimmed.length < 2 ? (
                     <p className="mw-admin-searchhint">
-                      Search leads, partners, orders and tracking IDs. Type at least 2 characters.
+                      Search leads, partners, requests, tracking IDs and case IDs. Type at least 2 characters.
                     </p>
                   ) : hits.length === 0 ? (
                     <p className="mw-admin-searchhint">No results for “{query.trim()}”.</p>
@@ -844,8 +861,8 @@ export function AdminShell({
                           return (
                             <li key={hit.key}>
                               <Link
-                                to="/master-admin/tracker"
-                                search={{ case: hit.caseId }}
+                                to="/master-admin/crm"
+                                search={{ tab: "leads", lead: hit.caseId }}
                                 onClick={() => {
                                   setSearchOpen(false);
                                   setQuery("");
@@ -861,7 +878,23 @@ export function AdminShell({
                             <li key={hit.key}>
                               <Link
                                 to="/master-admin/partners"
-                                search={{ type: hit.partnerType }}
+                                search={{ type: hit.partnerType, q: hit.query }}
+                                onClick={() => {
+                                  setSearchOpen(false);
+                                  setQuery("");
+                                }}
+                              >
+                                {content}
+                              </Link>
+                            </li>
+                          );
+                        }
+                        if (hit.kind === "Request") {
+                          return (
+                            <li key={hit.key}>
+                              <Link
+                                to="/master-admin/crm"
+                                search={{ tab: "requests", request: hit.requestId }}
                                 onClick={() => {
                                   setSearchOpen(false);
                                   setQuery("");
@@ -875,7 +908,8 @@ export function AdminShell({
                         return (
                           <li key={hit.key}>
                             <Link
-                              to="/master-admin/tracker"
+                              to="/master-admin/crm"
+                              search={{ tab: "leads", q: hit.trackingId }}
                               onClick={() => {
                                 setSearchOpen(false);
                                 setQuery("");

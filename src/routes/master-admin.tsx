@@ -52,6 +52,10 @@ const HEADINGS: Record<string, { title: string; subtitle: string }> = {
     title: "Dashboard",
     subtitle: "Welcome back! Here's what's happening with Motor Wallah.",
   },
+  crm: {
+    title: "Unified CRM",
+    subtitle: "Customer leads and partner requests in one desk, with priority, status and decisions.",
+  },
   tracker: {
     title: "Master Tracker",
     subtitle: "Every business case you can access — one table, one owner, one status.",
@@ -137,6 +141,7 @@ const HEADINGS: Record<string, { title: string; subtitle: string }> = {
 };
 
 function headingFor(pathname: string) {
+  if (pathname.startsWith("/master-admin/crm")) return HEADINGS["crm"]!;
   if (pathname.startsWith("/master-admin/tracker")) return HEADINGS["tracker"]!;
   if (pathname.startsWith("/master-admin/employees")) return HEADINGS["employees"]!;
   if (pathname.startsWith("/master-admin/dealers")) return HEADINGS["dealers"]!;

@@ -305,6 +305,8 @@ export type WorkshopProfile = {
   trades?: string[] | undefined;
   /** Page 4: rate card in rupees for each selected trade. */
   rateCard?: Record<string, number> | undefined;
+  /** Optional note written when an admin rejects this workshop. */
+  rejectionReason?: string | undefined;
   /** Page 5: full address, landmark, state and optional maps link. */
   addressLine?: string | undefined;
   landmark?: string | undefined;
@@ -347,7 +349,14 @@ export function listWorkshopProfiles(): WorkshopProfile[] {
     .filter((row) => row && typeof row.partnerId === "string")
     .map((row) => ({
       ...row,
-      approvalStatus: row.approvalStatus ?? (row.verificationStatus === "verified" ? "approved" : "pending"),
+      // One status flow: an old KYC verification counts as approved.
+      approvalStatus:
+        row.approvalStatus === "approved" || row.approvalStatus === "rejected"
+          ? row.approvalStatus
+          : row.verificationStatus === "verified"
+            ? "approved"
+            : "pending",
+      rejectionReason: typeof row.rejectionReason === "string" ? row.rejectionReason : "",
       areaSqft: typeof row.areaSqft === "number" ? row.areaSqft : 0,
       parkingCapacity: typeof row.parkingCapacity === "number" ? row.parkingCapacity : 0,
       skills: Array.isArray(row.skills) ? row.skills : [],
@@ -427,6 +436,9 @@ export function saveWorkshopProfile(input: WorkshopProfile): { ok: true } | { ok
     // A brand-new registration starts pending; an existing approval is preserved.
     approvalStatus: existing ? existing.approvalStatus : (input.approvalStatus ?? "pending"),
     verificationStatus: existing ? existing.verificationStatus : (input.verificationStatus ?? "pending"),
+    rejectionReason: existing
+      ? (existing.rejectionReason ?? "")
+      : (input.rejectionReason ?? ""),
     updatedAt: new Date().toISOString(),
   };
   const exists = rows.some((row) => row.partnerId === next.partnerId);
@@ -460,6 +472,7 @@ export function setVerificationStatus(
 export function setApprovalStatus(
   partnerId: string,
   status: ApprovalStatus,
+  reason = "",
 ): { ok: true } | { ok: false; error: string } {
   const rows = listWorkshopProfiles();
   const profile = rows.find((row) => row.partnerId === partnerId);
@@ -470,13 +483,17 @@ export function setApprovalStatus(
           ...row,
           approvalStatus: status,
           // Approval also clears KYC, so the workshop goes live at once.
-          verificationStatus: status === "approved" ? "verified" : row.verificationStatus,
+          verificationStatus: status === "approved" ? "verified" : "pending",
+          rejectionReason: status === "rejected" ? reason.trim().slice(0, 300) : "",
           updatedAt: new Date().toISOString(),
         }
       : row,
   );
   if (!replicaWrite(PROFILES_KEY, next)) {
     return { ok: false, error: "Storage is blocked, so the change was not saved." };
+  }
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event("mw-admin-approvals"));
   }
   return { ok: true };
 }

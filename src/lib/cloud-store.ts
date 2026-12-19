@@ -86,6 +86,8 @@ export const CLOUD_COLLECTIONS = [
   "mw_admin_autopilot_seeded_v1",
   "mw_admin_autopilot_marks_v1",
   "mw_admin_reconcile_v1",
+  /** Phase 2: extra partner details captured by the Add Partner form. */
+  "mw_partner_details_v1",
   // Employee dashboard — one collection per desk, never merged
   "mw_desk_sales_v1",
   "mw_desk_workshop_v1",

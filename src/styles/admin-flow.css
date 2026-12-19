@@ -5179,3 +5179,244 @@
   }
 }
 
+
+/* ========================================================================== */
+/*   PHASE 2 — Unified CRM, merged Partners and merged Workshop Approvals.    */
+/*   Scoped under .mw-admin so public pages are untouched.                    */
+/* ========================================================================== */
+
+.mw-admin .mw-crm {
+  display: grid;
+  gap: 18px;
+}
+.mw-admin .mw-crm-kpis {
+  margin-bottom: 0;
+}
+.mw-admin .mw-crm-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.mw-admin .mw-crm-tab {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--adm-line);
+  border-radius: 14px;
+  background: #fff;
+  color: var(--adm-ink);
+  text-align: left;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+.mw-admin .mw-crm-tab:hover {
+  border-color: var(--adm-line-strong);
+  background: #f8fafc;
+}
+.mw-admin .mw-crm-tab.is-active {
+  border-color: var(--adm-blue);
+  background: var(--adm-blue-soft);
+  box-shadow: 0 8px 22px -16px rgba(37, 99, 235, 0.7);
+}
+.mw-admin .mw-crm-tab > svg {
+  flex: none;
+  color: var(--adm-blue);
+}
+.mw-admin .mw-crm-tab > span {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.mw-admin .mw-crm-tab strong {
+  font-size: 0.92rem;
+  font-weight: 700;
+}
+.mw-admin .mw-crm-tab small {
+  font-size: 0.72rem;
+  color: var(--adm-muted);
+}
+
+.mw-admin .mw-crm-source-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin: 0 0 14px;
+  padding: 0 0 2px;
+}
+.mw-admin .mw-crm-source-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 33px;
+  padding: 5px 11px;
+  border: 1px solid var(--adm-line);
+  border-radius: 999px;
+  background: #fff;
+  color: #475569;
+  font-size: 0.74rem;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+.mw-admin .mw-crm-source-tab:hover {
+  border-color: rgba(37, 99, 235, 0.4);
+  color: var(--adm-blue);
+}
+.mw-admin .mw-crm-source-tab.is-active {
+  border-color: var(--adm-blue);
+  background: var(--adm-blue);
+  color: #fff;
+}
+.mw-admin .mw-crm-source-tab em {
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: #64748b;
+  font-size: 0.64rem;
+  font-style: normal;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+}
+.mw-admin .mw-crm-source-tab.is-active em {
+  background: rgba(255, 255, 255, 0.22);
+  color: #fff;
+}
+
+.mw-admin .mw-crm-toolbar {
+  margin-top: 0;
+  box-shadow: none;
+  border: 0;
+  padding: 0;
+  background: transparent;
+}
+.mw-admin .mw-crm-dates {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  margin: 0 0 14px;
+}
+.mw-admin .mw-crm-dates > label {
+  display: grid;
+  gap: 5px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--adm-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.mw-admin .mw-crm-quickstat {
+  margin-left: auto;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: #f8fafc;
+  border: 1px solid var(--adm-line);
+  color: var(--adm-muted);
+  font-size: 0.74rem;
+  align-self: flex-end;
+}
+.mw-admin .mw-crm-quickstat strong {
+  color: var(--adm-ink);
+}
+
+.mw-admin .mw-crm .mw-admin-table tbody tr {
+  cursor: pointer;
+}
+.mw-admin .mw-crm .mw-admin-table tbody tr:hover {
+  background: #f8fafc;
+}
+.mw-admin .mw-crm-request-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.mw-admin .mw-crm-wide {
+  grid-column: 1 / -1;
+}
+.mw-admin .mw-crm-partner-form {
+  align-items: start;
+}
+.mw-admin .mw-crm-otp-field {
+  grid-column: 1 / -1;
+}
+.mw-admin .mw-crm-otp-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.mw-admin .mw-crm-otp-row input {
+  flex: 1 1 140px;
+  min-width: 0;
+}
+.mw-admin .mw-crm-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+.mw-admin .mw-crm-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border: 1px solid var(--adm-line);
+  border-radius: 999px;
+  background: #fff;
+  color: #475569;
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.mw-admin .mw-crm-check.is-on {
+  border-color: var(--adm-blue);
+  background: var(--adm-blue-soft);
+  color: var(--adm-blue-dark);
+}
+.mw-admin .mw-crm-check input {
+  width: 14px;
+  height: 14px;
+  accent-color: var(--adm-blue);
+}
+.mw-admin .mw-crm-rate-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  margin-top: 4px;
+}
+.mw-admin .mw-crm-rate-grid label {
+  display: grid;
+  gap: 4px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--adm-muted);
+}
+.mw-admin .mw-crm-rate-grid input {
+  width: 100%;
+}
+
+@media (max-width: 760px) {
+  .mw-admin .mw-crm-tabs {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .mw-admin .mw-crm-source-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 6px;
+    scrollbar-width: thin;
+  }
+  .mw-admin .mw-crm-quickstat {
+    margin-left: 0;
+  }
+  .mw-admin .mw-crm-dates {
+    align-items: stretch;
+  }
+  .mw-admin .mw-crm-dates > label {
+    flex: 1 1 140px;
+  }
+}

@@ -17,6 +17,7 @@ import { replicaRead, replicaWrite } from "@/lib/cloud-store";
  * audit log. Hiding a button in the UI is never the only defence.
  */
 import { readLeadQueue, type Lead, type LeadType } from "./leads";
+import { listDiagnoses, VEHICLE_TYPE_LABEL, type AiDiagnosis } from "./ai-diagnoses";
 import {
   DEPARTMENTS,
   ROLES,
@@ -110,6 +111,8 @@ export type CrmCase = {
   origin: "imported" | "demo" | "manual";
   /** Stable key so an imported lead is never duplicated. */
   sourceKey: string;
+  /** Customer-facing reference shown in the lead queue, when one exists. */
+  trackingId?: string | null;
 };
 
 export type EmployeeStatus = "Active" | "Disabled";
@@ -816,6 +819,43 @@ function leadToCase(lead: Lead, index: number): CrmCase {
     ],
     origin: "imported",
     sourceKey: `lead:${lead.type}:${createdAt}`,
+    trackingId: reference ?? null,
+  };
+}
+
+/** AI Mechanic submissions become Service leads in the unified CRM. */
+function diagnosisToCase(diagnosis: AiDiagnosis): CrmCase {
+  const createdAt = diagnosis.createdAt || new Date().toISOString();
+  const vehicle = [diagnosis.brand, diagnosis.model].filter(Boolean).join(" ").trim();
+  return {
+    id: `MWC-${diagnosis.id}`,
+    type: "Service",
+    customerName: diagnosis.customerName?.trim() || "AI Mechanic user",
+    mobile: diagnosis.customerMobile?.trim() || "—",
+    email: null,
+    source: "AI Mechanic",
+    status: "New",
+    priority: diagnosis.result.workshopLevel >= 3 ? "High" : "Medium",
+    assignedTo: null,
+    createdAt,
+    updatedAt: createdAt,
+    dueAt: dueFrom(createdAt, "Service"),
+    value: 0,
+    vehicle: `${VEHICLE_TYPE_LABEL[diagnosis.vehicleType] ?? diagnosis.vehicleType} · ${vehicle || "Vehicle"}`,
+    summary: `${diagnosis.result.issue} — ${diagnosis.result.summary}`,
+    approvalRequired: false,
+    notes: [],
+    events: [
+      {
+        id: `evt-${slug(createdAt)}-ai`,
+        at: createdAt,
+        by: "AI Mechanic",
+        label: "Submitted through AI Mechanic",
+      },
+    ],
+    origin: "imported",
+    sourceKey: `ai:${diagnosis.id}`,
+    trackingId: diagnosis.id,
   };
 }
 
@@ -985,6 +1025,14 @@ export function ensureAdminDatabase(): CrmSnapshot {
   let imported = 0;
   for (const [index, lead] of readLeadQueue().entries()) {
     const candidate = leadToCase(lead, index);
+    if (known.has(candidate.sourceKey)) continue;
+    known.add(candidate.sourceKey);
+    cases = [candidate, ...cases];
+    imported += 1;
+  }
+  // AI Mechanic diagnoses are service leads too.
+  for (const diagnosis of listDiagnoses()) {
+    const candidate = diagnosisToCase(diagnosis);
     if (known.has(candidate.sourceKey)) continue;
     known.add(candidate.sourceKey);
     cases = [candidate, ...cases];

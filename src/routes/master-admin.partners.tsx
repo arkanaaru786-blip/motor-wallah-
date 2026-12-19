@@ -6,20 +6,58 @@ import { useAdminSession } from "@/lib/admin-auth";
 import { actorFromSession, can } from "@/lib/admin-rbac";
 
 type PartnerTypeFilter = "all" | "dealer" | "workshop" | "parts" | "decor";
+type PartnerTypeParam = PartnerTypeFilter | "dealers" | "workshops" | "parts-shops" | "decor-studios";
 
-type PartnersSearch = { type?: PartnerTypeFilter | undefined };
+type PartnersSearch = { type?: PartnerTypeParam | undefined; q?: string | undefined };
+
+const KEEP_PARAMS = new Set<string>([
+  "all",
+  "dealer",
+  "dealers",
+  "workshop",
+  "workshops",
+  "parts",
+  "parts-shops",
+  "decor",
+  "decor-studios",
+]);
+
+/** Accept both the old singular values and the new plural tab values. */
+function normalizePartnerType(value: unknown): PartnerTypeFilter | undefined {
+  if (typeof value !== "string") return undefined;
+  switch (value.trim().toLowerCase()) {
+    case "all":
+      return "all";
+    case "dealer":
+    case "dealers":
+      return "dealer";
+    case "workshop":
+    case "workshops":
+      return "workshop";
+    case "parts":
+    case "parts-shop":
+    case "parts-shops":
+      return "parts";
+    case "decor":
+    case "decor-studio":
+    case "decor-studios":
+      return "decor";
+    default:
+      return undefined;
+  }
+}
 
 export const Route = createFileRoute("/master-admin/partners")({
-  validateSearch: (search: Record<string, unknown>): PartnersSearch => ({
-    type:
-      search["type"] === "dealer" ||
-      search["type"] === "workshop" ||
-      search["type"] === "parts" ||
-      search["type"] === "decor" ||
-      search["type"] === "all"
-        ? (search["type"] as PartnerTypeFilter)
-        : undefined,
-  }),
+  validateSearch: (search: Record<string, unknown>): PartnersSearch => {
+    const raw = typeof search["type"] === "string" ? search["type"].trim().toLowerCase() : "";
+    const normalized = normalizePartnerType(raw);
+    return {
+      // Keep the value the visitor typed (e.g. ?type=dealers from the old URL)
+      // when it is a known tab name; otherwise use the normalised tab id.
+      type: normalized ? (KEEP_PARAMS.has(raw) ? (raw as PartnerTypeParam) : normalized) : undefined,
+      q: typeof search["q"] === "string" && search["q"].trim() ? search["q"].trim() : undefined,
+    };
+  },
   head: () => ({
     meta: [
       { title: "Partners | Motor Wallah Master Control" },
@@ -41,5 +79,11 @@ function PartnersRoute() {
       />
     );
   }
-  return <PartnerDirectory session={session} initialFilter={search.type ?? "all"} />;
+  return (
+    <PartnerDirectory
+      session={session}
+      initialFilter={normalizePartnerType(search.type) ?? "all"}
+      initialQuery={search.q ?? ""}
+    />
+  );
 }

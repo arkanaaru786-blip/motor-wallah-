@@ -87,6 +87,7 @@ import { Route as MasterAdminAnalyticsRouteImport } from './routes/master-admin.
 import { Route as MasterAdminAuditRouteImport } from './routes/master-admin.audit'
 import { Route as MasterAdminAutomationRouteImport } from './routes/master-admin.automation'
 import { Route as MasterAdminBannersRouteImport } from './routes/master-admin.banners'
+import { Route as MasterAdminCrmRouteImport } from './routes/master-admin.crm'
 import { Route as MasterAdminCustomersRouteImport } from './routes/master-admin.customers'
 import { Route as MasterAdminDealersRouteImport } from './routes/master-admin.dealers'
 import { Route as MasterAdminDisputesRouteImport } from './routes/master-admin.disputes'
@@ -504,6 +505,11 @@ const MasterAdminBannersRoute = MasterAdminBannersRouteImport.update({
   path: '/banners',
   getParentRoute: () => MasterAdminRoute,
 } as any)
+const MasterAdminCrmRoute = MasterAdminCrmRouteImport.update({
+  id: '/crm',
+  path: '/crm',
+  getParentRoute: () => MasterAdminRoute,
+} as any)
 const MasterAdminCustomersRoute = MasterAdminCustomersRouteImport.update({
   id: '/customers',
   path: '/customers',
@@ -714,6 +720,7 @@ export interface FileRoutesByFullPath {
   '/master-admin/audit': typeof MasterAdminAuditRoute
   '/master-admin/automation': typeof MasterAdminAutomationRoute
   '/master-admin/banners': typeof MasterAdminBannersRoute
+  '/master-admin/crm': typeof MasterAdminCrmRoute
   '/master-admin/customers': typeof MasterAdminCustomersRoute
   '/master-admin/dealers': typeof MasterAdminDealersRoute
   '/master-admin/disputes': typeof MasterAdminDisputesRoute
@@ -819,6 +826,7 @@ export interface FileRoutesByTo {
   '/master-admin/audit': typeof MasterAdminAuditRoute
   '/master-admin/automation': typeof MasterAdminAutomationRoute
   '/master-admin/banners': typeof MasterAdminBannersRoute
+  '/master-admin/crm': typeof MasterAdminCrmRoute
   '/master-admin/customers': typeof MasterAdminCustomersRoute
   '/master-admin/dealers': typeof MasterAdminDealersRoute
   '/master-admin/disputes': typeof MasterAdminDisputesRoute
@@ -926,6 +934,7 @@ export interface FileRoutesById {
   '/master-admin/audit': typeof MasterAdminAuditRoute
   '/master-admin/automation': typeof MasterAdminAutomationRoute
   '/master-admin/banners': typeof MasterAdminBannersRoute
+  '/master-admin/crm': typeof MasterAdminCrmRoute
   '/master-admin/customers': typeof MasterAdminCustomersRoute
   '/master-admin/dealers': typeof MasterAdminDealersRoute
   '/master-admin/disputes': typeof MasterAdminDisputesRoute
@@ -1034,6 +1043,7 @@ export interface FileRouteTypes {
     | '/master-admin/audit'
     | '/master-admin/automation'
     | '/master-admin/banners'
+    | '/master-admin/crm'
     | '/master-admin/customers'
     | '/master-admin/dealers'
     | '/master-admin/disputes'
@@ -1139,6 +1149,7 @@ export interface FileRouteTypes {
     | '/master-admin/audit'
     | '/master-admin/automation'
     | '/master-admin/banners'
+    | '/master-admin/crm'
     | '/master-admin/customers'
     | '/master-admin/dealers'
     | '/master-admin/disputes'
@@ -1245,6 +1256,7 @@ export interface FileRouteTypes {
     | '/master-admin/audit'
     | '/master-admin/automation'
     | '/master-admin/banners'
+    | '/master-admin/crm'
     | '/master-admin/customers'
     | '/master-admin/dealers'
     | '/master-admin/disputes'
@@ -1907,6 +1919,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof MasterAdminBannersRouteImport
       parentRoute: typeof MasterAdminRoute
     }
+    '/master-admin/crm': {
+      id: '/master-admin/crm'
+      path: '/crm'
+      fullPath: '/master-admin/crm'
+      preLoaderRoute: typeof MasterAdminCrmRouteImport
+      parentRoute: typeof MasterAdminRoute
+    }
     '/master-admin/customers': {
       id: '/master-admin/customers'
       path: '/customers'
@@ -2110,6 +2129,7 @@ interface MasterAdminRouteChildren {
   MasterAdminAuditRoute: typeof MasterAdminAuditRoute
   MasterAdminAutomationRoute: typeof MasterAdminAutomationRoute
   MasterAdminBannersRoute: typeof MasterAdminBannersRoute
+  MasterAdminCrmRoute: typeof MasterAdminCrmRoute
   MasterAdminCustomersRoute: typeof MasterAdminCustomersRoute
   MasterAdminDealersRoute: typeof MasterAdminDealersRoute
   MasterAdminDisputesRoute: typeof MasterAdminDisputesRoute
@@ -2136,6 +2156,7 @@ const MasterAdminRouteChildren: MasterAdminRouteChildren = {
   MasterAdminAuditRoute: MasterAdminAuditRoute,
   MasterAdminAutomationRoute: MasterAdminAutomationRoute,
   MasterAdminBannersRoute: MasterAdminBannersRoute,
+  MasterAdminCrmRoute: MasterAdminCrmRoute,
   MasterAdminCustomersRoute: MasterAdminCustomersRoute,
   MasterAdminDealersRoute: MasterAdminDealersRoute,
   MasterAdminDisputesRoute: MasterAdminDisputesRoute,
