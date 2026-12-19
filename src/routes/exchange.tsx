@@ -68,6 +68,7 @@ const isCategoryId = (value: unknown): value is BuyCategoryId =>
 /** Per-category transmission options — every one of the 8 categories covered. */
 const TRANSMISSION_OPTIONS: Record<BuyCategoryId, readonly string[]> = {
   cars: ["Manual", "Automatic"],
+  ev: ["Automatic"],
   bikes: ["Manual", "Automatic"],
   "three-wheelers": ["Manual", "Automatic"],
   scv: ["Manual", "Automatic"],
@@ -87,6 +88,7 @@ const YEARS = Array.from({ length: BUY_YEAR_MAX - BUY_YEAR_MIN + 1 }, (_, i) =>
  */
 const EXCHANGE_BASE_VALUE: Record<BuyCategoryId, number> = {
   cars: 700000,
+  ev: 1200000,
   bikes: 90000,
   "three-wheelers": 180000,
   scv: 400000,

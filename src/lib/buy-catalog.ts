@@ -51,6 +51,13 @@ export const BUY_CATEGORY_LIST: BuyCategory[] = [
     image: carCategoryImage,
   },
   {
+    id: "ev",
+    label: "EV (Electric Vehicle)",
+    singular: "EV",
+    blurb: "Electric cars, scooters & more",
+    image: carCategoryImage,
+  },
+  {
     id: "bikes",
     label: "Bikes",
     singular: "Bike",
@@ -149,6 +156,7 @@ export type BuyListing = {
 };
 
 const CATEGORY_IMAGES: Record<NonCarCategoryId, string> = {
+  ev: carCategoryImage,
   bikes: bikeCategoryImage,
   "three-wheelers": threeWheelerCategoryImage,
   scv: scvCategoryImage,

@@ -61,6 +61,7 @@ const YEARS = Array.from({ length: BUY_YEAR_MAX - BUY_YEAR_MIN + 1 }, (_, i) =>
 
 const TRANSMISSION_OPTIONS: Record<BuyCategoryId, readonly string[]> = {
   cars: ["Manual", "Automatic"],
+  ev: ["Manual", "Automatic"],
   bikes: ["Manual", "Automatic"],
   "three-wheelers": ["Manual", "Automatic"],
   scv: ["Manual", "Automatic"],

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   BadgeCheck,
   Ban,
@@ -59,6 +59,7 @@ import {
 } from "@/lib/workshop-services";
 import { confirmLoginOtp, requestLoginOtp } from "@/lib/otp-client";
 import { IssuedCredentials } from "@/components/admin/IssuedCredentials";
+import { PartnerPerformanceDrawer } from "@/components/admin/PartnerPerformanceDrawer";
 
 type AccountType = "dealer" | PartnerType;
 type TypeFilter = AccountType | "all";
@@ -178,10 +179,14 @@ export function PartnerDirectory({
   session,
   initialFilter = "all",
   initialQuery = "",
+  initialStatus = "all",
+  initialPartnerId = "",
 }: {
   session: AdminSession;
   initialFilter?: TypeFilter;
   initialQuery?: string;
+  initialStatus?: StatusFilter;
+  initialPartnerId?: string;
 }) {
   const actor = actorFromSession(session);
   const mayManage = can(actor, "employee.manage");
@@ -191,7 +196,9 @@ export function PartnerDirectory({
   const [form, setForm] = useState(EMPTY_FORM);
   const [filter, setFilter] = useState<TypeFilter>(initialFilter);
   const [query, setQuery] = useState(initialQuery);
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>(initialStatus);
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const openedInitialPartner = useRef(false);
   const [version, setVersion] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -212,6 +219,10 @@ export function PartnerDirectory({
   useEffect(() => {
     setQuery(initialQuery);
   }, [initialQuery]);
+
+  useEffect(() => {
+    setStatusFilter(initialStatus);
+  }, [initialStatus]);
 
   useEffect(() => {
     void ensureDealers().then(() => setDealers(listDealers()));
@@ -310,6 +321,25 @@ export function PartnerDirectory({
       (a, b) => a.type.localeCompare(b.type) || a.id.localeCompare(b.id),
     );
   }, [dealers, partners, version]);
+
+  useEffect(() => {
+    if (openedInitialPartner.current || !initialPartnerId || rows.length === 0) return;
+    const needle = initialPartnerId.trim().toLowerCase();
+    const match = rows.find(
+      (row) =>
+        row.id.toLowerCase() === needle ||
+        row.key.toLowerCase() === needle ||
+        row.loginId.toLowerCase() === needle,
+    );
+    if (match) {
+      openedInitialPartner.current = true;
+      setSelectedKey(match.key);
+    }
+  }, [initialPartnerId, rows]);
+
+  const selectedRow = selectedKey
+    ? (rows.find((row) => row.key === selectedKey) ?? null)
+    : null;
 
   const typeCounts = useMemo(
     () => ({
@@ -1123,7 +1153,12 @@ export function PartnerDirectory({
               </thead>
               <tbody>
                 {visible.map((row) => (
-                  <tr key={row.key} data-testid={`partner-admin-row-${row.id}`}>
+                  <tr
+                    key={row.key}
+                    data-testid={`partner-admin-row-${row.id}`}
+                    onClick={() => setSelectedKey(row.key)}
+                    style={{ cursor: "pointer" }}
+                  >
                     <td data-label="Partner">
                       <strong>{row.business}</strong>
                       <div className="is-muted">
@@ -1163,7 +1198,10 @@ export function PartnerDirectory({
                       {row.lastLoginAt ? shortDate(row.lastLoginAt) : "Never"}
                     </td>
                     <td data-label="Actions">
-                      <div className="mw-dealer-actions">
+                      <div
+                        className="mw-dealer-actions"
+                        onClick={(event) => event.stopPropagation()}
+                      >
                         <button
                           type="button"
                           className="mw-dealer-btn is-small"
@@ -1256,6 +1294,10 @@ export function PartnerDirectory({
           <MapPin size={12} /> Showing {visible.length} of {rows.length} partner accounts.
         </p>
       </section>
+
+      {selectedRow ? (
+        <PartnerPerformanceDrawer account={selectedRow} onClose={() => setSelectedKey(null)} />
+      ) : null}
     </div>
   );
 }

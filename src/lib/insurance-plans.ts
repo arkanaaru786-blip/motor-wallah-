@@ -120,6 +120,7 @@ export const DISCONTINUED_BRAND_WARNING =
 /** Indicative insured-declared value of a new vehicle, per category. */
 const IDV_BASE: Record<BuyCategoryId, number> = {
   cars: 260000,
+  ev: 1500000,
   bikes: 60000,
   "three-wheelers": 155000,
   scv: 330000,
@@ -132,6 +133,7 @@ const IDV_BASE: Record<BuyCategoryId, number> = {
 /** Statutory third-party premium (sample rates per category). */
 const THIRD_PARTY: Record<BuyCategoryId, number> = {
   cars: 2094,
+  ev: 2900,
   bikes: 1193,
   "three-wheelers": 2373,
   scv: 5900,
@@ -144,6 +146,7 @@ const THIRD_PARTY: Record<BuyCategoryId, number> = {
 /** Own-damage rate applied to the IDV, per category. */
 const OWN_DAMAGE_RATE: Record<BuyCategoryId, number> = {
   cars: 0.021,
+  ev: 0.025,
   bikes: 0.032,
   "three-wheelers": 0.025,
   scv: 0.028,

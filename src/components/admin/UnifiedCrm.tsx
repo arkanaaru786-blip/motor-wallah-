@@ -44,6 +44,7 @@ import {
   decideRequest,
   primeRequestSources,
   subscribeRequestSources,
+  visibleRequests,
   type RequestStatus,
   type RequestType,
   type UnifiedRequest,
@@ -54,7 +55,9 @@ import {
   can,
   canAssignCase,
   canEditCase,
+  DEPARTMENTS,
   type Actor,
+  type Department,
 } from "@/lib/admin-rbac";
 import {
   LEAD_SOURCES,
@@ -128,6 +131,7 @@ export function UnifiedCrm({
   /* --------------------------------------------------------------- leads */
   const [leadQuery, setLeadQuery] = useState(initialQuery);
   const [leadSource, setLeadSource] = useState<LeadSource>("All");
+  const [leadDepartment, setLeadDepartment] = useState<Department | "all" | "Unassigned">("all");
   const [leadPriority, setLeadPriority] =
     useState<(typeof PRIORITY_FILTERS)[number]>("all");
   const [leadStatus, setLeadStatus] = useState<(typeof STATUS_FILTERS)[number]>("all");
@@ -194,8 +198,8 @@ export function UnifiedCrm({
   const permitted = useMemo(() => visibleCases(actor, data.cases), [actor, data.cases]);
   const requests = useMemo(() => {
     void version;
-    return collectRequests(permitted);
-  }, [permitted, version]);
+    return visibleRequests(actor, collectRequests(permitted));
+  }, [actor, permitted, version]);
 
   const leadSources = useMemo(() => {
     const set = new Set(LEAD_SOURCES);
@@ -207,6 +211,14 @@ export function UnifiedCrm({
     const needle = leadQuery.trim().toLowerCase();
     return permitted
       .filter((item) => leadSource === "All" || leadSourceOf(item) === leadSource)
+      .filter((item) => {
+        if (leadDepartment === "all") return true;
+        const owner = item.assignedTo
+          ? data.employees.find((employee) => employee.id === item.assignedTo)
+          : null;
+        if (leadDepartment === "Unassigned") return !owner;
+        return owner?.department === leadDepartment;
+      })
       .filter((item) => leadPriority === "all" || item.priority === leadPriority)
       .filter((item) => leadStatus === "all" || item.status === leadStatus)
       .filter((item) => inDateRange(item.createdAt, leadFrom, leadTo))
@@ -226,7 +238,17 @@ export function UnifiedCrm({
           .includes(needle);
       })
       .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
-  }, [permitted, leadQuery, leadSource, leadPriority, leadStatus, leadFrom, leadTo]);
+  }, [
+    permitted,
+    data.employees,
+    leadQuery,
+    leadSource,
+    leadDepartment,
+    leadPriority,
+    leadStatus,
+    leadFrom,
+    leadTo,
+  ]);
 
   const requestTypes = useMemo(() => {
     const set = new Set<RequestType>(REQUEST_TYPES);
@@ -262,6 +284,7 @@ export function UnifiedCrm({
   const resetLeadFilters = () => {
     setLeadQuery("");
     setLeadSource("All");
+    setLeadDepartment("all");
     setLeadPriority("all");
     setLeadStatus("all");
     setLeadFrom("");
@@ -279,6 +302,7 @@ export function UnifiedCrm({
   const leadFilterCount =
     (leadQuery.trim() ? 1 : 0) +
     (leadSource !== "All" ? 1 : 0) +
+    (leadDepartment !== "all" ? 1 : 0) +
     (leadPriority !== "all" ? 1 : 0) +
     (leadStatus !== "all" ? 1 : 0) +
     (leadFrom ? 1 : 0) +
@@ -378,6 +402,27 @@ export function UnifiedCrm({
               />
             </div>
             <div className="mw-admin-quickfilters">
+              <label className="mw-admin-select">
+                <span className="sr-only">Filter by assigned department</span>
+                <select
+                  value={leadDepartment}
+                  onChange={(event) =>
+                    setLeadDepartment(
+                      event.target.value as Department | "all" | "Unassigned",
+                    )
+                  }
+                  aria-label="Filter by assigned department"
+                  data-testid="crm-lead-filter-department"
+                >
+                  <option value="all">All departments</option>
+                  {DEPARTMENTS.map((department) => (
+                    <option key={department} value={department}>
+                      {department}
+                    </option>
+                  ))}
+                  <option value="Unassigned">Unassigned</option>
+                </select>
+              </label>
               <label className="mw-admin-select">
                 <span className="sr-only">Filter by priority</span>
                 <select

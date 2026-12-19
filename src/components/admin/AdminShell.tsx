@@ -134,6 +134,7 @@ function groupForPath(pathname: string): string {
     return "crm";
   }
   if (
+    pathname.startsWith("/master-admin/approvals-inbox") ||
     pathname.startsWith("/master-admin/verifications") ||
     pathname.startsWith("/master-admin/vehicle-approvals") ||
     pathname.startsWith("/master-admin/disputes")
@@ -380,6 +381,12 @@ export function AdminShell({
         label: "Approvals",
         icon: ShieldCheck,
         items: [
+          {
+            to: "/master-admin/approvals-inbox",
+            label: "Approvals Inbox",
+            icon: Inbox,
+            testId: "approvals-inbox",
+          },
           ...(superAdmin
             ? [
                 {
@@ -615,7 +622,7 @@ export function AdminShell({
     }
 
     // Business requests: workshop onboarding, franchise, partners, ads, spins, stories.
-    for (const request of searchRequests(trimmed)) {
+    for (const request of searchRequests(trimmed, actor)) {
       out.push({
         key: `request:${request.id}`,
         kind: "Request",
@@ -878,7 +885,7 @@ export function AdminShell({
                             <li key={hit.key}>
                               <Link
                                 to="/master-admin/partners"
-                                search={{ type: hit.partnerType, q: hit.query }}
+                                search={{ type: hit.partnerType, q: hit.query, partner: hit.query }}
                                 onClick={() => {
                                   setSearchOpen(false);
                                   setQuery("");

@@ -13,12 +13,14 @@ import {
   Tractor,
   Truck,
   X,
+  Zap,
   ArrowRight,
 } from "lucide-react";
 import { BUY_CATEGORIES, PHONE_HREF, WHATSAPP } from "@/lib/site";
 
 /** One icon per BUY category, in the same order as BUY_CATEGORIES. */
 const CATEGORY_ICONS = {
+  ev: Zap,
   cars: Car,
   bikes: Bike,
   "three-wheelers": CarTaxiFront,

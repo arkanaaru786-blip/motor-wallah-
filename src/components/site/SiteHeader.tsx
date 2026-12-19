@@ -20,6 +20,7 @@ import {
 import { BUY_CATEGORIES, MAIN_NAV, PARTS_NAV_SEARCH } from "@/lib/site";
 import { BrandLogo } from "@/components/site/BrandLogo";
 import { Button } from "@/components/ui/button";
+import { useCustomerSession } from "@/lib/account-store";
 
 const NAV_ICONS: Record<string, typeof ShoppingBag> = {
   Buy: ShoppingBag,
@@ -93,6 +94,8 @@ function NavLink({
  * header above, so no other page changes appearance.
  */
 function BuyPillHeader() {
+  const { signedIn, customer } = useCustomerSession();
+  const customerName = customer?.name?.trim();
   return (
     <header className="mw-buy-nav sticky top-0 z-50 border-b border-border bg-card/95 backdrop-blur-md">
       <div className="mx-auto flex max-w-[1600px] items-center gap-3 px-3 py-2.5 lg:px-8">
@@ -121,7 +124,8 @@ function BuyPillHeader() {
             <Heart className="mb-0.5 h-4 w-4" /> Favorites
           </Link>
           <Link to="/account" aria-label="My account" className="mw-buy-header-action">
-            <UserRound className="mb-0.5 h-4 w-4" /> My Account
+            <UserRound className="mb-0.5 h-4 w-4" />{" "}
+            {signedIn && customerName ? customerName : "My Account"}
           </Link>
           <Button
             asChild
@@ -155,6 +159,8 @@ export function SiteHeader({
   homepage?: boolean;
   pills?: boolean;
 }) {
+  const { signedIn, customer } = useCustomerSession();
+  const customerName = customer?.name?.trim();
   if (pills) return <BuyPillHeader />;
   return (
     <header className="sticky top-0 z-50 border-b border-ink-foreground/10 bg-ink text-ink-foreground">
@@ -218,8 +224,10 @@ export function SiteHeader({
             to="/account"
             aria-label="My account"
             className="flex flex-col items-center text-[0.55rem] text-ink-foreground/70 hover:text-primary"
+            data-testid="site-header-account"
           >
-            <UserRound className="mb-0.5 h-4 w-4" /> My Account
+            <UserRound className="mb-0.5 h-4 w-4" />{" "}
+            {signedIn && customerName ? customerName : "My Account"}
           </Link>
           <Button
             asChild

@@ -84,6 +84,7 @@ import { Route as InternalEvaluationsRouteImport } from './routes/internal.evalu
 import { Route as MasterAdminIndexRouteImport } from './routes/master-admin.index'
 import { Route as MasterAdminAdLeadsRouteImport } from './routes/master-admin.ad-leads'
 import { Route as MasterAdminAnalyticsRouteImport } from './routes/master-admin.analytics'
+import { Route as MasterAdminApprovalsInboxRouteImport } from './routes/master-admin.approvals-inbox'
 import { Route as MasterAdminAuditRouteImport } from './routes/master-admin.audit'
 import { Route as MasterAdminAutomationRouteImport } from './routes/master-admin.automation'
 import { Route as MasterAdminBannersRouteImport } from './routes/master-admin.banners'
@@ -490,6 +491,12 @@ const MasterAdminAnalyticsRoute = MasterAdminAnalyticsRouteImport.update({
   path: '/analytics',
   getParentRoute: () => MasterAdminRoute,
 } as any)
+const MasterAdminApprovalsInboxRoute =
+  MasterAdminApprovalsInboxRouteImport.update({
+    id: '/approvals-inbox',
+    path: '/approvals-inbox',
+    getParentRoute: () => MasterAdminRoute,
+  } as any)
 const MasterAdminAuditRoute = MasterAdminAuditRouteImport.update({
   id: '/audit',
   path: '/audit',
@@ -717,6 +724,7 @@ export interface FileRoutesByFullPath {
   '/internal/evaluations': typeof InternalEvaluationsRoute
   '/master-admin/ad-leads': typeof MasterAdminAdLeadsRoute
   '/master-admin/analytics': typeof MasterAdminAnalyticsRoute
+  '/master-admin/approvals-inbox': typeof MasterAdminApprovalsInboxRoute
   '/master-admin/audit': typeof MasterAdminAuditRoute
   '/master-admin/automation': typeof MasterAdminAutomationRoute
   '/master-admin/banners': typeof MasterAdminBannersRoute
@@ -823,6 +831,7 @@ export interface FileRoutesByTo {
   '/internal/evaluations': typeof InternalEvaluationsRoute
   '/master-admin/ad-leads': typeof MasterAdminAdLeadsRoute
   '/master-admin/analytics': typeof MasterAdminAnalyticsRoute
+  '/master-admin/approvals-inbox': typeof MasterAdminApprovalsInboxRoute
   '/master-admin/audit': typeof MasterAdminAuditRoute
   '/master-admin/automation': typeof MasterAdminAutomationRoute
   '/master-admin/banners': typeof MasterAdminBannersRoute
@@ -931,6 +940,7 @@ export interface FileRoutesById {
   '/internal/evaluations': typeof InternalEvaluationsRoute
   '/master-admin/ad-leads': typeof MasterAdminAdLeadsRoute
   '/master-admin/analytics': typeof MasterAdminAnalyticsRoute
+  '/master-admin/approvals-inbox': typeof MasterAdminApprovalsInboxRoute
   '/master-admin/audit': typeof MasterAdminAuditRoute
   '/master-admin/automation': typeof MasterAdminAutomationRoute
   '/master-admin/banners': typeof MasterAdminBannersRoute
@@ -1040,6 +1050,7 @@ export interface FileRouteTypes {
     | '/internal/evaluations'
     | '/master-admin/ad-leads'
     | '/master-admin/analytics'
+    | '/master-admin/approvals-inbox'
     | '/master-admin/audit'
     | '/master-admin/automation'
     | '/master-admin/banners'
@@ -1146,6 +1157,7 @@ export interface FileRouteTypes {
     | '/internal/evaluations'
     | '/master-admin/ad-leads'
     | '/master-admin/analytics'
+    | '/master-admin/approvals-inbox'
     | '/master-admin/audit'
     | '/master-admin/automation'
     | '/master-admin/banners'
@@ -1253,6 +1265,7 @@ export interface FileRouteTypes {
     | '/internal/evaluations'
     | '/master-admin/ad-leads'
     | '/master-admin/analytics'
+    | '/master-admin/approvals-inbox'
     | '/master-admin/audit'
     | '/master-admin/automation'
     | '/master-admin/banners'
@@ -1898,6 +1911,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof MasterAdminAnalyticsRouteImport
       parentRoute: typeof MasterAdminRoute
     }
+    '/master-admin/approvals-inbox': {
+      id: '/master-admin/approvals-inbox'
+      path: '/approvals-inbox'
+      fullPath: '/master-admin/approvals-inbox'
+      preLoaderRoute: typeof MasterAdminApprovalsInboxRouteImport
+      parentRoute: typeof MasterAdminRoute
+    }
     '/master-admin/audit': {
       id: '/master-admin/audit'
       path: '/audit'
@@ -2126,6 +2146,7 @@ const FranchiseRouteWithChildren = FranchiseRoute._addFileChildren(
 interface MasterAdminRouteChildren {
   MasterAdminAdLeadsRoute: typeof MasterAdminAdLeadsRoute
   MasterAdminAnalyticsRoute: typeof MasterAdminAnalyticsRoute
+  MasterAdminApprovalsInboxRoute: typeof MasterAdminApprovalsInboxRoute
   MasterAdminAuditRoute: typeof MasterAdminAuditRoute
   MasterAdminAutomationRoute: typeof MasterAdminAutomationRoute
   MasterAdminBannersRoute: typeof MasterAdminBannersRoute
@@ -2153,6 +2174,7 @@ interface MasterAdminRouteChildren {
 const MasterAdminRouteChildren: MasterAdminRouteChildren = {
   MasterAdminAdLeadsRoute: MasterAdminAdLeadsRoute,
   MasterAdminAnalyticsRoute: MasterAdminAnalyticsRoute,
+  MasterAdminApprovalsInboxRoute: MasterAdminApprovalsInboxRoute,
   MasterAdminAuditRoute: MasterAdminAuditRoute,
   MasterAdminAutomationRoute: MasterAdminAutomationRoute,
   MasterAdminBannersRoute: MasterAdminBannersRoute,

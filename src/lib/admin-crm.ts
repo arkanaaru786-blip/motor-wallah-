@@ -19,7 +19,6 @@ import { replicaRead, replicaWrite } from "@/lib/cloud-store";
 import { readLeadQueue, type Lead, type LeadType } from "./leads";
 import { listDiagnoses, VEHICLE_TYPE_LABEL, type AiDiagnosis } from "./ai-diagnoses";
 import {
-  DEPARTMENTS,
   ROLES,
   ROLE_LABEL,
   can,
@@ -28,6 +27,7 @@ import {
   canViewCase,
   departmentCovers,
   departmentForCaseType,
+  isDepartment,
   isSuperAdmin,
   type Actor,
   type Department,
@@ -1547,7 +1547,7 @@ function validateEmployee(
   const mobile = normalizeMobile(input.mobile);
   if (!/^[6-9]\d{9}$/.test(mobile)) return "Enter a 10-digit Indian mobile number.";
 
-  if (!DEPARTMENTS.includes(input.department)) return "Choose a department.";
+  if (!isDepartment(input.department)) return "Choose a department.";
   if (!ROLES.includes(input.role)) return "Choose a role.";
   if (input.category && input.category.trim().length > 40) {
     return "Keep the category under 40 characters.";

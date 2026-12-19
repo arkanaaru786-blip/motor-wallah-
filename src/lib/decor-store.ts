@@ -39,6 +39,7 @@ import { AutoRickshawIcon } from "@/components/icons/AutoRickshawIcon";
  */
 export const VEHICLE_DECOR_ICON: Record<string, LucideIcon> = {
   cars: Car,
+  ev: Car,
   taxi: Car,
   bikes: Bike,
   "three-wheelers": AutoRickshawIcon,

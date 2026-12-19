@@ -15,19 +15,17 @@ export function ConsentBanner() {
   if (!visible) return null;
 
   return (
-    <div className="mw-consent" role="dialog" aria-live="polite" aria-label="Privacy and cookie consent">
+    <div className="mw-consent" role="dialog" aria-live="polite" aria-label="Cookie consent">
       <div className="mw-consent-card">
         <div className="mw-consent-icon" aria-hidden="true">
           <Cookie size={18} />
         </div>
         <div className="mw-consent-copy">
           <p className="mw-consent-title">
-            <ShieldCheck size={14} /> Privacy & analytics consent
+            <ShieldCheck size={14} /> Cookies
           </p>
-          <p className="mw-consent-text">
-            We use essential storage and, with your permission, privacy-friendly analytics (GA4 and
-            session events) to understand visits, improve pages, and detect fake leads. You can
-            continue without analytics.
+          <p className="mw-consent-text" data-testid="cookie-consent-text">
+            Hum aapke experience ko behtar banane ke liye cookies use karte hain. Allow karein?
           </p>
         </div>
         <div className="mw-consent-actions">
@@ -38,8 +36,9 @@ export function ConsentBanner() {
               setAnalyticsConsent("denied");
               setVisible(false);
             }}
+            data-testid="cookie-consent-no"
           >
-            Only essential
+            No Thanks
           </button>
           <button
             type="button"
@@ -48,8 +47,9 @@ export function ConsentBanner() {
               setAnalyticsConsent("granted");
               setVisible(false);
             }}
+            data-testid="cookie-consent-allow"
           >
-            Allow analytics
+            Allow
           </button>
         </div>
       </div>

@@ -34,9 +34,17 @@ const FILTERS: { id: StoryStatus | "all"; label: string }[] = [
  * so an approval is visible on the public page immediately. The case table and
  * every other admin panel are untouched.
  */
-export function StoriesModeration() {
+export function StoriesModeration({
+  initialFilter = "pending",
+}: {
+  initialFilter?: StoryStatus | "all";
+} = {}) {
   const [rows, setRows] = useState<Story[]>([]);
-  const [filter, setFilter] = useState<StoryStatus | "all">("pending");
+  const [filter, setFilter] = useState<StoryStatus | "all">(initialFilter);
+
+  useEffect(() => {
+    setFilter(initialFilter);
+  }, [initialFilter]);
   const [note, setNote] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);

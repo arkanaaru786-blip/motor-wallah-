@@ -8,7 +8,7 @@
  */
 import { ensureAdminDatabase, updateCaseStatus, type CrmCase } from "@/lib/admin-crm";
 import { loadAdLeads, setAdLeadStatus, type AdLead } from "@/lib/ad-leads";
-import type { Actor } from "@/lib/admin-rbac";
+import { isSuperAdmin, type Actor, type Department } from "@/lib/admin-rbac";
 import { listDealers, setDealerStatus } from "@/lib/dealers";
 import { getPartnerType, listPartners, setPartnerStatus, type Partner } from "@/lib/partners";
 import {
@@ -393,11 +393,34 @@ export async function decideRequest(
   }
 }
 
+/** Which desk owns each request type. */
+export const REQUEST_DEPARTMENT: Record<RequestType, Department> = {
+  "Workshop Onboarding": "Service",
+  Franchise: "Operations",
+  Dealer: "Sales",
+  "Parts Shop": "Auto Parts",
+  "Decor Partner": "Decor",
+  "Ad Request": "Marketing",
+  "Spin & Win": "Marketing",
+  Stories: "Marketing",
+};
+
+export const requestDepartment = (row: UnifiedRequest): Department =>
+  REQUEST_DEPARTMENT[row.type];
+
+/** Employees only see requests that belong to their department. */
+export function visibleRequests(actor: Actor, rows: UnifiedRequest[]): UnifiedRequest[] {
+  if (isSuperAdmin(actor)) return rows;
+  if (!actor.department) return [];
+  return rows.filter((row) => requestDepartment(row) === actor.department);
+}
+
 /** Global search helper: requests matching a query string. */
-export function searchRequests(query: string): UnifiedRequest[] {
+export function searchRequests(query: string, actor?: Actor): UnifiedRequest[] {
   const needle = query.trim().toLowerCase();
   if (needle.length < 2) return [];
-  return collectRequests()
+  const rows = actor ? visibleRequests(actor, collectRequests()) : collectRequests();
+  return rows
     .filter((row) =>
       [
         row.id,

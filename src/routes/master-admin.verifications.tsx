@@ -21,7 +21,21 @@ import {
   type WorkshopProfile,
 } from "@/lib/workshop-services";
 
+type VerifyStatus = "all" | "pending" | "approved" | "rejected";
+
+type VerifySearch = { status?: VerifyStatus | undefined };
+
+const normalizeVerifyStatus = (value: unknown): VerifyStatus | undefined =>
+  value === "pending" || value === "approved" || value === "rejected" || value === "all"
+    ? value
+    : undefined;
+
 export const Route = createFileRoute("/master-admin/verifications")({
+  validateSearch: (search: Record<string, unknown>): VerifySearch => ({
+    status: normalizeVerifyStatus(
+      typeof search["status"] === "string" ? search["status"].toLowerCase() : undefined,
+    ),
+  }),
   head: () => ({
     meta: [
       { title: "Workshop Approvals | Motor Wallah Master Control" },
@@ -50,13 +64,14 @@ const money = (value: number): string =>
 
 function VerificationsRoute() {
   const { session } = useAdminSession();
+  const search = Route.useSearch();
   const [version, setVersion] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [vehicleFilter, setVehicleFilter] = useState("all");
   const [tradeFilter, setTradeFilter] = useState("all");
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>(search.status ?? "all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState("");
 
@@ -68,6 +83,10 @@ function VerificationsRoute() {
   useEffect(() => {
     setRejectReason("");
   }, [selectedId]);
+
+  useEffect(() => {
+    if (search.status) setStatusFilter(search.status);
+  }, [search.status]);
 
   const allVehicles = useMemo(() => {
     const set = new Set<string>(VEHICLE_CATEGORIES);

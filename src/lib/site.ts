@@ -105,6 +105,7 @@ export const PARTS_NAV_SEARCH: Record<string, { type: "new" | "used" } | undefin
  * link builds `/buy?category=<slug>` from it. No category has its own route.
  */
 export const BUY_CATEGORIES = [
+  { label: "EV", category: "ev", blurb: "Electric cars & scooters" },
   { label: "Cars", category: "cars", blurb: "Hatchbacks, sedans & SUVs" },
   { label: "Bikes", category: "bikes", blurb: "Motorcycles & scooters" },
   { label: "3-Wheelers", category: "three-wheelers", blurb: "Autos & e-rickshaws" },

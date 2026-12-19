@@ -17,10 +17,21 @@ import {
  * Disputes are deliberately separate from the workshop repair status so the
  * team can review the complaint without stopping the customer's job.
  */
-export function WorkshopDisputes({ session }: { session: AdminSession }) {
+export function WorkshopDisputes({
+  session,
+  initialStatus = "All",
+}: {
+  session: AdminSession;
+  initialStatus?: "All" | "Open" | "Resolved";
+}) {
   const actor = useMemo(() => actorFromSession(session), [session]);
   const canResolve = can(actor, "case.update_status");
   const [version, setVersion] = useState(0);
+  const [statusFilter, setStatusFilter] = useState<"All" | "Open" | "Resolved">(initialStatus);
+
+  useEffect(() => {
+    setStatusFilter(initialStatus);
+  }, [initialStatus]);
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(() => Date.now());
@@ -42,6 +53,9 @@ export function WorkshopDisputes({ session }: { session: AdminSession }) {
 
   const open = rows.filter((row) => row.status === "Open");
   const resolved = rows.filter((row) => row.status === "Resolved");
+  const visibleRows = rows.filter(
+    (row) => statusFilter === "All" || row.status === statusFilter,
+  );
   const disputedValue = open.reduce((sum, row) => sum + row.amount, 0);
 
   const resolve = (id: string) => {
@@ -122,16 +136,34 @@ export function WorkshopDisputes({ session }: { session: AdminSession }) {
               Online prepaid payment is mandatory.
             </p>
           </div>
-          <span className="mw-admin-chip is-danger">{open.length} open</span>
+          <div className="mw-admin-inline">
+            <label className="mw-admin-select">
+              <span className="sr-only">Filter disputes by status</span>
+              <select
+                value={statusFilter}
+                onChange={(event) =>
+                  setStatusFilter(event.target.value as "All" | "Open" | "Resolved")
+                }
+                data-testid="disputes-filter-status"
+              >
+                <option value="All">All statuses</option>
+                <option value="Open">Open</option>
+                <option value="Resolved">Resolved</option>
+              </select>
+            </label>
+            <span className="mw-admin-chip is-danger">{open.length} open</span>
+          </div>
         </header>
 
-        {rows.length === 0 ? (
+        {visibleRows.length === 0 ? (
           <p className="mw-admin-empty" data-testid="disputes-empty">
-            No workshop disputes have been reported.
+            {rows.length === 0
+              ? "No workshop disputes have been reported."
+              : `No ${statusFilter === "All" ? "" : statusFilter.toLowerCase()} disputes.`}
           </p>
         ) : (
           <div className="mw-admin-dispute-list">
-            {rows.map((dispute) => (
+            {visibleRows.map((dispute) => (
               <article
                 key={dispute.id}
                 className="mw-admin-dispute"

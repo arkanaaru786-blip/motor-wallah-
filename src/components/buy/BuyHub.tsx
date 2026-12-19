@@ -36,11 +36,11 @@ export function BuyHub({
               <span aria-hidden="true" /> Choose vehicle category
             </p>
             <h2 id="mw-hub-title" className="mw-hub-title">
-              Explore <span>8 categories</span>
+              Explore <span>{BUY_CATEGORY_LIST.length} categories</span>
             </h2>
             <p className="mw-hub-text">
-              Explore 8 categories, find your perfect ride — every card opens its own brand rail,
-              filters and listings.
+              Explore {BUY_CATEGORY_LIST.length} categories, find your perfect ride — every card
+              opens its own brand rail, filters and listings.
             </p>
           </div>
 

@@ -8,7 +8,30 @@ import { actorFromSession, can } from "@/lib/admin-rbac";
 type PartnerTypeFilter = "all" | "dealer" | "workshop" | "parts" | "decor";
 type PartnerTypeParam = PartnerTypeFilter | "dealers" | "workshops" | "parts-shops" | "decor-studios";
 
-type PartnersSearch = { type?: PartnerTypeParam | undefined; q?: string | undefined };
+type PartnerStatusFilter = "all" | "Active" | "Pending" | "Disabled";
+
+type PartnersSearch = {
+  type?: PartnerTypeParam | undefined;
+  q?: string | undefined;
+  status?: PartnerStatusFilter | undefined;
+  partner?: string | undefined;
+};
+
+function normalizePartnerStatus(value: unknown): PartnerStatusFilter | undefined {
+  if (typeof value !== "string") return undefined;
+  switch (value.trim().toLowerCase()) {
+    case "all":
+      return "all";
+    case "active":
+      return "Active";
+    case "pending":
+      return "Pending";
+    case "disabled":
+      return "Disabled";
+    default:
+      return undefined;
+  }
+}
 
 const KEEP_PARAMS = new Set<string>([
   "all",
@@ -56,6 +79,11 @@ export const Route = createFileRoute("/master-admin/partners")({
       // when it is a known tab name; otherwise use the normalised tab id.
       type: normalized ? (KEEP_PARAMS.has(raw) ? (raw as PartnerTypeParam) : normalized) : undefined,
       q: typeof search["q"] === "string" && search["q"].trim() ? search["q"].trim() : undefined,
+      status: normalizePartnerStatus(search["status"]),
+      partner:
+        typeof search["partner"] === "string" && search["partner"].trim()
+          ? search["partner"].trim()
+          : undefined,
     };
   },
   head: () => ({
@@ -84,6 +112,8 @@ function PartnersRoute() {
       session={session}
       initialFilter={normalizePartnerType(search.type) ?? "all"}
       initialQuery={search.q ?? ""}
+      initialStatus={search.status ?? "all"}
+      initialPartnerId={search.partner ?? ""}
     />
   );
 }

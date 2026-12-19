@@ -18,14 +18,24 @@
 import type { CaseType } from "./admin-crm";
 
 export const DEPARTMENTS = [
+  "Sales",
+  "Service",
+  "Auto Parts",
   "Finance",
   "Insurance",
-  "Service",
-  "Sales",
+  "Decor",
+  "Scrap & RTO",
+  "Customer Support",
+  "Marketing",
   "Operations",
-  "IT",
 ] as const;
-export type Department = (typeof DEPARTMENTS)[number];
+/** Old records may still carry IT. It stays readable but is not offered for new staff. */
+export const LEGACY_DEPARTMENTS = ["IT"] as const;
+export type Department = (typeof DEPARTMENTS)[number] | (typeof LEGACY_DEPARTMENTS)[number];
+
+export const isDepartment = (value: unknown): value is Department =>
+  typeof value === "string" &&
+  ([...DEPARTMENTS, ...LEGACY_DEPARTMENTS] as readonly string[]).includes(value);
 
 export const ROLES = ["super_admin", "manager", "executive", "read_only"] as const;
 export type Role = (typeof ROLES)[number];
@@ -50,19 +60,29 @@ export const ROLE_HINT: Record<Role, string> = {
  * Franchise work, and cannot be assigned it either.
  */
 export const DEPARTMENT_CASE_TYPES: Record<Department, CaseType[]> = {
+  Sales: ["Sell", "Exchange", "Test Drive", "Vehicle Enquiry"],
+  Service: ["Service", "Parts Order", "Decor Order"],
+  "Auto Parts": ["Parts Order"],
   Finance: ["Finance"],
   Insurance: ["Insurance"],
-  Service: ["Service", "Parts Order", "Decor Order"],
-  Sales: ["Sell", "Exchange", "Test Drive", "Vehicle Enquiry"],
+  Decor: ["Decor Order"],
+  "Scrap & RTO": ["Scrap"],
+  "Customer Support": ["Vehicle Enquiry", "Service", "Parts Order", "Decor Order"],
+  Marketing: ["Vehicle Enquiry", "Franchise"],
   Operations: ["Franchise", "Scrap"],
   IT: [],
 };
 
 export const DEPARTMENT_HINT: Record<Department, string> = {
+  Sales: "Buy, sell, exchange and test drives",
+  Service: "Workshop and service jobs",
+  "Auto Parts": "Parts orders and auto part enquiries",
   Finance: "Loan files, approvals and disbursal",
   Insurance: "Policy quotes, renewals and claims",
-  Service: "Workshop, parts orders and decor jobs",
-  Sales: "Buy, sell, exchange and test drives",
+  Decor: "Vehicle decor orders and styling jobs",
+  "Scrap & RTO": "Vehicle scrap and RTO paperwork",
+  "Customer Support": "Customer questions, service and order help",
+  Marketing: "Campaigns, ads and customer reach",
   Operations: "Franchise, scrap and partnerships",
   IT: "Systems, access and tooling",
 };
@@ -140,7 +160,21 @@ export type CaseScope = { type: CaseType; assignedTo: string | null };
 
 /** Which desk owns a business line. */
 export function departmentForCaseType(type: CaseType): Department | null {
-  for (const department of DEPARTMENTS) {
+  // Specialised desks win over the wider Service desk for routing labels.
+  const precedence: Department[] = [
+    "Sales",
+    "Auto Parts",
+    "Decor",
+    "Finance",
+    "Insurance",
+    "Scrap & RTO",
+    "Service",
+    "Customer Support",
+    "Marketing",
+    "Operations",
+    "IT",
+  ];
+  for (const department of precedence) {
     if (DEPARTMENT_CASE_TYPES[department].includes(type)) return department;
   }
   return null;

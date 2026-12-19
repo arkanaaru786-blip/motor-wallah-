@@ -115,6 +115,10 @@ export const CATEGORY_LENDERS: Record<FinanceCategoryId, CategoryLenders> = {
     banks: ["hdfc", "icici", "axis", "kotak"],
     nbfc: ["mahindra", "tata-capital", "shriram", "hdb", "iifl"],
   },
+  ev: {
+    banks: ["hdfc", "icici", "axis"],
+    nbfc: ["mahindra", "tata-capital", "shriram", "hdb", "iifl"],
+  },
   bikes: {
     banks: [],
     nbfc: ["hdb", "bajaj", "tvs-credit", "hero-fincorp", "iifl"],

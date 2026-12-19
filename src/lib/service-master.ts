@@ -173,6 +173,7 @@ export function bookingCategoryToServiceCategory(
   switch (id) {
     case "cars":
     case "taxi":
+    case "ev":
       return "Car";
     case "bikes":
       return "Bike";

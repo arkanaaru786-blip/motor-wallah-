@@ -98,6 +98,12 @@ export function EmployeeDirectory({ session }: { session: AdminSession }) {
 
   const employees = useMemo(() => visibleEmployees(actor, data.employees), [actor, data.employees]);
   const mayManage = can(actor, "employee.manage");
+  const departmentChoices = useMemo(() => {
+    const list = new Set<Department>(DEPARTMENTS);
+    for (const item of employees) list.add(item.department);
+    return [...list];
+  }, [employees]);
+
 
   const rows = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -247,7 +253,7 @@ export function EmployeeDirectory({ session }: { session: AdminSession }) {
               data-testid="employee-filter-department"
             >
               <option value="all">All departments</option>
-              {DEPARTMENTS.map((item) => (
+              {departmentChoices.map((item) => (
                 <option key={item} value={item}>
                   {item}
                 </option>
@@ -501,6 +507,9 @@ function EmployeeDrawer({
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) =>
     setForm({ ...form, [key]: value });
 
+  const departmentOptions: Department[] = [...DEPARTMENTS];
+  if (!departmentOptions.includes(form.department)) departmentOptions.push(form.department);
+
   const title =
     mode === "create"
       ? "Add employee"
@@ -627,7 +636,7 @@ function EmployeeDrawer({
                       onChange={(event) => set("department", event.target.value as Department)}
                       data-testid="employee-department"
                     >
-                      {DEPARTMENTS.map((item) => (
+                      {departmentOptions.map((item) => (
                         <option key={item} value={item}>
                           {item}
                         </option>

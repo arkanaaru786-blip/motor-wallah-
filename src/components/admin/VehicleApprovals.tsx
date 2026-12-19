@@ -41,11 +41,21 @@ const CHIP: Record<ApprovalStatus, string> = {
  * site (the BUY catalogue merges approved rows); a rejection keeps it off the
  * site and records the reason.
  */
-export function VehicleApprovalsPanel({ session }: { session: AdminSession }) {
+export function VehicleApprovalsPanel({
+  session,
+  initialFilter = "Pending",
+}: {
+  session: AdminSession;
+  initialFilter?: Filter;
+}) {
   const allowed = isSuperAdmin(actorFromSession(session));
 
   const [approvals, setApprovals] = useState<VehicleApproval[]>([]);
-  const [filter, setFilter] = useState<Filter>("Pending");
+  const [filter, setFilter] = useState<Filter>(initialFilter);
+
+  useEffect(() => {
+    setFilter(initialFilter);
+  }, [initialFilter]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [missing, setMissing] = useState(false);

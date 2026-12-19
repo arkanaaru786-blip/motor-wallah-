@@ -32,6 +32,7 @@ import { activeBanner, useBanners } from "@/lib/banners";
 import { FEATURED_BRANDS } from "@/lib/brand-directory";
 import { approvedStories, type Story } from "@/lib/stories";
 import { useShortlist } from "@/lib/shortlist";
+import { useCustomerSession } from "@/lib/account-store";
 import { HOME_POPULAR_LISTINGS, lakhLabel, type BuyListing } from "@/lib/buy-catalog";
 import { allWorkshopEnquiries } from "@/lib/workshop-enquiries";
 import {
@@ -72,6 +73,8 @@ const NAV = [
 ] as const;
 
 export function HomeHeader() {
+  const { signedIn, customer } = useCustomerSession();
+  const customerName = customer?.name?.trim();
   return (
     <div className="mwh-header" role="banner">
       <div className="home-container">
@@ -97,10 +100,27 @@ export function HomeHeader() {
             <SmartSearch placeholder="Search for cars, bikes, trucks..." />
           </div>
 
-          <Link to="/login" className="mwh-auth" aria-label="Login or sign up">
-            <UserRound size={16} aria-hidden="true" />
-            <span>Login / Signup</span>
-          </Link>
+          {signedIn && customerName ? (
+            <Link
+              to="/account"
+              className="mwh-auth"
+              aria-label={`Welcome, ${customerName}`}
+              data-testid="header-customer-name"
+            >
+              <UserRound size={16} aria-hidden="true" />
+              <span>Welcome, {customerName}</span>
+            </Link>
+          ) : (
+            <Link
+              to="/login"
+              className="mwh-auth"
+              aria-label="Login or sign up"
+              data-testid="header-login-link"
+            >
+              <UserRound size={16} aria-hidden="true" />
+              <span>Login / Signup</span>
+            </Link>
+          )}
         </div>
 
         <nav className="mwh-nav" aria-label="Homepage navigation">

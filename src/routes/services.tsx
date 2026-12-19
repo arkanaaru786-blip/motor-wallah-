@@ -158,6 +158,17 @@ const CAR_SERVICES = [
   "Detailing & Car Spa",
 ] as const;
 
+const EV_SERVICES = [
+  "Battery Health Check & Repair",
+  "Motor & Controller Repair (EV)",
+  "Charging Port & Cable Repair",
+  "Brakes & Tyres (EV)",
+  "Coolant & Thermal System Check",
+  "Electrical & Software Diagnostics",
+  "General Service (EV)",
+  "Denting & Painting",
+] as const;
+
 const BIKE_SERVICES = [
   "General Service",
   "Engine Tuning & Overhauling",
@@ -199,6 +210,7 @@ const TRACTOR_SERVICES = [
 
 const SERVICE_TYPES: Record<BuyCategoryId, readonly string[]> = {
   cars: CAR_SERVICES,
+  ev: EV_SERVICES,
   bikes: BIKE_SERVICES,
   "three-wheelers": THREE_WHEELER_SERVICES,
   scv: COMMERCIAL_SERVICES,

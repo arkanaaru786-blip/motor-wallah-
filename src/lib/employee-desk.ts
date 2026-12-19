@@ -59,8 +59,13 @@ export const DESK_LABEL: Record<DeskKey, string> = {
 export const DEPARTMENT_CATEGORIES: Record<Department, string[]> = {
   Sales: ["Car Sales", "Bike Sales", "Truck & Commercial", "Used Vehicle Sales"],
   Service: ["Car Workshop", "Bike Workshop", "Parts & Decor", "Body Shop"],
+  "Auto Parts": ["Parts Counter", "Wholesale"],
   Finance: ["Vehicle Loans", "Commercial Finance"],
   Insurance: ["Motor Insurance", "Claims"],
+  Decor: ["Car Decor", "Bike Styling"],
+  "Scrap & RTO": ["Scrap Yard", "RTO Paperwork"],
+  "Customer Support": ["Calls", "WhatsApp", "Escalations"],
+  Marketing: ["Campaigns", "Social Media"],
   Operations: ["Franchise", "Scrap & Exchange"],
   IT: ["Systems"],
 };
@@ -101,6 +106,9 @@ export function deskForEmployee(
       return "insurance";
     case "Service":
       return /parts|decor/i.test(category ?? "") ? "parts" : "workshop";
+    case "Auto Parts":
+    case "Decor":
+      return "parts";
     default:
       return null;
   }

@@ -7,7 +7,7 @@
 import { DEMO_CONTENT_ENABLED } from "@/lib/production";
 
 export type CategoryId =
-  "bikes" | "three-wheelers" | "scv" | "trucks" | "buses" | "tractors" | "taxi";
+  "ev" | "bikes" | "three-wheelers" | "scv" | "trucks" | "buses" | "tractors" | "taxi";
 
 type Entry = [model: string, startYear: number, endYear: number];
 const NOW = 2026;
@@ -23,6 +23,51 @@ export type CategoryDef = {
 };
 
 export const CATEGORIES: CategoryDef[] = [
+  {
+    id: "ev",
+    title: "EV (Electric Vehicle)",
+    singular: "EV",
+    to: "/buy?category=ev",
+    blurb: "Electric cars, scooters and three-wheelers.",
+    fuels: ["Electric"],
+    catalog: {
+      "Tata Motors (EV)": [
+        ["Nexon EV", 2020, NOW],
+        ["Tiago EV", 2023, NOW],
+        ["Punch EV", 2024, NOW],
+        ["Tigor EV", 2021, NOW],
+      ],
+      "MG (EV)": [
+        ["ZS EV", 2020, NOW],
+        ["Comet EV", 2023, NOW],
+        ["Windsor EV", 2024, NOW],
+      ],
+      "Mahindra (EV)": [
+        ["XUV400 EV", 2023, NOW],
+        ["BE 6", 2025, NOW],
+        ["XEV 9e", 2025, NOW],
+      ],
+      "BYD (EV)": [
+        ["Atto 3", 2022, NOW],
+        ["eMAX 7", 2024, NOW],
+        ["Seal", 2024, NOW],
+      ],
+      "Ola Electric (EV)": [
+        ["S1 Pro", 2021, NOW],
+        ["S1 Air", 2023, NOW],
+        ["Roadster X", 2025, NOW],
+      ],
+      "Ather (EV)": [
+        ["450X", 2020, NOW],
+        ["Rizta", 2024, NOW],
+      ],
+      "TVS (EV)": [
+        ["iQube", 2020, NOW],
+        ["Orbiter", 2025, NOW],
+      ],
+      "Bajaj (EV)": [["Chetak", 2020, NOW]],
+    },
+  },
   {
     id: "bikes",
     title: "Bikes",
@@ -326,7 +371,7 @@ const LOCS = ["Indore", "Bhopal", "Ujjain", "Dewas"];
 const ELECTRIC_MODEL = /(\be-?city|treo|chetak|rickshaw|\bs1\b|s1 pro|s1 air|xpres|electric|\bev\b)/i;
 
 const fuelFor = (categoryId: CategoryId, model: string, index: number): string => {
-  if (ELECTRIC_MODEL.test(model)) return "Electric";
+  if (categoryId === "ev" || ELECTRIC_MODEL.test(model)) return "Electric";
   switch (categoryId) {
     case "bikes":
       return "Petrol";
@@ -346,6 +391,7 @@ const fuelFor = (categoryId: CategoryId, model: string, index: number): string =
 };
 const OWN = ["First Owner", "Second Owner"];
 const BASE_PRICE: Record<CategoryId, number> = {
+  ev: 9.5,
   bikes: 0.6,
   "three-wheelers": 1.6,
   scv: 3.8,
@@ -373,7 +419,7 @@ export const CATEGORY_LISTINGS: CategoryListing[] = DEMO_CONTENT_ENABLED
       model: e[0],
       year,
       price: Math.round(BASE_PRICE[c.id] * (1 + ((i * 37) % 60) / 100) * 100) / 100,
-      kilometres: (c.id === "bikes" ? 4000 : 18000) * (i + 1),
+      kilometres: (c.id === "bikes" ? 4000 : c.id === "ev" ? 12000 : 18000) * (i + 1),
       fuel: fuelFor(c.id, e[0], i),
       location: LOCS[i % LOCS.length]!,
       ownership: OWN[i % 2]!,

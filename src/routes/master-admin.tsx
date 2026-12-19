@@ -97,6 +97,10 @@ const HEADINGS: Record<string, { title: string; subtitle: string }> = {
     title: "Orders",
     subtitle: "Every auto parts and decor order, with payment and fulfilment in one table.",
   },
+  "approvals-inbox": {
+    title: "Approvals Inbox",
+    subtitle: "Every pending approval and open dispute in one place, with one-click links to each queue.",
+  },
   "vehicle-approvals": {
     title: "Vehicle Approvals",
     subtitle: "Review dealer submissions before they go live on the public marketplace.",
@@ -158,6 +162,7 @@ function headingFor(pathname: string) {
   if (pathname.startsWith("/master-admin/ad-leads")) return HEADINGS["ad-leads"]!;
   if (pathname.startsWith("/master-admin/payouts")) return HEADINGS["payouts"]!;
   if (pathname.startsWith("/master-admin/stories")) return HEADINGS["stories"]!;
+  if (pathname.startsWith("/master-admin/approvals-inbox")) return HEADINGS["approvals-inbox"]!;
   if (pathname.startsWith("/master-admin/verifications")) return HEADINGS["verifications"]!;
   if (pathname.startsWith("/master-admin/work-types")) return HEADINGS["work-types"]!;
   if (pathname.startsWith("/master-admin/service-master")) return HEADINGS["service-master"]!;
