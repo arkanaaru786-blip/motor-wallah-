@@ -144,6 +144,61 @@
   background: var(--primary);
   color: oklch(1 0 0);
 }
+.mwh-auth-menu {
+  position: relative;
+  flex-shrink: 0;
+}
+.mwh-auth-menu > summary {
+  list-style: none;
+  cursor: pointer;
+}
+.mwh-auth-menu > summary::-webkit-details-marker {
+  display: none;
+}
+.mwh-auth-chev {
+  transition: transform 0.2s ease;
+}
+.mwh-auth-menu[open] .mwh-auth-chev {
+  transform: rotate(180deg);
+}
+.mwh-auth-dropdown {
+  position: absolute;
+  z-index: 60;
+  right: 0;
+  top: calc(100% + 8px);
+  display: grid;
+  gap: 2px;
+  min-width: 184px;
+  padding: 8px;
+  border-radius: 12px;
+  border: 1px solid var(--mwh-line);
+  background: color-mix(in oklab, var(--background) 95%, transparent);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+  box-shadow: var(--mwh-shadow);
+}
+.mwh-auth-dropdown a,
+.mwh-auth-dropdown button {
+  display: block;
+  width: 100%;
+  padding: 9px 11px;
+  border-radius: 8px;
+  background: transparent;
+  text-align: left;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--foreground);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.mwh-auth-dropdown a:hover,
+.mwh-auth-dropdown button:hover {
+  background: color-mix(in oklab, var(--primary) 9%, transparent);
+  color: var(--primary);
+}
+.mwh-auth-dropdown .mwh-auth-danger {
+  color: var(--primary);
+}
 .mwh-nav {
   display: flex;
   flex-wrap: wrap;
@@ -854,6 +909,28 @@
   font-size: 11.5px;
   color: var(--muted-foreground);
 }
+.mwh-ad--cta {
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  height: 80px;
+  min-height: 80px;
+  padding: 0 18px;
+  font-size: 13.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--primary);
+  text-decoration: none;
+  transition:
+    border-color 0.2s ease,
+    transform 0.2s ease,
+    box-shadow 0.2s ease;
+}
+.mwh-ad--cta:hover {
+  border-color: color-mix(in oklab, var(--primary) 55%, transparent);
+  transform: translateY(-2px);
+}
 
 /* --- Service ranking ----------------------------------------------------- */
 .mwh-rank-grid {
@@ -1134,12 +1211,93 @@
   }
 }
 
+@media (max-width: 359px) {
+  .mwh-header-row > a[aria-label="Motor Wallah home"] span {
+    display: none;
+  }
+}
+
 @media (max-width: 640px) {
+  .mwh-header-row {
+    flex-wrap: wrap;
+    gap: 8px 10px;
+    padding-block: 8px 6px;
+  }
+  .mwh-header-row > a[aria-label="Motor Wallah home"] {
+    order: 2;
+    gap: 6px;
+  }
+  .mwh-header-row > a[aria-label="Motor Wallah home"] img {
+    height: 30px;
+  }
+  .mwh-header-row > a[aria-label="Motor Wallah home"] span {
+    font-size: 15px;
+    white-space: nowrap;
+  }
+  .mwh-menu {
+    order: 1;
+  }
+  .mwh-loc {
+    order: 3;
+    margin-left: auto;
+  }
+  .mwh-loc > summary {
+    padding: 8px 10px;
+    font-size: 12px;
+  }
+  .mwh-auth-menu,
+  .mwh-header-row > .mwh-auth {
+    order: 4;
+  }
+  .mwh-search {
+    order: 5;
+    flex: 1 0 100%;
+    width: 100%;
+    max-width: none;
+    margin: 0;
+  }
   .mwh-auth span {
     display: none;
   }
   .mwh-auth {
     padding: 10px;
+  }
+  .mwh-auth-chev {
+    display: none;
+  }
+  .mwh-hero {
+    min-height: 0;
+    align-items: flex-start;
+  }
+  .mwh-hero-inner {
+    padding-block: 16px 22px;
+  }
+  .mwh-hero-kicker {
+    font-size: 9.5px;
+  }
+  .mwh-hero-copy h1 {
+    margin-top: 8px;
+    font-size: clamp(26px, 7.6vw, 34px);
+    line-height: 1;
+  }
+  .mwh-hero-copy h1 span {
+    white-space: nowrap;
+  }
+  .mwh-hero-pipes {
+    margin-top: 8px;
+    font-size: 11.5px;
+  }
+  .mwh-hero-cta {
+    margin-top: 12px;
+    gap: 8px;
+  }
+  .mwh-hero-cta .mwh-btn {
+    min-height: 40px;
+    padding-inline: 14px;
+    font-size: 11.5px;
+  }
+  .mwh-hero-dots {
+    display: none;
   }
   .mwh-cat-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -1167,6 +1325,11 @@
   .mwh-ad {
     min-height: 76px;
     padding: 10px 12px;
+  }
+  .mwh-ad--cta {
+    height: 80px;
+    min-height: 80px;
+    padding: 0 14px;
   }
   .mwh-ad-copy strong {
     font-size: 12.5px;

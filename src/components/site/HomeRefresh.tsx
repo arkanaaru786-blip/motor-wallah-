@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import {
   ArrowLeftRight,
   ArrowRight,
@@ -40,7 +40,7 @@ import { approvedStories, type Story } from "@/lib/stories";
 import { MAIN_NAV, PARTS_NAV_SEARCH } from "@/lib/site";
 import { MobileNav } from "@/components/site/MobileNavDrawer";
 import { useShortlist } from "@/lib/shortlist";
-import { useCustomerSession } from "@/lib/account-store";
+import { deleteAccount, signOut, useCustomerSession } from "@/lib/account-store";
 import { HOME_POPULAR_LISTINGS, lakhLabel, type BuyListing } from "@/lib/buy-catalog";
 import { allWorkshopEnquiries } from "@/lib/workshop-enquiries";
 import {
@@ -91,6 +91,19 @@ const HOME_NAV_ICONS: Record<string, typeof ShoppingBag> = {
 export function HomeHeader() {
   const { signedIn, customer } = useCustomerSession();
   const customerName = customer?.name?.trim();
+  const navigate = useNavigate();
+
+  const handleLogout = () => {
+    signOut();
+    void navigate({ to: "/login" });
+  };
+
+  const handleDeleteAccount = () => {
+    if (typeof window !== "undefined" && !window.confirm("Delete your account?")) return;
+    deleteAccount();
+    void navigate({ to: "/login" });
+  };
+
   return (
     <div className="mwh-header" role="banner">
       <div className="home-container">
@@ -117,15 +130,30 @@ export function HomeHeader() {
           </div>
 
           {signedIn && customerName ? (
-            <Link
-              to="/account"
-              className="mwh-auth"
-              aria-label={`Welcome, ${customerName}`}
-              data-testid="header-customer-name"
-            >
-              <UserRound size={16} aria-hidden="true" />
-              <span>Welcome, {customerName}</span>
-            </Link>
+            <details className="mwh-auth-menu">
+              <summary
+                className="mwh-auth"
+                aria-label={`Welcome, ${customerName}`}
+                data-testid="header-customer-name"
+              >
+                <UserRound size={16} aria-hidden="true" />
+                <span>Welcome, {customerName}</span>
+                <ChevronDown className="mwh-auth-chev" size={13} aria-hidden="true" />
+              </summary>
+              <div className="mwh-auth-dropdown">
+                <Link to="/account">My Account</Link>
+                <button type="button" onClick={handleLogout}>
+                  Logout
+                </button>
+                <button
+                  type="button"
+                  className="mwh-auth-danger"
+                  onClick={handleDeleteAccount}
+                >
+                  Delete Account
+                </button>
+              </div>
+            </details>
           ) : (
             <Link
               to="/login"
@@ -605,32 +633,21 @@ export function SlimAdBanner() {
       <div className="home-container">
         {banner ? (
           <div className="mwh-ad mwh-ad--live" data-testid="ad-home_top">
-            <span className="mwh-ad-tag">ADVERTISEMENT</span>
             {link ? (
               <a className="mwh-ad-link" {...link}>
                 <BannerMedia banner={banner} className="mwh-ad-image" />
-                {banner.title ? <span className="mwh-ad-image-title">{banner.title}</span> : null}
               </a>
             ) : (
               <div className="mwh-ad-link">
                 <BannerMedia banner={banner} className="mwh-ad-image" />
-                {banner.title ? <span className="mwh-ad-image-title">{banner.title}</span> : null}
               </div>
             )}
           </div>
         ) : (
-          <div className="mwh-ad">
-            <span className="mwh-ad-mark" aria-hidden="true">
-              <Wrench size={18} />
-            </span>
-            <div className="mwh-ad-copy">
-              <strong>Aman Diesel — Fuel Injector Service</strong>
-              <small>All Vehicles | Expert Service | Genuine Parts</small>
-            </div>
-            <Link to="/contact" className="mwh-btn mwh-btn--red mwh-btn--sm">
-              Visit Now <ArrowRight size={13} aria-hidden="true" />
-            </Link>
-          </div>
+          <Link to="/contact" className="mwh-ad mwh-ad--cta" data-testid="ad-advertise-cta">
+            <span>Advertise Here</span>
+            <ArrowRight size={16} aria-hidden="true" />
+          </Link>
         )}
       </div>
       {adLeadDialog}
