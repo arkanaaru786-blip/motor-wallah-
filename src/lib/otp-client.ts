@@ -55,6 +55,21 @@ export async function confirmLoginOtp(
 
 export type WorkshopOtpPurpose = "handover" | "approval" | "final";
 
+/** Bind the booking to the customer's mobile before any workshop OTP is issued. */
+export async function registerWorkshopBooking(
+  enquiryId: string,
+  trackingId: string,
+  mobile: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const result = await post<{ ok: boolean }>("/api/workshop-otp", {
+    action: "register",
+    enquiryId,
+    trackingId,
+    mobile,
+  });
+  return result.ok ? { ok: true } : result;
+}
+
 /**
  * Ask the server for a random 4-digit approval / handover code (30 min).
  * With no SMS provider the server returns a preview code so the handover can

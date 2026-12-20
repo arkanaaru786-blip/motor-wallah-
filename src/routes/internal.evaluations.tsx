@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { createFileRoute } from "@tanstack/react-router";
+import { Navigate, createFileRoute, redirect } from "@tanstack/react-router";
 import { Download, FileText, X } from "lucide-react";
 import { SiteHeader } from "@/components/site/SiteHeader";
 import { SiteFooter } from "@/components/site/SiteFooter";
+import { currentAdmin, useAdminSession } from "@/lib/admin-auth";
 import { readLeadQueue, type Lead } from "@/lib/leads";
 import { isImage, type UploadedFile } from "@/lib/uploads";
 import { formatINR } from "@/lib/valuation";
@@ -12,6 +13,10 @@ const DESCRIPTION =
   "Internal Motor Wallah evaluation view: customer details, vehicle details, photos and documents for each sell enquiry.";
 
 export const Route = createFileRoute("/internal/evaluations")({
+  beforeLoad: () => {
+    if (typeof window === "undefined") return;
+    if (!currentAdmin()) throw redirect({ to: "/master-admin/login" });
+  },
   head: () => ({
     meta: [
       { title: TITLE },
@@ -51,6 +56,19 @@ const DocRow = ({ d, onOpen }: { d: UploadedFile; onOpen: (f: UploadedFile) => v
 );
 
 function Page() {
+  const { ready, session } = useAdminSession();
+  if (!ready) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background text-sm text-muted-foreground">
+        Checking access…
+      </div>
+    );
+  }
+  if (!session) return <Navigate to="/master-admin/login" replace />;
+  return <EvaluationContent />;
+}
+
+function EvaluationContent() {
   const [leads, setLeads] = useState<Lead[]>([]);
   const [open, setOpen] = useState<UploadedFile | null>(null);
 

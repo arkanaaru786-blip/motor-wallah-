@@ -12,9 +12,19 @@ import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 
 import { apiError, json, methodNotAllowed, preflight, readJson } from "@/lib/api/http";
-import { issueWorkshopOtp, verifyWorkshopOtp } from "@/lib/server/otp";
+import {
+  issueWorkshopOtp,
+  registerWorkshopBooking,
+  verifyWorkshopOtp,
+} from "@/lib/server/otp";
 
 const schema = z.union([
+  z.object({
+    action: z.literal("register"),
+    enquiryId: z.string().trim().min(3).max(40),
+    trackingId: z.string().trim().min(3).max(60),
+    mobile: z.string().trim().min(8).max(20),
+  }),
   z.object({
     action: z.literal("issue"),
     enquiryId: z.string().trim().min(3).max(40),
@@ -41,6 +51,21 @@ export const Route = createFileRoute("/api/workshop-otp")({
           return apiError("bad_request", "The OTP request is not valid.");
         }
         const input = parsed.data;
+
+        if (input.action === "register") {
+          const registered = await registerWorkshopBooking(
+            input.enquiryId,
+            input.trackingId,
+            input.mobile,
+          );
+          if (!registered.ok) {
+            return json(
+              { error: { code: "bad_request", message: registered.error } },
+              registered.status,
+            );
+          }
+          return json({ data: { ok: true } });
+        }
 
         const result =
           input.action === "issue"

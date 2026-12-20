@@ -197,6 +197,63 @@ export type WorkshopOtpPurpose = "handover" | "approval" | "final";
 const workshopKey = (enquiryId: string, purpose: WorkshopOtpPurpose) =>
   `otp:workshop:${purpose}:${enquiryId}`;
 
+const workshopBookingKey = (enquiryId: string) => `booking:workshop:${enquiryId}`;
+
+type WorkshopBookingRecord = {
+  mobile: string;
+  trackingHash: string;
+  createdAt: number;
+};
+
+export type RegisterWorkshopBookingResult =
+  | { ok: true }
+  | { ok: false; status: number; error: string };
+
+/**
+ * Bind one workshop booking to the customer's mobile number. The first mobile
+ * registered for a booking wins; a different number can never replace it.
+ */
+export async function registerWorkshopBooking(
+  enquiryId: string,
+  trackingId: string,
+  rawMobile: string,
+): Promise<RegisterWorkshopBookingResult> {
+  if (!/^MW-ENQ-\d+$/.test(enquiryId)) {
+    return { ok: false, status: 400, error: "That booking reference is not valid." };
+  }
+  if (trackingId.trim().length < 3) {
+    return { ok: false, status: 400, error: "The booking tracking reference is missing." };
+  }
+  const mobile = normaliseMobile(rawMobile);
+  if (!mobileOk(mobile)) {
+    return { ok: false, status: 400, error: "Enter a valid 10-digit mobile number." };
+  }
+
+  const key = workshopBookingKey(enquiryId);
+  const existing = await getJson<WorkshopBookingRecord>(key);
+  if (existing) {
+    if (existing.mobile !== mobile) {
+      return {
+        ok: false,
+        status: 409,
+        error: "This booking is already linked to a different mobile number.",
+      };
+    }
+    return { ok: true };
+  }
+
+  await setJson(
+    key,
+    {
+      mobile,
+      trackingHash: await sha256Hex(trackingId.trim().toUpperCase()),
+      createdAt: Date.now(),
+    } satisfies WorkshopBookingRecord,
+    60 * 60 * 24 * 30,
+  );
+  return { ok: true };
+}
+
 /**
  * Issue the random 4-digit handover / approval code for one booking. The code
  * stays on the server; the customer's tracking page only learns that a code was
@@ -226,6 +283,22 @@ export async function issueWorkshopOtp(
       status: 429,
       error: "Too many codes requested for this booking. Wait ten minutes.",
       retryAfterSeconds: limit.retryAfterSeconds,
+    };
+  }
+
+  const booking = await getJson<WorkshopBookingRecord>(workshopBookingKey(enquiryId));
+  if (!booking) {
+    return {
+      ok: false,
+      status: 400,
+      error: "This booking is not verified for OTP yet. Open the booking and try again.",
+    };
+  }
+  if (booking.mobile !== normalised) {
+    return {
+      ok: false,
+      status: 400,
+      error: "That mobile number does not match the booking.",
     };
   }
 
@@ -289,6 +362,16 @@ export async function verifyWorkshopOtp(
   if (!record || record.expiresAt <= Date.now()) {
     await deleteKey(key);
     return { ok: false, status: 400, error: "That code has expired. Ask the customer for a new one." };
+  }
+
+  const booking = await getJson<WorkshopBookingRecord>(workshopBookingKey(enquiryId));
+  if (!booking || booking.mobile !== record.mobile) {
+    await deleteKey(key);
+    return {
+      ok: false,
+      status: 400,
+      error: "This code cannot be verified for the booking mobile. Ask for a new code.",
+    };
   }
 
   const match = safeEqual(await sha256Hex(`${record.salt}:${code}`), record.hash);

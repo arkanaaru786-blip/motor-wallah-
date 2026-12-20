@@ -10,7 +10,9 @@ import {
   ShieldCheck,
 } from "lucide-react";
 
+import { AccessDenied } from "@/components/admin/AccessDenied";
 import { useAdminSession } from "@/lib/admin-auth";
+import { actorFromSession, isSuperAdmin } from "@/lib/admin-rbac";
 import { departmentSummaries, markPayoutPaid, payoutRows, type PayoutRow } from "@/lib/payouts";
 import {
   commissionFor,
@@ -84,6 +86,14 @@ function PayoutsRoute() {
   const insuranceTotals = useMemo(() => commissionSummary("insurance_enquiry"), [version]);
 
   if (!session) return null;
+  if (!isSuperAdmin(actorFromSession(session))) {
+    return (
+      <AccessDenied
+        title="Payouts & Commission is restricted"
+        description="Only a super admin can open payout and commission records."
+      />
+    );
+  }
 
   const pay = (row: PayoutRow) => {
     const result = markPayoutPaid(row.id);

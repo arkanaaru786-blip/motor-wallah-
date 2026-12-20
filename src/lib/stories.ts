@@ -169,10 +169,12 @@ export async function uploadStoryMedia(
   const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
   const safeExt = /^[a-z0-9]{2,5}$/.test(ext) ? ext : file.type.startsWith("video/") ? "mp4" : "jpg";
   const path = `story-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${safeExt}`;
+  const contentType =
+    file.type || (["mp4", "webm", "mov"].includes(safeExt) ? "video/mp4" : "image/jpeg");
   const { error } = await client.storage.from(STORIES_MEDIA_BUCKET).upload(path, file, {
     cacheControl: "3600",
     upsert: false,
-    contentType: file.type || undefined,
+    contentType,
   });
   if (error) {
     return {

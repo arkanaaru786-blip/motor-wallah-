@@ -850,6 +850,15 @@ export function createWorkshopEnquiry(input: NewEnquiryInput): CreateEnquiryResu
   if (!replicaWrite(KEY, [enquiry, ...rows])) {
     return { ok: false, error: "The enquiry could not be saved. Please try again." };
   }
+  // Register the booking mobile on the server so workshop OTPs can only be
+  // issued for the customer's number. The OTP request also ensures this binding.
+  if (typeof window !== "undefined") {
+    void import("@/lib/otp-client")
+      .then(({ registerWorkshopBooking }) =>
+        registerWorkshopBooking(enquiry.id, enquiry.trackingId, enquiry.mobile),
+      )
+      .catch(() => undefined);
+  }
   return { ok: true, enquiry };
 }
 
@@ -1047,7 +1056,9 @@ export async function requestHandoverOtp(
     };
   }
 
-  const { requestWorkshopOtp } = await import("@/lib/otp-client");
+  const { registerWorkshopBooking, requestWorkshopOtp } = await import("@/lib/otp-client");
+  const registered = await registerWorkshopBooking(enquiry.id, enquiry.trackingId, enquiry.mobile);
+  if (!registered.ok) return { ok: false, error: registered.error };
   const issued = await requestWorkshopOtp(enquiry.id, "handover", enquiry.mobile);
   if (!issued.ok) return { ok: false, error: issued.error };
 
@@ -1832,7 +1843,9 @@ export async function approveEnquiryEstimate(
     return { ok: false, error: "The workshop estimate has no payable amount." };
   }
 
-  const { requestWorkshopOtp } = await import("@/lib/otp-client");
+  const { registerWorkshopBooking, requestWorkshopOtp } = await import("@/lib/otp-client");
+  const registered = await registerWorkshopBooking(enquiry.id, enquiry.trackingId, enquiry.mobile);
+  if (!registered.ok) return { ok: false, error: registered.error };
   const issued = await requestWorkshopOtp(enquiry.id, "approval", enquiry.mobile);
   if (!issued.ok) return { ok: false, error: issued.error };
 
@@ -2187,7 +2200,9 @@ export async function shareFinalOtp(enquiryId: string, mobile: string): Promise<
     return { ok: false, error: "The workshop has not marked this vehicle ready for delivery yet." };
   }
 
-  const { requestWorkshopOtp } = await import("@/lib/otp-client");
+  const { registerWorkshopBooking, requestWorkshopOtp } = await import("@/lib/otp-client");
+  const registered = await registerWorkshopBooking(enquiry.id, enquiry.trackingId, enquiry.mobile);
+  if (!registered.ok) return { ok: false, error: registered.error };
   const issued = await requestWorkshopOtp(enquiry.id, "final", enquiry.mobile);
   if (!issued.ok) return { ok: false, error: issued.error };
 
