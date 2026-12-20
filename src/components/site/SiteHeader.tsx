@@ -16,11 +16,14 @@ import {
   Stethoscope,
   TrendingDown,
   Clapperboard,
+  FileText,
+  Paintbrush,
 } from "lucide-react";
 import { BUY_CATEGORIES, MAIN_NAV, PARTS_NAV_SEARCH } from "@/lib/site";
 import { BrandLogo } from "@/components/site/BrandLogo";
 import { Button } from "@/components/ui/button";
 import { useCustomerSession } from "@/lib/account-store";
+import { MobileNav } from "@/components/site/MobileNavDrawer";
 
 const NAV_ICONS: Record<string, typeof ShoppingBag> = {
   Buy: ShoppingBag,
@@ -28,12 +31,14 @@ const NAV_ICONS: Record<string, typeof ShoppingBag> = {
   Exchange: ArrowLeftRight,
   Value: Calculator,
   Compare: GitCompareArrows,
-  "New Spare Parts": Package,
-  "Used Spare Parts": Recycle,
+  "New Parts": Package,
+  "Used Parts": Recycle,
   Finance: IndianRupee,
   Insurance: ShieldCheck,
   Service: Wrench,
   Scrap: Recycle,
+  RTO: FileText,
+  Decor: Paintbrush,
   "AI Mechanic": Stethoscope,
   "Resale Value": TrendingDown,
   Stories: Clapperboard,
@@ -42,22 +47,17 @@ const NAV_ICONS: Record<string, typeof ShoppingBag> = {
 type NavItem = (typeof MAIN_NAV)[number];
 
 /**
- * One nav link. The two spare-part entries share /accessories, so their New or
- * Used shelf travels in the URL (`?type=new` / `?type=used`). Every other link
- * behaves exactly as before.
+ * One nav link. The two parts entries share /accessories, so their New or
+ * Used shelf travels in the URL (`?type=new` / `?type=used`).
  */
 function NavLink({
   item,
   className,
-  activeProps,
-  inactiveProps,
   ariaCurrent,
   children,
 }: {
   item: NavItem;
   className?: string | undefined;
-  activeProps?: { className: string } | undefined;
-  inactiveProps?: { className: string } | undefined;
   ariaCurrent?: "page" | undefined;
   children?: React.ReactNode;
 }) {
@@ -75,23 +75,16 @@ function NavLink({
     );
   }
   return (
-    <Link
-      to={item.to}
-      className={className}
-      aria-current={ariaCurrent}
-      {...(activeProps ? { activeProps } : {})}
-      {...(inactiveProps ? { inactiveProps } : {})}
-    >
+    <Link to={item.to} className={className} aria-current={ariaCurrent}>
       {children ?? item.label}
     </Link>
   );
 }
 
 /**
- * BUY marketplace header: light bar with pill navigation (BUY solid red,
- * the rest white with a grey border) exactly as the reference design.
- * Used only by the BUY routes — every other route keeps the classic dark
- * header above, so no other page changes appearance.
+ * Marketplace header: light bar with pill navigation. Shown on BUY routes and
+ * account/story pages — all 16 services stay in one row on desktop and scroll
+ * horizontally on mobile.
  */
 function BuyPillHeader() {
   const { signedIn, customer } = useCustomerSession();
@@ -100,17 +93,6 @@ function BuyPillHeader() {
     <header className="mw-buy-nav sticky top-0 z-50 border-b border-border bg-card/95 backdrop-blur-md">
       <div className="mx-auto flex max-w-[1600px] items-center gap-3 px-3 py-2.5 lg:px-8">
         <BrandLogo onLight />
-        <nav aria-label="Marketplace" className="mw-buy-pill-rail ml-auto hidden xl:flex">
-          {MAIN_NAV.map((item) => (
-            <NavLink
-              key={item.label}
-              item={item}
-              className={`mw-buy-pill${item.label === "Buy" ? " mw-buy-pill--active" : ""}`}
-              ariaCurrent={item.label === "Buy" ? "page" : undefined}
-            />
-          ))}
-        </nav>
-
         <div className="mw-buy-header-actions">
           <Link to="/locations" aria-label="Choose location" className="mw-buy-header-action">
             <MapPin className="mb-0.5 h-4 w-4" /> Location
@@ -135,16 +117,17 @@ function BuyPillHeader() {
             <Link to="/franchise">Become a Franchise Partner</Link>
           </Button>
         </div>
+        <span className="mw-hamburger-wrap">
+          <MobileNav tone="light" />
+        </span>
       </div>
-      <nav
-        aria-label="Marketplace"
-        className="mw-buy-pill-rail scrollbar-none flex overflow-x-auto border-t border-border px-3 py-2 xl:hidden"
-      >
+      <nav aria-label="Marketplace" className="mw-nav-rail mw-buy-pill-rail">
         {MAIN_NAV.map((item) => (
           <NavLink
             key={item.label}
             item={item}
-            className={`mw-buy-pill${item.label === "Buy" ? " mw-buy-pill--active" : ""}`}
+            className={`mw-nav-link mw-buy-pill${item.label === "Buy" ? " mw-buy-pill--active" : ""}`}
+            ariaCurrent={item.label === "Buy" ? "page" : undefined}
           />
         ))}
       </nav>
@@ -163,48 +146,11 @@ export function SiteHeader({
   const customerName = customer?.name?.trim();
   if (pills) return <BuyPillHeader />;
   return (
-    <header className="sticky top-0 z-50 border-b border-ink-foreground/10 bg-ink text-ink-foreground">
-      <div className="mx-auto grid max-w-[1600px] grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-3 py-2.5 lg:px-8 xl:flex">
+    <header className="mw-header-dark sticky top-0 z-50 border-b border-ink-foreground/10 bg-ink text-ink-foreground">
+      <div className="mx-auto flex max-w-[1600px] items-center gap-3 px-3 py-2.5 lg:px-8">
         <BrandLogo homepage={homepage} />
-        <nav className={`ml-auto hidden items-center gap-3 ${homepage ? "" : "xl:flex"}`}>
-          {MAIN_NAV.map((item) =>
-            item.label === "Buy" ? (
-              <div key="buy" className="group relative">
-                <Link
-                  to="/buy"
-                  className="font-sans text-[0.68rem] font-bold uppercase text-ink-foreground/85 transition-colors hover:text-primary"
-                >
-                  Buy
-                </Link>
-                <div className="invisible absolute left-0 top-full z-50 pt-3 opacity-0 transition-opacity group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100">
-                  <ul className="w-60 border border-ink-foreground/10 bg-ink py-2 shadow-lg">
-                    {BUY_CATEGORIES.map((c) => (
-                      <li key={c.category}>
-                        <Link
-                          to="/buy"
-                          search={{ category: c.category }}
-                          className="block px-4 py-2 text-xs font-semibold uppercase tracking-wide text-ink-foreground/85 hover:bg-primary hover:text-primary-foreground"
-                        >
-                          Buy {c.label}
-                        </Link>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              </div>
-            ) : (
-              <NavLink
-                key={item.label}
-                item={item}
-                activeProps={{ className: "border-b-2 border-primary pb-1 text-ink-foreground" }}
-                inactiveProps={{ className: "text-ink-foreground/80" }}
-                className="font-sans text-[0.68rem] font-bold uppercase transition-colors hover:text-primary"
-              />
-            ),
-          )}
-        </nav>
 
-        <div className="flex shrink-0 items-center gap-3 xl:ml-3">
+        <div className="ml-auto flex shrink-0 items-center gap-3">
           <Link
             to="/locations"
             aria-label="Choose location"
@@ -236,24 +182,51 @@ export function SiteHeader({
           >
             <Link to="/franchise">Become a Franchise Partner</Link>
           </Button>
+          <span className="mw-hamburger-wrap">
+            <MobileNav tone="dark" />
+          </span>
         </div>
       </div>
+
       <nav
         aria-label="Primary navigation"
-        className={`scrollbar-none flex overflow-x-auto border-t border-ink-foreground/10 px-3 ${homepage ? "home-primary-rail" : "xl:hidden"}`}
+        className={`mw-nav-rail mw-primary-nav ${homepage ? "home-primary-rail" : ""}`}
       >
-        {MAIN_NAV.map((item) => {
-          const Icon = NAV_ICONS[item.label] ?? Store;
-          return (
-            <NavLink
-              key={`${item.label}-${item.to}`}
-              item={item}
-              className="shrink-0 px-3 py-2 text-[0.62rem] font-bold uppercase text-ink-foreground/80 hover:text-primary"
-            >
-              {homepage && <Icon size={17} />} {item.label}
-            </NavLink>
-          );
-        })}
+        {MAIN_NAV.map((item) =>
+          item.label === "Buy" ? (
+            <div key="buy" className="group relative mw-nav-item">
+              <Link to="/buy" className="mw-nav-link">
+                <ShoppingBag className="mw-nav-icon" size={14} aria-hidden="true" />
+                <span>Buy</span>
+              </Link>
+              <div className="invisible absolute left-0 top-full z-50 hidden pt-2 opacity-0 transition-opacity group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100 xl:block">
+                <ul className="w-60 border border-ink-foreground/10 bg-ink py-2 shadow-lg">
+                  {BUY_CATEGORIES.map((c) => (
+                    <li key={c.category}>
+                      <Link
+                        to="/buy"
+                        search={{ category: c.category }}
+                        className="block px-4 py-2 text-xs font-semibold uppercase tracking-wide text-ink-foreground/85 hover:bg-primary hover:text-primary-foreground"
+                      >
+                        Buy {c.label}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+          ) : (
+            (() => {
+              const Icon = NAV_ICONS[item.label] ?? Store;
+              return (
+                <NavLink key={item.label} item={item} className="mw-nav-link">
+                  <Icon className="mw-nav-icon" size={14} aria-hidden="true" />
+                  <span>{item.label}</span>
+                </NavLink>
+              );
+            })()
+          ),
+        )}
       </nav>
     </header>
   );

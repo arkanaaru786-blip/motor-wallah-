@@ -33,6 +33,7 @@
 @import "./styles/ai-mechanic.css";
 @import "./styles/nextgen.css";
 @import "./styles/home-refresh.css";
+@import "./styles/navbar.css";
 
 @custom-variant dark (&:is(.dark *));
 

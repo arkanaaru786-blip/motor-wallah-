@@ -1,14 +1,19 @@
 import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import {
+  ArrowLeftRight,
   ArrowRight,
+  Calculator,
   ChevronDown,
+  Clapperboard,
   Crown,
   FileText,
+  GitCompareArrows,
   Heart,
   IndianRupee,
   MapPin,
   Package,
+  Paintbrush,
   Recycle,
   ShieldCheck,
   ShoppingBag,
@@ -17,6 +22,7 @@ import {
   Stethoscope,
   Tag,
   Timer,
+  TrendingDown,
   UserRound,
   Users,
   Video,
@@ -31,6 +37,8 @@ import { StoryQuickAdd } from "@/components/site/StoryQuickAdd";
 import { activeBanner, useBanners } from "@/lib/banners";
 import { FEATURED_BRANDS } from "@/lib/brand-directory";
 import { approvedStories, type Story } from "@/lib/stories";
+import { MAIN_NAV, PARTS_NAV_SEARCH } from "@/lib/site";
+import { MobileNav } from "@/components/site/MobileNavDrawer";
 import { useShortlist } from "@/lib/shortlist";
 import { useCustomerSession } from "@/lib/account-store";
 import { HOME_POPULAR_LISTINGS, lakhLabel, type BuyListing } from "@/lib/buy-catalog";
@@ -60,17 +68,25 @@ import tractorImage from "@/assets/homepage/Tractor.png";
 
 const CITIES = ["Indore", "Bhopal", "Ujjain", "Jabalpur", "Gwalior"] as const;
 
-/* Core services stay in the open navbar — nothing important hides in a menu. */
-const NAV = [
-  { label: "Buy", to: "/buy", icon: ShoppingBag },
-  { label: "Sell", to: "/sell-your-car", icon: Tag },
-  { label: "Service", to: "/services", icon: Wrench },
-  { label: "New Parts", to: "/accessories", search: { type: "new" as const }, icon: Package },
-  { label: "Used Parts", to: "/accessories", search: { type: "used" as const }, icon: Recycle },
-  { label: "Finance", to: "/finance", icon: IndianRupee },
-  { label: "Insurance", to: "/insurance", icon: ShieldCheck },
-  { label: "AI Mechanic", to: "/ai-mechanic", icon: Stethoscope },
-] as const;
+/* Every service stays in the open navbar — nothing important hides in a menu. */
+const HOME_NAV_ICONS: Record<string, typeof ShoppingBag> = {
+  Buy: ShoppingBag,
+  Sell: Tag,
+  Service: Wrench,
+  "New Parts": Package,
+  "Used Parts": Recycle,
+  Finance: IndianRupee,
+  Insurance: ShieldCheck,
+  "AI Mechanic": Stethoscope,
+  Exchange: ArrowLeftRight,
+  Value: Calculator,
+  Compare: GitCompareArrows,
+  Scrap: Recycle,
+  RTO: FileText,
+  Decor: Paintbrush,
+  Stories: Clapperboard,
+  "Resale Value": TrendingDown,
+};
 
 export function HomeHeader() {
   const { signedIn, customer } = useCustomerSession();
@@ -121,20 +137,30 @@ export function HomeHeader() {
               <span>Login / Signup</span>
             </Link>
           )}
+
+          <span className="mwh-menu">
+            <MobileNav tone="light" />
+          </span>
         </div>
 
         <nav className="mwh-nav" aria-label="Homepage navigation">
-          {NAV.map((item) => {
-            const Icon = item.icon;
-            const className = `mwh-nav-pill${item.label === "Buy" ? " mwh-nav-pill--active" : ""}`;
+          {MAIN_NAV.map((item) => {
+            const Icon = HOME_NAV_ICONS[item.label] ?? ShoppingBag;
+            const className = `mwh-nav-pill mw-nav-link${item.label === "Buy" ? " mwh-nav-pill--active" : ""}`;
             const body = (
               <>
                 <Icon size={13} aria-hidden="true" />
                 <span>{item.label}</span>
               </>
             );
-            return "search" in item ? (
-              <Link key={item.label} to={item.to} search={item.search} className={className}>
+            const partsSearch = PARTS_NAV_SEARCH[item.label];
+            return partsSearch ? (
+              <Link
+                key={item.label}
+                to="/accessories"
+                search={partsSearch}
+                className={className}
+              >
                 {body}
               </Link>
             ) : (

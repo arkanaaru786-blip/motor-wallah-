@@ -1,0 +1,481 @@
+/* ==========================================================================
+   Final navbar: one-row desktop rail, mobile horizontal scroll, hamburger
+   drawer, and shared hover / tap feedback for desktop and touch devices.
+   ========================================================================== */
+
+/* ------------------------------------------------------------------ */
+/* Shared navigation rail                                              */
+/* ------------------------------------------------------------------ */
+.mw-nav-rail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 4px;
+  overflow: visible;
+  white-space: nowrap;
+  scrollbar-width: none;
+}
+.mw-nav-rail::-webkit-scrollbar {
+  display: none;
+}
+
+.mw-nav-link {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 0 auto;
+  padding: 7px 8px;
+  border-radius: 8px;
+  font-family: var(--font-sans);
+  font-size: clamp(0.57rem, 0.5vw + 0.18rem, 0.68rem);
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  text-decoration: none;
+  white-space: nowrap;
+  touch-action: manipulation;
+  transition:
+    color 0.18s ease,
+    background-color 0.18s ease,
+    transform 0.18s ease,
+    box-shadow 0.18s ease;
+}
+.mw-nav-link::after {
+  content: "";
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 2px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--primary);
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 0.22s ease;
+}
+.mw-nav-icon {
+  flex: none;
+  opacity: 0.85;
+  transition: transform 0.2s ease;
+}
+
+/* Dark header rail */
+.mw-header-dark .mw-primary-nav {
+  max-width: 1600px;
+  margin-inline: auto;
+  padding: 2px 12px 6px;
+  gap: 1px clamp(2px, 0.35vw, 5px);
+  border-top: 1px solid color-mix(in oklab, var(--ink-foreground) 10%, transparent);
+}
+.mw-header-dark .mw-nav-link {
+  padding-inline: clamp(4px, 0.42vw, 8px);
+  color: color-mix(in oklab, var(--ink-foreground) 82%, transparent);
+}
+.mw-header-dark .mw-nav-link:hover,
+.mw-header-dark .mw-nav-link:focus-visible,
+.mw-header-dark .mw-nav-link[data-status="active"],
+.mw-header-dark .mw-nav-link[aria-current="page"] {
+  color: var(--primary);
+}
+.mw-header-dark .mw-nav-link[data-status="active"]::after,
+.mw-header-dark .mw-nav-link[aria-current="page"]::after {
+  transform: scaleX(1);
+}
+
+/* Light pill header rail */
+.mw-buy-nav .mw-buy-pill-rail {
+  padding: 6px 12px 8px;
+  gap: 4px 5px;
+  border-top: 1px solid var(--color-border);
+}
+.mw-buy-nav .mw-buy-pill {
+  padding: 0.32rem 0.6rem;
+  font-size: clamp(0.55rem, 0.32vw + 0.32rem, 0.64rem);
+  letter-spacing: 0.04em;
+}
+.mw-buy-nav .mw-buy-pill--active,
+.mw-buy-nav .mw-buy-pill--active:hover {
+  color: var(--color-primary-foreground);
+}
+
+/* ------------------------------------------------------------------ */
+/* Mobile rail: horizontal swipe, hidden scrollbar                      */
+/* ------------------------------------------------------------------ */
+@media (max-width: 640px) {
+  .mw-nav-rail,
+  .mw-buy-nav .mw-buy-pill-rail,
+  .mw-header-dark .mw-primary-nav {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    gap: 6px;
+    padding-inline: 12px;
+    padding-bottom: 8px;
+    -webkit-overflow-scrolling: touch;
+    touch-action: pan-x;
+    scrollbar-width: none;
+  }
+  .mw-nav-rail::-webkit-scrollbar,
+  .mw-buy-nav .mw-buy-pill-rail::-webkit-scrollbar,
+  .mw-header-dark .mw-primary-nav::-webkit-scrollbar {
+    display: none;
+  }
+  .mw-nav-link {
+    flex: 0 0 auto;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Hamburger button                                                    */
+/* ------------------------------------------------------------------ */
+.mw-hamburger-wrap {
+  display: inline-flex;
+  align-items: center;
+}
+@media (min-width: 1280px) {
+  .mw-hamburger-wrap {
+    display: none;
+  }
+}
+.mw-hamburger {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: transparent;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.mw-hamburger--light {
+  color: var(--foreground);
+  border-color: var(--border);
+}
+.mw-hamburger--dark {
+  color: var(--ink-foreground);
+  border-color: color-mix(in oklab, var(--ink-foreground) 22%, transparent);
+}
+
+/* ------------------------------------------------------------------ */
+/* Slide-in drawer                                                     */
+/* ------------------------------------------------------------------ */
+.mw-nav-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: oklch(0.12 0 0 / 0.55);
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+  animation: mw-nav-fade 0.2s ease both;
+}
+.mw-mobile-drawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 81;
+  display: flex;
+  flex-direction: column;
+  width: min(90vw, 370px);
+  background: var(--ink);
+  color: var(--ink-foreground);
+  box-shadow: -20px 0 50px -25px oklch(0 0 0 / 0.6);
+  animation: mw-drawer-in 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.mw-mobile-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 16px 14px;
+  border-bottom: 1px solid color-mix(in oklab, var(--ink-foreground) 12%, transparent);
+}
+.mw-mobile-drawer-kicker {
+  display: block;
+  font-size: 0.58rem;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--primary);
+}
+.mw-mobile-drawer-head h2 {
+  margin-top: 2px;
+  font-family: var(--font-display);
+  font-size: 1.35rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.mw-mobile-drawer-close {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in oklab, var(--ink-foreground) 20%, transparent);
+  background: transparent;
+  color: var(--ink-foreground);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.mw-mobile-drawer-close:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+.mw-mobile-drawer-body {
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: 6px 14px calc(24px + env(safe-area-inset-bottom));
+}
+.mw-drawer-group {
+  border-bottom: 1px solid color-mix(in oklab, var(--ink-foreground) 10%, transparent);
+  padding: 4px 0;
+}
+.mw-drawer-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 6px;
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+  touch-action: manipulation;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-foreground);
+}
+.mw-drawer-summary::-webkit-details-marker {
+  display: none;
+}
+.mw-drawer-summary svg {
+  color: var(--primary);
+  transition: transform 0.2s ease;
+}
+.mw-drawer-group[open] .mw-drawer-chev {
+  transform: rotate(180deg);
+}
+.mw-drawer-links {
+  display: grid;
+  gap: 2px;
+  padding: 0 0 8px;
+}
+.mw-drawer-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  font-family: var(--font-sans);
+  font-size: 0.84rem;
+  font-weight: 600;
+  text-align: left;
+  text-decoration: none;
+  color: color-mix(in oklab, var(--ink-foreground) 82%, transparent);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition:
+    background-color 0.16s ease,
+    color 0.16s ease;
+}
+.mw-drawer-link svg {
+  flex: none;
+  opacity: 0.55;
+}
+.mw-drawer-link:hover,
+.mw-drawer-link:focus-visible {
+  background: color-mix(in oklab, var(--primary) 12%, transparent);
+  color: var(--primary);
+}
+.mw-drawer-action--danger:hover,
+.mw-drawer-action--danger:focus-visible {
+  background: color-mix(in oklab, #ef4444 16%, transparent);
+  color: #fca5a5;
+}
+
+@keyframes mw-nav-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes mw-drawer-in {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Desktop hover effects                                               */
+/* ------------------------------------------------------------------ */
+@media (hover: hover) and (pointer: fine) {
+  button,
+  .mw-btn,
+  .mwh-btn,
+  .home-cta,
+  .home-listing-button,
+  .mw-buy-pill,
+  .mwh-nav-pill,
+  .mw-nav-link,
+  .mw-hamburger {
+    transition-property:
+      transform, box-shadow, filter, background-color, color, border-color,
+      opacity;
+    transition-duration: 0.18s;
+    transition-timing-function: ease;
+  }
+
+  button:not(:disabled):hover,
+  .mw-btn:hover,
+  .mwh-btn:hover,
+  .home-cta:hover,
+  .home-listing-button:hover,
+  .mw-buy-pill:hover,
+  .mwh-nav-pill:hover,
+  .mw-hamburger:hover {
+    transform: scale(1.02);
+    box-shadow: 0 10px 22px -12px oklch(0 0 0 / 0.35);
+  }
+  button:not(:disabled):hover,
+  a.mw-btn:hover,
+  a.mwh-btn:hover,
+  a.home-cta:hover,
+  a.home-listing-button:hover {
+    filter: brightness(0.96);
+  }
+
+  /* Navbar links: underline slide-in + colour change */
+  .mw-nav-link:hover,
+  .mw-nav-link:focus-visible,
+  .mwh-nav-pill:hover,
+  .mwh-nav-pill:focus-visible {
+    color: var(--primary);
+  }
+  .mw-nav-link:hover::after,
+  .mw-nav-link:focus-visible::after,
+  .mw-nav-link[data-status="active"]::after,
+  .mwh-nav-pill[data-status="active"]::after {
+    transform: scaleX(1);
+  }
+  .mwh-nav-pill[aria-current="page"]::after {
+    transform: scaleX(1);
+  }
+
+  /* Cards lift */
+  .mwh-cat:hover,
+  .mwh-pop:hover,
+  .mwh-svc:hover,
+  .mwh-quick:hover,
+  .mw-card:hover,
+  .mw-hub-card:hover,
+  .mwh-all-card:hover,
+  .mwh-brand-card:hover {
+    transform: translateY(-4px);
+    box-shadow: 0 18px 34px -18px oklch(0 0 0 / 0.42);
+  }
+
+  /* Category card image zoom */
+  .mwh-cat-media img,
+  .mw-hub-media img,
+  .mw-card-media img {
+    transition: transform 0.3s ease;
+  }
+  .mwh-cat:hover .mwh-cat-media img,
+  .mw-hub-card:hover .mw-hub-media img,
+  .mw-card:hover .mw-card-media img {
+    transform: scale(1.05);
+  }
+
+  /* Icons subtle bounce / rotate */
+  .mw-nav-link:hover svg,
+  .mwh-nav-pill:hover svg,
+  .mwh-svc:hover .mwh-svc-icon svg,
+  .mwh-quick:hover .mwh-quick-arrow svg,
+  .mwh-cat:hover .mwh-cat-label::before {
+    animation: mw-icon-bounce 0.45s ease;
+  }
+}
+
+@keyframes mw-icon-bounce {
+  0%,
+  100% {
+    transform: none;
+  }
+  35% {
+    transform: translateY(-3px) rotate(-8deg);
+  }
+  70% {
+    transform: translateY(1px) rotate(3deg);
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Mobile tap / active effects                                         */
+/* ------------------------------------------------------------------ */
+a,
+button {
+  touch-action: manipulation;
+}
+
+@media (hover: none), (pointer: coarse) {
+  button:not(:disabled):active,
+  .mw-btn:active,
+  .mwh-btn:active,
+  .home-cta:active,
+  .home-listing-button:active,
+  .mw-buy-pill:active,
+  .mwh-nav-pill:active,
+  .mw-hamburger:active {
+    transform: scale(0.97);
+    box-shadow: 0 8px 18px -10px oklch(0 0 0 / 0.4);
+  }
+
+  .mw-nav-rail .mw-nav-link:active,
+  .mwh-nav .mwh-nav-pill:active,
+  .mw-drawer-link:active,
+  .mw-drawer-summary:active {
+    background: color-mix(in oklab, var(--primary) 16%, transparent);
+    color: var(--primary);
+  }
+
+  .mwh-cat:active,
+  .mwh-pop:active,
+  .mwh-svc:active,
+  .mwh-quick:active,
+  .mw-card:active,
+  .mw-hub-card:active {
+    transform: scale(0.98);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mw-nav-backdrop,
+  .mw-mobile-drawer,
+  .mw-nav-link::after,
+  .mw-drawer-summary svg {
+    animation: none;
+    transition: none;
+  }
+  .mw-nav-link:hover svg,
+  .mwh-nav-pill:hover svg,
+  .mwh-svc:hover .mwh-svc-icon svg,
+  .mwh-quick:hover .mwh-quick-arrow svg {
+    animation: none;
+  }
+}

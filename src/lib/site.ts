@@ -76,18 +76,20 @@ export function applySiteSettings(settings: {
 export const MAIN_NAV = [
   { label: "Buy", to: "/buy" },
   { label: "Sell", to: "/sell-your-car" },
+  { label: "Service", to: "/services" },
+  { label: "New Parts", to: "/accessories", search: { type: "new" } },
+  { label: "Used Parts", to: "/accessories", search: { type: "used" } },
+  { label: "Finance", to: "/finance" },
+  { label: "Insurance", to: "/insurance" },
+  { label: "AI Mechanic", to: "/ai-mechanic" },
   { label: "Exchange", to: "/exchange" },
   { label: "Value", to: "/value" },
   { label: "Compare", to: "/compare" },
-  { label: "New Spare Parts", to: "/accessories", search: { type: "new" } },
-  { label: "Used Spare Parts", to: "/accessories", search: { type: "used" } },
-  { label: "Finance", to: "/finance" },
-  { label: "Insurance", to: "/insurance" },
-  { label: "Service", to: "/services" },
   { label: "Scrap", to: "/scrap" },
-  { label: "AI Mechanic", to: "/ai-mechanic" },
-  { label: "Resale Value", to: "/resale-value" },
+  { label: "RTO", to: "/rto" },
+  { label: "Decor", to: "/decor" },
   { label: "Stories", to: "/stories" },
+  { label: "Resale Value", to: "/resale-value" },
 ] as const;
 
 /**
@@ -95,8 +97,8 @@ export const MAIN_NAV = [
  * /accessories?type=new and /accessories?type=used.
  */
 export const PARTS_NAV_SEARCH: Record<string, { type: "new" | "used" } | undefined> = {
-  "New Spare Parts": { type: "new" },
-  "Used Spare Parts": { type: "used" },
+  "New Parts": { type: "new" },
+  "Used Parts": { type: "used" },
 };
 
 /**

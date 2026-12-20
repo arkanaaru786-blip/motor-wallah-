@@ -321,6 +321,38 @@ export function signOut() {
   emit();
 }
 
+/** Removes the current device profile and its shared row, then signs out. */
+export function deleteAccount() {
+  const mobile = readSessionMobile();
+  if (mobile) {
+    const profiles = readProfiles();
+    const profile = profiles[mobile];
+    delete profiles[mobile];
+    writeProfiles(profiles);
+    const client = supabaseClient();
+    if (profile && client && typeof window !== "undefined") {
+      void (async () => {
+        try {
+          const { startCloudSync } = await import("@/lib/cloud-store");
+          await startCloudSync();
+          const { data } = await client.auth.getSession();
+          const owner = data.session?.user?.id;
+          if (owner && profile.mobile) {
+            await client
+              .from(PROFILES_TABLE)
+              .delete()
+              .eq("owner_id", owner)
+              .eq("mobile", profile.mobile);
+          }
+        } catch {
+          /* local profile is already removed */
+        }
+      })();
+    }
+  }
+  signOut();
+}
+
 export function createAccount(input: {
   mobile: string;
   name: string;
