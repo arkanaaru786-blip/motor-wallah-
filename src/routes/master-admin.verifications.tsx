@@ -71,6 +71,7 @@ function VerificationsRoute() {
   const [query, setQuery] = useState("");
   const [vehicleFilter, setVehicleFilter] = useState("all");
   const [tradeFilter, setTradeFilter] = useState("all");
+  const [cityFilter, setCityFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>(search.status ?? "all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState("");
@@ -104,6 +105,12 @@ function VerificationsRoute() {
     return [...set].sort((a, b) => a.localeCompare(b));
   }, [profiles]);
 
+  const allCities = useMemo(() => {
+    const set = new Set<string>();
+    for (const profile of profiles) if (profile.city?.trim()) set.add(profile.city.trim());
+    return [...set].sort((a, b) => a.localeCompare(b));
+  }, [profiles]);
+
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
     return profiles
@@ -118,6 +125,11 @@ function VerificationsRoute() {
         (profile) =>
           tradeFilter === "all" ||
           profileTrades(profile).some((trade) => trade.toLowerCase() === tradeFilter.toLowerCase()),
+      )
+      .filter(
+        (profile) =>
+          cityFilter === "all" ||
+          profile.city.trim().toLowerCase() === cityFilter.toLowerCase(),
       )
       .filter((profile) => {
         if (!needle) return true;
@@ -139,7 +151,7 @@ function VerificationsRoute() {
           .includes(needle);
       })
       .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
-  }, [profiles, query, vehicleFilter, tradeFilter, statusFilter]);
+  }, [profiles, query, vehicleFilter, tradeFilter, cityFilter, statusFilter]);
 
   const counts = useMemo(
     () => ({
@@ -160,6 +172,7 @@ function VerificationsRoute() {
     setQuery("");
     setVehicleFilter("all");
     setTradeFilter("all");
+    setCityFilter("all");
     setStatusFilter("all");
   };
 
@@ -182,6 +195,7 @@ function VerificationsRoute() {
     (query.trim() ? 1 : 0) +
     (vehicleFilter !== "all" ? 1 : 0) +
     (tradeFilter !== "all" ? 1 : 0) +
+    (cityFilter !== "all" ? 1 : 0) +
     (statusFilter !== "all" ? 1 : 0);
 
   return (
@@ -296,6 +310,22 @@ function VerificationsRoute() {
               </select>
             </label>
             <label className="mw-admin-select">
+              <span className="sr-only">Filter by city</span>
+              <select
+                value={cityFilter}
+                onChange={(event) => setCityFilter(event.target.value)}
+                aria-label="Filter workshops by city"
+                data-testid="workshop-filter-city"
+              >
+                <option value="all">All cities</option>
+                {allCities.map((city) => (
+                  <option key={city} value={city}>
+                    {city}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="mw-admin-select">
               <span className="sr-only">Filter by status</span>
               <select
                 value={statusFilter}
@@ -338,6 +368,7 @@ function VerificationsRoute() {
                   <th scope="col">Level</th>
                   <th scope="col">Area / Parking</th>
                   <th scope="col">City</th>
+                  <th scope="col">Pincode</th>
                   <th scope="col">Status</th>
                   <th scope="col">Actions</th>
                 </tr>
@@ -364,8 +395,11 @@ function VerificationsRoute() {
                       <td data-label="Area / Parking">
                         {profile.areaSqft} sqft / {profile.parkingCapacity}
                       </td>
-                      <td data-label="City">
-                        {profile.city} {profile.pincode}
+                      <td data-label="City" data-testid={`workshop-city-${profile.partnerId}`}>
+                        {profile.city || "—"}
+                      </td>
+                      <td data-label="Pincode" data-testid={`workshop-pincode-${profile.partnerId}`}>
+                        {profile.pincode || "—"}
                       </td>
                       <td data-label="Status">
                         <span

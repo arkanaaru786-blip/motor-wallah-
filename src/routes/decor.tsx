@@ -25,6 +25,12 @@ import { SiteFooter } from "@/components/site/SiteFooter";
 import { StickyActions } from "@/components/site/StickyActions";
 import { BUY_CATEGORY_LIST, getBuyCategory, type BuyCategoryId } from "@/lib/buy-catalog";
 import { registeredFitters, fitterOptionLabel, type Fitter } from "@/lib/fitters";
+import { LocationFilterBar } from "@/components/site/LocationFilterBar";
+import {
+  sameCity,
+  useLocationPrefs,
+  withinNearbyRadius,
+} from "@/lib/location-prefs";
 import { submitLead } from "@/lib/leads";
 import { placeOrder as saveOrderToApi } from "@/lib/orders-api";
 import { placeShopOrder } from "@/lib/shop-orders";
@@ -127,6 +133,8 @@ const inBand = (price: number, band: PriceBand) =>
 function Page() {
   const navigate = useNavigate();
   const { step, cat, dec } = Route.useSearch();
+  const prefs = useLocationPrefs();
+  const savedCity = prefs.city;
 
   const [cart, setCart] = useState<DecorCartLine[]>([]);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -141,10 +149,44 @@ function Page() {
 
   // Decor must be fitted: checkout collects a registered fitter and shows the
   // fitting charge that fitter quoted.
-  const [fitters, setFitters] = useState<Fitter[]>([]);
+  const [allFitters, setAllFitters] = useState<Fitter[]>([]);
   const [fitterId, setFitterId] = useState("");
-  useEffect(() => setFitters(registeredFitters()), []);
-  const chosenFitter = fitters.find((fitter) => fitter.id === fitterId) ?? null;
+  useEffect(() => setAllFitters(registeredFitters()), []);
+
+  // Decor partners are filtered by the saved city. Nearby (10 km / 20 km) is
+  // offered only when the selected city has no decor partner.
+  const cityFitters = useMemo(
+    () => (savedCity ? allFitters.filter((f) => sameCity(f.city, savedCity)) : allFitters),
+    [allFitters, savedCity],
+  );
+  const nearby10Fitters = useMemo(
+    () =>
+      savedCity
+        ? allFitters.filter((f) => withinNearbyRadius({ city: f.city }, prefs, 10))
+        : [],
+    [allFitters, savedCity, prefs],
+  );
+  const nearby20Fitters = useMemo(
+    () =>
+      savedCity
+        ? allFitters.filter((f) => withinNearbyRadius({ city: f.city }, prefs, 20))
+        : [],
+    [allFitters, savedCity, prefs],
+  );
+  const useNearbyFitters = Boolean(
+    savedCity && cityFitters.length === 0 && prefs.radius,
+  );
+  const visibleFitters = useMemo(() => {
+    if (!savedCity) return allFitters;
+    if (cityFitters.length > 0 || !prefs.radius) return cityFitters;
+    return prefs.radius === 10 ? nearby10Fitters : nearby20Fitters;
+  }, [allFitters, savedCity, cityFitters, prefs.radius, nearby10Fitters, nearby20Fitters]);
+  const chosenFitter = visibleFitters.find((fitter) => fitter.id === fitterId) ?? null;
+
+  // A previous pick from another city must not stay selected.
+  useEffect(() => {
+    if (fitterId && !visibleFitters.some((fitter) => fitter.id === fitterId)) setFitterId("");
+  }, [fitterId, visibleFitters]);
 
   // Contact Fitter modal (exclusive to Vehicle Decor).
   const [fitterOpen, setFitterOpen] = useState(false);
@@ -378,7 +420,7 @@ function Page() {
     if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))
       return setError("That email address does not look right — fix it or leave it blank.");
     if (cart.length === 0) return setError("Your cart is empty.");
-    if (fitters.length > 0 && !chosenFitter) {
+    if (visibleFitters.length > 0 && !chosenFitter) {
       return setError("Choose the fitter who will install your decor before paying.");
     }
 
@@ -992,11 +1034,19 @@ function Page() {
                   <h3>
                     <Hammer size={15} aria-hidden="true" /> Choose your fitter *
                   </h3>
-                  {fitters.length === 0 ? (
+                  <LocationFilterBar
+                    cityCount={cityFitters.length}
+                    nearby10Count={nearby10Fitters.length}
+                    nearby20Count={nearby20Fitters.length}
+                    testId="decor-location-bar"
+                  />
+                  {visibleFitters.length === 0 ? (
                     <p data-testid="decor-fitter-empty">
-                      No decor fitter is registered in the network yet. Place the order and our team
-                      will assign the nearest fitter — the name and fitting charge appear on this
-                      order once assigned.
+                      {savedCity
+                        ? useNearbyFitters
+                          ? "No listings nearby. Try changing city."
+                          : `No listings in ${savedCity} yet.`
+                        : "No decor fitter is registered in the network yet. Place the order and our team will assign the nearest fitter — the name and fitting charge appear on this order once assigned."}
                     </p>
                   ) : (
                     <>
@@ -1007,7 +1057,7 @@ function Page() {
                         data-testid="decor-fitter-select"
                       >
                         <option value="">Select a registered fitter…</option>
-                        {fitters.map((fitter) => (
+                        {visibleFitters.map((fitter) => (
                           <option key={fitter.id} value={fitter.id}>
                             {fitterOptionLabel(fitter)}
                           </option>

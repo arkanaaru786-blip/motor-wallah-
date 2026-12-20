@@ -66,6 +66,13 @@ import {
   type CartLine,
 } from "@/lib/parts-store";
 import { PHONE_DISPLAY, PHONE_HREF, whatsappLink } from "@/lib/site";
+import { listPartners } from "@/lib/partners";
+import { LocationFilterBar } from "@/components/site/LocationFilterBar";
+import {
+  sameCity,
+  useLocationPrefs,
+  withinNearbyRadius,
+} from "@/lib/location-prefs";
 
 const TITLE = "Auto Parts Store — Car & Bike Parts Online | Motor Wallah";
 const DESCRIPTION =
@@ -196,6 +203,22 @@ function Page() {
 
   // Parts that real shops have listed from the control room.
   const { parts: shopParts } = useShopParts();
+  const prefs = useLocationPrefs();
+  const savedCity = prefs.city;
+
+  // Partner city lookup: quick listings carry the partner id, shop-published
+  // parts carry the shop name. A part with no city is hidden in a city view.
+  const partnerLocations = useMemo(() => {
+    const partners = listPartners();
+    const byId = new Map<string, string>();
+    const byName = new Map<string, string>();
+    for (const partner of partners) {
+      byId.set(partner.id, partner.city);
+      if (partner.business) byName.set(partner.business, partner.city);
+      if (partner.name) byName.set(partner.name, partner.city);
+    }
+    return { byId, byName };
+  }, []);
 
   // Quick listings a partner shop added without a photo (and new-part stock).
   const [listings, setListings] = useState<PartnerListing[]>([]);
@@ -237,7 +260,7 @@ function Page() {
 
   // Shop-listed parts for this category, filtered by the New Parts / Used Parts
   // switch, shown above the illustrative catalogue.
-  const shownShopParts = useMemo(
+  const baseShopParts = useMemo(
     () =>
       activeStep === "shop" && partCat ? visibleShopParts(shopParts, partCat.id, shelf) : [],
     [activeStep, partCat, shopParts, shelf],
@@ -245,7 +268,7 @@ function Page() {
 
   // Partner quick listings for this category, with their live stock counts, and
   // only the ones filed for the vehicle (brand → model → year) being shopped.
-  const shownListings = useMemo(
+  const baseListings = useMemo(
     () =>
       activeStep === "shop" && partCat
         ? visiblePartnerListings(listings, partCat.id, shelf, {
@@ -257,6 +280,56 @@ function Page() {
         : [],
     [activeStep, partCat, listings, shelf, cat, brand, model, yearNumber],
   );
+
+  const listingCity = (listing: PartnerListing) =>
+    partnerLocations.byId.get(listing.partnerId) ??
+    partnerLocations.byName.get(listing.shopName) ??
+    "";
+  const shopPartCity = (part: ShopPart) => partnerLocations.byName.get(part.shopName) ?? "";
+
+  const cityListings = useMemo(
+    () =>
+      savedCity
+        ? baseListings.filter((listing) => sameCity(listingCity(listing), savedCity))
+        : baseListings,
+    [baseListings, savedCity, partnerLocations],
+  );
+  const cityShopParts = useMemo(
+    () =>
+      savedCity
+        ? baseShopParts.filter((part) => sameCity(shopPartCity(part), savedCity))
+        : baseShopParts,
+    [baseShopParts, savedCity, partnerLocations],
+  );
+  const nearListings = (radius: number) =>
+    savedCity
+      ? baseListings.filter((listing) =>
+          withinNearbyRadius({ city: listingCity(listing) }, prefs, radius),
+        )
+      : [];
+  const nearShopParts = (radius: number) =>
+    savedCity
+      ? baseShopParts.filter((part) =>
+          withinNearbyRadius({ city: shopPartCity(part) }, prefs, radius),
+        )
+      : [];
+
+  // City first. Nearby (10 km / 20 km) only when the city has no parts at all.
+  const useNearby = Boolean(savedCity && cityListings.length + cityShopParts.length === 0 && prefs.radius);
+  const shownListings = useNearby
+    ? prefs.radius === 10
+      ? nearListings(10)
+      : nearListings(20)
+    : cityListings;
+  const shownShopParts = useNearby
+    ? prefs.radius === 10
+      ? nearShopParts(10)
+      : nearShopParts(20)
+    : cityShopParts;
+  const nearbyListings10 = nearListings(10);
+  const nearbyListings20 = nearListings(20);
+  const nearbyShop10 = nearShopParts(10);
+  const nearbyShop20 = nearShopParts(20);
 
   // Step strip index for the hero progress bar.
   const stepIndex =
@@ -595,7 +668,9 @@ function Page() {
   };
 
   const whatsapp = whatsappLink("Hi Motor Wallah, I want to order vehicle parts.");
-  const shownProducts = products
+  // The bundled catalogue is not a partner listing and has no city, so a city
+  // filter hides it instead of mixing in other-city stock.
+  const catalogueProducts = products
     .filter((p) => shelf === "all" || p.condition === shelf)
     // A VIN search keeps only parts whose listing names the selected model.
     .filter((p) =>
@@ -604,6 +679,7 @@ function Page() {
         : true,
     )
     .sort((a, b) => (sort === "price" ? a.price - b.price : b.discount - a.discount));
+  const shownProducts = savedCity ? [] : catalogueProducts;
   const count = cartCount(cart);
 
   return (
@@ -1014,6 +1090,13 @@ function Page() {
                 {partCat.label} <span>for {model}</span>
               </h2>
 
+              <LocationFilterBar
+                cityCount={cityListings.length + cityShopParts.length}
+                nearby10Count={nearbyListings10.length + nearbyShop10.length}
+                nearby20Count={nearbyListings20.length + nearbyShop20.length}
+                testId="parts-location-bar"
+              />
+
               {/* Glass filter bar */}
               <div className="mw-parts-filters">
                 <div className="mw-parts-filter-group" role="group" aria-label="New or used parts">
@@ -1243,8 +1326,11 @@ function Page() {
 
               {shownProducts.length + shownShopParts.length + shownListings.length === 0 ? (
                 <p className="mw-parts-empty">
-                  No {shelf === "New" ? "new" : shelf === "Used" ? "used" : ""} parts in this
-                  category yet — try "All Parts".
+                  {savedCity
+                    ? useNearby
+                      ? `No listings nearby. Try changing city.`
+                      : `No listings in ${savedCity} yet.`
+                    : `No ${shelf === "New" ? "new" : shelf === "Used" ? "used" : ""} parts in this category yet — try "All Parts".`}
                 </p>
               ) : shownProducts.length === 0 ? null : (
                 <div className="mw-parts-products">

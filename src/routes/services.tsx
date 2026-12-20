@@ -57,6 +57,13 @@ import {
 } from "@/lib/service-master";
 import { toUploadedFile, type UploadedFile } from "@/lib/uploads";
 import { PHONE_DISPLAY, PHONE_HREF, whatsappLink } from "@/lib/site";
+import {
+  CITY_OPTIONS,
+  MAX_NEARBY_KM,
+  distanceFromPrefs,
+  sameCity,
+  useLocationPrefs,
+} from "@/lib/location-prefs";
 import { clearFormStart, evaluateBotSignals, markFormStart } from "@/lib/analytics";
 import { FormShield, useRecaptchaToken } from "@/components/site/FormShield";
 import {
@@ -244,11 +251,13 @@ type Submission = {
   mobile: string;
   trackingId: string;
   enquiryId: string;
+  routingNote?: string | undefined;
 };
 
 function Page() {
   const navigate = useNavigate();
   const { view, cat, dept, diagnosis, workshop } = Route.useSearch();
+  const prefs = useLocationPrefs();
   const bookedWorkshop = workshop ? workshopProfile(workshop) : null;
   /** Keep the profile booking attached across every step of the flow. */
   const withWorkshop = (search: ServiceSearch): ServiceSearch =>
@@ -262,7 +271,18 @@ function Page() {
   const leadGate = useLeadLoginGate();
 
   const [brand, setBrand] = useState("");
+  const [serviceCity, setServiceCity] = useState(prefs.city);
+  const [servicePincode, setServicePincode] = useState(prefs.pincode);
+  const [nearbyOptIn, setNearbyOptIn] = useState(false);
   const [selectedService, setSelectedService] = useState("");
+
+  // The saved header city is the default booking city.
+  useEffect(() => {
+    if (prefs.city) setServiceCity(prefs.city);
+  }, [prefs.city]);
+  useEffect(() => {
+    if (prefs.pincode) setServicePincode(prefs.pincode);
+  }, [prefs.pincode]);
   const [selectedAddOns, setSelectedAddOns] = useState<string[]>([]);
   const [masterVersion, setMasterVersion] = useState(0);
   const [leaderboard, setLeaderboard] = useState<Record<string, LeaderboardRow[]>>({});
@@ -355,10 +375,44 @@ function Page() {
   const bookingTotal =
     (masterService ? masterService.basePrice : 0) +
     pickedAddOns.reduce((sum, item) => sum + item.price, 0);
-  const matchedWorkshops =
+  const allMatchedWorkshops =
     selectedService && category
       ? workshopsForService(selectedService, category.label, department?.id)
       : [];
+  const cityMatchedWorkshops = serviceCity
+    ? allMatchedWorkshops.filter((profile) => sameCity(profile.city, serviceCity))
+    : allMatchedWorkshops;
+  const nearbyMatchedWorkshops = serviceCity
+    ? allMatchedWorkshops
+        .filter((profile) => {
+          const distance = distanceFromPrefs(
+            { city: profile.city, pincode: profile.pincode },
+            { city: serviceCity, pincode: servicePincode },
+          );
+          return distance !== null && distance > 0 && distance <= MAX_NEARBY_KM;
+        })
+        .sort((a, b) => {
+          const da = distanceFromPrefs(
+            { city: a.city, pincode: a.pincode },
+            { city: serviceCity, pincode: servicePincode },
+          ) ?? 0;
+          const db = distanceFromPrefs(
+            { city: b.city, pincode: b.pincode },
+            { city: serviceCity, pincode: servicePincode },
+          ) ?? 0;
+          return da - db || b.level - a.level;
+        })
+    : [];
+  // Same city first. Nearby (max 20 km) only when the customer opts in.
+  const matchedWorkshops = !serviceCity
+    ? allMatchedWorkshops
+    : cityMatchedWorkshops.length > 0
+      ? cityMatchedWorkshops
+      : nearbyOptIn
+        ? nearbyMatchedWorkshops
+        : [];
+  const cityOptions = CITY_OPTIONS.map((item) => item.name);
+  const cityInOptions = cityOptions.some((name) => sameCity(name, serviceCity));
 
   const resetFlowState = () => {
     setBrand("");
@@ -437,6 +491,8 @@ function Page() {
     const year = value("year");
     const fuel = value("fuel");
     const location = value("location");
+    const city = value("city") || serviceCity;
+    const pincode = value("pincode") || servicePincode;
     const date = value("date");
     const time = value("time");
     const name = value("name") || leadGate.customer?.name || "";
@@ -456,11 +512,16 @@ function Page() {
       !year ||
       !fuel ||
       !location ||
+      !city ||
       !date ||
       !time ||
       !name
     ) {
       setError("Please fill in every required field before submitting.");
+      return;
+    }
+    if (pincode && !/^\d{6}$/.test(pincode)) {
+      setError("Enter a 6-digit pincode, or leave the pincode blank.");
       return;
     }
     if (!/^[A-Z0-9 -]{6,15}$/.test(vehicleNumber)) {
@@ -494,6 +555,9 @@ function Page() {
       fuel,
       issue: description,
       location,
+      city,
+      pincode,
+      nearbyOptIn: nearbyOptIn && cityMatchedWorkshops.length === 0,
       preferredDate: date,
       preferredTime: time,
       photoCount: photos.length,
@@ -536,6 +600,9 @@ function Page() {
         date,
         time,
         description,
+        city,
+        pincode,
+        nearbyOptIn: String(nearbyOptIn),
         aiDiagnosisId: aiDiagnosis?.id ?? "",
         aiDetectedIssue: aiDiagnosis?.result.issue ?? "",
         aiEstimatedCostLow: aiDiagnosis ? String(aiDiagnosis.result.costLow) : "",
@@ -552,10 +619,24 @@ function Page() {
     });
     clearFormStart("services_form");
 
+    const routedWorkshop = created.enquiry.routing?.currentPartnerId
+      ? created.enquiry.routing.currentWorkshopName
+      : null;
+    const routingNote = routedWorkshop
+      ? `Lead routed to ${routedWorkshop}.`
+      : city
+        ? cityMatchedWorkshops.length === 0 && nearbyOptIn
+          ? "No workshop available nearby."
+          : cityMatchedWorkshops.length === 0
+            ? `No workshop available in ${city} yet.`
+            : undefined
+        : undefined;
+
     setSubmission({
       categoryLabel: activeCategory.label,
       departmentLabel: department.label,
       serviceType,
+      routingNote,
       vehicle,
       vehicleNumber,
       slot: `${date} · ${time}`,
@@ -907,13 +988,57 @@ function Page() {
                           </span>
                         ) : null}
                       </p>
-                      <p className="mw-sell-form-note" data-testid="matching-workshops">
-                        {matchedWorkshops.length === 0
-                          ? `No verified workshop can take this job yet. Send the enquiry and the desk will arrange one.`
-                          : `Workshops that can take this job: ${matchedWorkshops
-                              .map((shop) => shop.name)
-                              .join(", ")}.`}
-                      </p>
+                      {serviceCity && cityMatchedWorkshops.length === 0 ? (
+                        <div data-testid="workshop-city-routing">
+                          <p className="mw-sell-form-note" data-testid="no-workshop-city">
+                            No workshop available in {serviceCity} yet.
+                          </p>
+                          <label
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              gap: 8,
+                              marginTop: 6,
+                            }}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={nearbyOptIn}
+                              onChange={(event) => setNearbyOptIn(event.target.checked)}
+                              data-testid="service-nearby-optin"
+                            />
+                            <span>
+                              Show nearby workshops within {MAX_NEARBY_KM} km (optional)
+                            </span>
+                          </label>
+                          {nearbyOptIn ? (
+                            nearbyMatchedWorkshops.length === 0 ? (
+                              <p
+                                className="mw-sell-form-note"
+                                data-testid="no-workshop-nearby"
+                              >
+                                No workshop available nearby.
+                              </p>
+                            ) : (
+                              <p
+                                className="mw-sell-form-note"
+                                data-testid="matching-workshops"
+                              >
+                                Nearby workshops within {MAX_NEARBY_KM} km:{" "}
+                                {nearbyMatchedWorkshops.map((shop) => shop.name).join(", ")}.
+                              </p>
+                            )
+                          ) : null}
+                        </div>
+                      ) : (
+                        <p className="mw-sell-form-note" data-testid="matching-workshops">
+                          {matchedWorkshops.length === 0
+                            ? `No verified workshop can take this job yet. Send the enquiry and the desk will arrange one.`
+                            : `Workshops that can take this job: ${matchedWorkshops
+                                .map((shop) => shop.name)
+                                .join(", ")}.`}
+                        </p>
+                      )}
                     </div>
                   )}
 
@@ -1055,9 +1180,53 @@ function Page() {
                     </select>
                   </label>
 
+                  <label className="mw-sell-field">
+                    <span className="mw-sell-field-label">City *</span>
+                    <select
+                      className="mw-sell-input"
+                      name="city"
+                      required
+                      value={serviceCity}
+                      onChange={(event) => {
+                        setServiceCity(event.target.value);
+                        setNearbyOptIn(false);
+                      }}
+                      data-testid="service-city"
+                    >
+                      <option value="">Select city</option>
+                      {!cityInOptions && serviceCity ? (
+                        <option value={serviceCity}>{serviceCity}</option>
+                      ) : null}
+                      {cityOptions.map((name) => (
+                        <option key={name} value={name}>
+                          {name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="mw-sell-field">
+                    <span className="mw-sell-field-label">
+                      Pincode <small>— optional, for nearby workshops</small>
+                    </span>
+                    <input
+                      className="mw-sell-input"
+                      type="text"
+                      inputMode="numeric"
+                      name="pincode"
+                      maxLength={6}
+                      value={servicePincode}
+                      onChange={(event) =>
+                        setServicePincode(event.target.value.replace(/\D+/g, "").slice(0, 6))
+                      }
+                      placeholder="e.g. 456001"
+                      data-testid="service-pincode"
+                    />
+                  </label>
+
                   <label className="mw-sell-field mw-sell-field--full">
                     <span className="mw-sell-field-label">
-                      Location <small>— pickup address or city</small> *
+                      Pickup address / landmark <small>— pickup address or city</small> *
                     </span>
                     <input
                       className="mw-sell-input"
@@ -1225,6 +1394,11 @@ function Page() {
                 workshop will accept it and either arrange a pickup or ask you to visit. Track this
                 page for the final estimate.
               </p>
+              {submission.routingNote ? (
+                <p className="mw-srv-enquiry-ref" data-testid="routing-note">
+                  {submission.routingNote}
+                </p>
+              ) : null}
               <div className="mw-sell-done-summary">
                 <span>{submission.categoryLabel}</span>
                 <span>{submission.departmentLabel}</span>

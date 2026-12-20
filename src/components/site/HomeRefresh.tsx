@@ -41,6 +41,13 @@ import { MAIN_NAV, PARTS_NAV_SEARCH } from "@/lib/site";
 import { MobileNav } from "@/components/site/MobileNavDrawer";
 import { useShortlist } from "@/lib/shortlist";
 import { deleteAccount, signOut, useCustomerSession } from "@/lib/account-store";
+import {
+  CITY_OPTIONS,
+  DEFAULT_CITY,
+  setPreferredCity,
+  setPreferredPincode,
+  useLocationPrefs,
+} from "@/lib/location-prefs";
 import { HOME_POPULAR_LISTINGS, lakhLabel, type BuyListing } from "@/lib/buy-catalog";
 import { allWorkshopEnquiries } from "@/lib/workshop-enquiries";
 import {
@@ -66,7 +73,7 @@ import tractorImage from "@/assets/homepage/Tractor.png";
 /* Header: logo left, location + search middle, login right.           */
 /* ------------------------------------------------------------------ */
 
-const CITIES = ["Indore", "Bhopal", "Ujjain", "Jabalpur", "Gwalior"] as const;
+const CITIES = CITY_OPTIONS.map((item) => item.name);
 
 /* Every service stays in the open navbar — nothing important hides in a menu. */
 const HOME_NAV_ICONS: Record<string, typeof ShoppingBag> = {
@@ -91,7 +98,14 @@ const HOME_NAV_ICONS: Record<string, typeof ShoppingBag> = {
 export function HomeHeader() {
   const { signedIn, customer } = useCustomerSession();
   const customerName = customer?.name?.trim();
+  const prefs = useLocationPrefs();
+  const cityLabel = prefs.city || DEFAULT_CITY;
   const navigate = useNavigate();
+
+  // A signed-in customer starts with their profile city when no city is saved.
+  useEffect(() => {
+    if (signedIn && customer?.city && !prefs.city) setPreferredCity(customer.city);
+  }, [signedIn, customer?.city, prefs.city]);
 
   const handleLogout = () => {
     signOut();
@@ -111,17 +125,42 @@ export function HomeHeader() {
           <BrandLogo homepage onLight />
 
           <details className="mwh-loc">
-            <summary aria-label="Choose your city">
+            <summary aria-label={`Choose your city, currently ${cityLabel}`}>
               <MapPin size={15} aria-hidden="true" />
-              <span>Indore</span>
+              <span>{cityLabel}</span>
               <ChevronDown size={13} aria-hidden="true" />
             </summary>
             <div className="mwh-loc-menu">
               {CITIES.map((city) => (
-                <Link key={city} to="/locations">
+                <button
+                  key={city}
+                  type="button"
+                  className={city === prefs.city ? "is-active" : undefined}
+                  data-testid={`header-city-${city.toLowerCase()}`}
+                  onClick={(event) => {
+                    setPreferredCity(city);
+                    event.currentTarget.closest("details")?.removeAttribute("open");
+                  }}
+                >
                   {city}
-                </Link>
+                </button>
               ))}
+              <label className="mwh-loc-pin">
+                <span>Pincode</span>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={prefs.pincode}
+                  placeholder="e.g. 456001"
+                  aria-label="Your pincode for nearby listings"
+                  data-testid="header-pincode"
+                  onChange={(event) => setPreferredPincode(event.target.value)}
+                />
+              </label>
+              <Link to="/locations" className="mwh-loc-all">
+                All locations
+              </Link>
             </div>
           </details>
 

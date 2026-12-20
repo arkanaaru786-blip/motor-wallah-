@@ -44,6 +44,12 @@ import { useShortlist } from "@/lib/shortlist";
 import { loadApprovedListings } from "@/lib/vehicle-approvals";
 import { markReelWatched } from "@/lib/garage";
 import type { LeadType } from "@/lib/leads";
+import { LocationFilterBar } from "@/components/site/LocationFilterBar";
+import {
+  sameCity,
+  useLocationPrefs,
+  withinNearbyRadius,
+} from "@/lib/location-prefs";
 
 const TITLE = "Buy Pre-Owned Vehicles — Cars, Bikes, Trucks & Tractors | Motor Wallah";
 const DESCRIPTION =
@@ -80,11 +86,11 @@ export const Route = createFileRoute("/buy/")({
   component: BuyPage,
 });
 
-const defaultFilters = (min = 0, max = 0): BuyFilters => ({
+const defaultFilters = (min = 0, max = 0, city = ""): BuyFilters => ({
   brand: "",
   model: "",
   fuels: [],
-  city: "",
+  city,
   price: [min, max],
   yearMin: BUY_YEAR_MIN,
   yearMax: BUY_YEAR_MAX,
@@ -98,10 +104,10 @@ const defaultFilters = (min = 0, max = 0): BuyFilters => ({
  */
 const BASE_FUELS = ["Petrol", "Diesel", "CNG", "Hybrid", "Electric"];
 
-const defaultServiceFilters = (min = 0, max = 0): BuyServiceFilters => ({
+const defaultServiceFilters = (min = 0, max = 0, city = ""): BuyServiceFilters => ({
   query: "",
   option: "",
-  city: "",
+  city,
   price: [min, max],
 });
 
@@ -131,6 +137,8 @@ function BuyPage() {
   const categoryId = category?.id ?? null;
   const serviceId = service?.id ?? null;
   const shortlist = useShortlist();
+  const prefs = useLocationPrefs();
+  const savedCity = prefs.city;
 
   const bounds = useMemo(
     () =>
@@ -142,9 +150,11 @@ function BuyPage() {
     [categoryId, serviceId],
   );
 
-  const [filters, setFilters] = useState<BuyFilters>(() => defaultFilters());
+  const [filters, setFilters] = useState<BuyFilters>(() =>
+    defaultFilters(0, 0, prefs.city),
+  );
   const [serviceFilters, setServiceFilters] = useState<BuyServiceFilters>(() =>
-    defaultServiceFilters(),
+    defaultServiceFilters(0, 0, prefs.city),
   );
   const [shortlistedOnly, setShortlistedOnly] = useState(false);
   /** Grid View (default) or Reel View for the vehicle results. */
@@ -172,14 +182,21 @@ function BuyPage() {
   }, []);
 
   // Every category gets a clean filter state and its own price range.
+  // The saved city is the default location filter.
   useEffect(() => {
-    setFilters(defaultFilters(bounds.min, bounds.max));
+    setFilters(defaultFilters(bounds.min, bounds.max, savedCity));
     setShortlistedOnly(false);
-  }, [categoryId, bounds.min, bounds.max]);
+  }, [categoryId, bounds.min, bounds.max, savedCity]);
 
   useEffect(() => {
-    setServiceFilters(defaultServiceFilters(bounds.min, bounds.max));
-  }, [serviceId, bounds.min, bounds.max]);
+    setServiceFilters(defaultServiceFilters(bounds.min, bounds.max, savedCity));
+  }, [serviceId, bounds.min, bounds.max, savedCity]);
+
+  // A city picked in the header or location bar updates the active filter.
+  useEffect(() => {
+    setFilters((prev) => (prev.city === savedCity ? prev : { ...prev, city: savedCity }));
+    setServiceFilters((prev) => (prev.city === savedCity ? prev : { ...prev, city: savedCity }));
+  }, [savedCity]);
 
   useEffect(() => {
     if ((!categoryId && !serviceId) || !shouldScroll.current) return;
@@ -208,7 +225,11 @@ function BuyPage() {
     );
     return Array.from(new Set([...BASE_FUELS, ...derived]));
   }, [categoryId, filters.brand, filters.model]);
-  const cities = useMemo(() => (categoryId ? citiesInCategory(categoryId) : []), [categoryId]);
+  const cities = useMemo(() => {
+    const list = categoryId ? citiesInCategory(categoryId) : [];
+    const active = filters.city || savedCity;
+    return active && !list.some((city) => sameCity(city, active)) ? [...list, active] : list;
+  }, [categoryId, filters.city, savedCity]);
 
   // Keep model/fuel selections valid when the brand or model changes.
   useEffect(() => {
@@ -224,14 +245,13 @@ function BuyPage() {
     });
   }, [brands, models, fuels]);
 
-  const results = useMemo(() => {
+  const vehiclePool = useMemo(() => {
     if (!categoryId) return [];
     const [low, high] = filters.price;
     return listingsInCategory(categoryId, approvedListings)
       .filter((listing) => !filters.brand || listing.brand === filters.brand)
       .filter((listing) => !filters.model || listing.model === filters.model)
       .filter((listing) => filters.fuels.length === 0 || filters.fuels.includes(listing.fuel))
-      .filter((listing) => !filters.city || listing.city === filters.city)
       .filter((listing) => listing.year >= filters.yearMin && listing.year <= filters.yearMax)
       .filter((listing) => {
         const amount = Math.round(listing.priceLakh * 100000);
@@ -248,6 +268,28 @@ function BuyPage() {
           a.priceLakh - b.priceLakh,
       );
   }, [categoryId, filters, shortlistedOnly, shortlist.ids, approvedListings]);
+
+  const cityResults = useMemo(
+    () =>
+      filters.city
+        ? vehiclePool.filter((listing) => sameCity(listing.city, filters.city))
+        : vehiclePool,
+    [vehiclePool, filters.city],
+  );
+  const nearby10 = useMemo(
+    () => (savedCity ? vehiclePool.filter((l) => withinNearbyRadius(l, prefs, 10)) : []),
+    [vehiclePool, prefs, savedCity],
+  );
+  const nearby20 = useMemo(
+    () => (savedCity ? vehiclePool.filter((l) => withinNearbyRadius(l, prefs, 20)) : []),
+    [vehiclePool, prefs, savedCity],
+  );
+  // Nearby is used only when the selected city has no results, and never past 20 km.
+  const results = useMemo(() => {
+    if (!filters.city) return cityResults;
+    if (cityResults.length > 0 || !prefs.radius) return cityResults;
+    return prefs.radius === 10 ? nearby10 : nearby20;
+  }, [cityResults, filters.city, prefs.radius, nearby10, nearby20]);
 
   const activeCount = categoryId
     ? [
@@ -268,20 +310,41 @@ function BuyPage() {
     () => (serviceId ? serviceOptionsInCategory(serviceId) : []),
     [serviceId],
   );
-  const serviceCityList = useMemo(
-    () => (serviceId ? serviceCitiesInCategory(serviceId) : []),
-    [serviceId],
-  );
+  const serviceCityList = useMemo(() => {
+    const list = serviceId ? serviceCitiesInCategory(serviceId) : [];
+    const active = serviceFilters.city || savedCity;
+    return active && !list.some((city) => sameCity(city, active)) ? [...list, active] : list;
+  }, [serviceId, serviceFilters.city, savedCity]);
 
-  const serviceResults = useMemo(() => {
+  const servicePool = useMemo(() => {
     if (!serviceId) return [];
     const [low, high] = serviceFilters.price;
     return serviceListingsInCategory(serviceId)
       .filter((listing) => matchesServiceSearch(listing, serviceFilters.query))
       .filter((listing) => !serviceFilters.option || listing.option === serviceFilters.option)
-      .filter((listing) => !serviceFilters.city || listing.city === serviceFilters.city)
       .filter((listing) => listing.priceValue >= low && listing.priceValue <= high);
   }, [serviceId, serviceFilters]);
+
+  const serviceCityResults = useMemo(
+    () =>
+      serviceFilters.city
+        ? servicePool.filter((listing) => sameCity(listing.city, serviceFilters.city))
+        : servicePool,
+    [servicePool, serviceFilters.city],
+  );
+  const serviceNearby10 = useMemo(
+    () => (savedCity ? servicePool.filter((l) => withinNearbyRadius(l, prefs, 10)) : []),
+    [servicePool, prefs, savedCity],
+  );
+  const serviceNearby20 = useMemo(
+    () => (savedCity ? servicePool.filter((l) => withinNearbyRadius(l, prefs, 20)) : []),
+    [servicePool, prefs, savedCity],
+  );
+  const serviceResults = useMemo(() => {
+    if (!serviceFilters.city) return serviceCityResults;
+    if (serviceCityResults.length > 0 || !prefs.radius) return serviceCityResults;
+    return prefs.radius === 10 ? serviceNearby10 : serviceNearby20;
+  }, [serviceCityResults, serviceFilters.city, prefs.radius, serviceNearby10, serviceNearby20]);
 
   const serviceActiveCount = serviceId
     ? [
@@ -307,13 +370,14 @@ function BuyPage() {
 
   const patch = (next: Partial<BuyFilters>) => setFilters((prev) => ({ ...prev, ...next }));
   const clearAll = () => {
-    setFilters(defaultFilters(bounds.min, bounds.max));
+    setFilters(defaultFilters(bounds.min, bounds.max, savedCity));
     setShortlistedOnly(false);
   };
 
   const patchService = (next: Partial<BuyServiceFilters>) =>
     setServiceFilters((prev) => ({ ...prev, ...next }));
-  const clearService = () => setServiceFilters(defaultServiceFilters(bounds.min, bounds.max));
+  const clearService = () =>
+    setServiceFilters(defaultServiceFilters(bounds.min, bounds.max, savedCity));
 
   const countLabel = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
@@ -401,6 +465,22 @@ function BuyPage() {
               ) : null}
 
               <div className="mw-buy-main">
+                {category || service ? (
+                  <LocationFilterBar
+                    cityCount={
+                      service
+                        ? serviceFilters.city
+                          ? serviceCityResults.length
+                          : servicePool.length
+                        : filters.city
+                          ? cityResults.length
+                          : vehiclePool.length
+                    }
+                    nearby10Count={service ? serviceNearby10.length : nearby10.length}
+                    nearby20Count={service ? serviceNearby20.length : nearby20.length}
+                    testId="buy-location-bar"
+                  />
+                ) : null}
                 {category && (
                   <div className="mw-buy-flow">
                     <BuyBrandRail
@@ -514,10 +594,15 @@ function BuyPage() {
                   serviceResults.length === 0 ? (
                     <div className="mw-empty">
                       <SearchX size={26} aria-hidden="true" />
-                      <p className="mw-empty-title">No {service.label.toLowerCase()} listed yet</p>
+                      <p className="mw-empty-title">
+                        {serviceFilters.city && serviceCityResults.length === 0
+                          ? `No listings in ${serviceFilters.city} yet.`
+                          : `No ${service.label.toLowerCase()} listed yet`}
+                      </p>
                       <p className="mw-empty-text">
-                        Real partner records appear here once they are added. Try clearing the{" "}
-                        {service.optionLabel.toLowerCase()} or city filter.
+                        {serviceFilters.city && serviceCityResults.length === 0
+                          ? "Try another city, or switch on Show nearby above (10 km / 20 km)."
+                          : `Real partner records appear here once they are added. Try clearing the ${service.optionLabel.toLowerCase()} or city filter.`}
                       </p>
                       <button
                         type="button"
@@ -544,7 +629,9 @@ function BuyPage() {
                     <div className="mw-empty">
                       <SearchX size={26} aria-hidden="true" />
                       <p className="mw-empty-title">
-                        No vehicles listed yet. Be the first to sell!
+                        {filters.city && cityResults.length === 0 && (!prefs.radius || results.length === 0)
+                          ? `No listings in ${filters.city} yet.`
+                          : "No vehicles listed yet. Be the first to sell!"}
                       </p>
                       {filters.verifiedOnly ? (
                         <p className="mw-empty-text">

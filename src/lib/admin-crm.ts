@@ -17,6 +17,7 @@ import { replicaRead, replicaWrite } from "@/lib/cloud-store";
  * audit log. Hiding a button in the UI is never the only defence.
  */
 import { readLeadQueue, type Lead, type LeadType } from "./leads";
+import { detectCity } from "@/lib/location-prefs";
 import { listDiagnoses, VEHICLE_TYPE_LABEL, type AiDiagnosis } from "./ai-diagnoses";
 import {
   ROLES,
@@ -104,6 +105,8 @@ export type CrmCase = {
   /** Deal value in rupees; drives the revenue KPI for won cases. */
   value: number;
   vehicle: string | null;
+  /** Customer city, from the lead location or city field. Used for CRM city filter. */
+  city?: string | null;
   summary: string;
   approvalRequired: boolean;
   notes: CaseNote[];
@@ -790,6 +793,9 @@ function leadToCase(lead: Lead, index: number): CrmCase {
     fields["franchiseType"],
     reference ? `Ref ${reference}` : "",
   ].filter((bit): bit is string => Boolean(bit));
+  const rawCity = (fields["city"] ?? "").trim();
+  const leadCity =
+    detectCity([rawCity, lead.location ?? "", fields["location"] ?? ""].join(" ")) || rawCity || null;
 
   return {
     id: `MWC-${String(3100 + index)}`,
@@ -806,6 +812,7 @@ function leadToCase(lead: Lead, index: number): CrmCase {
     dueAt: dueFrom(createdAt, type),
     value: 0,
     vehicle: lead.vehicleName?.trim() || null,
+    city: leadCity,
     summary: summaryBits.join(" · ") || "Submitted through the website lead queue.",
     approvalRequired: type === "Finance",
     notes: [],

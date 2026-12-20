@@ -67,6 +67,7 @@ import {
   type LeadSource,
 } from "@/lib/crm-leads";
 import { syncLeadQueueFromCloud } from "@/lib/leads";
+import { CITY_NAMES } from "@/lib/location-prefs";
 
 type CrmTab = "leads" | "requests";
 
@@ -135,6 +136,7 @@ export function UnifiedCrm({
   const [leadPriority, setLeadPriority] =
     useState<(typeof PRIORITY_FILTERS)[number]>("all");
   const [leadStatus, setLeadStatus] = useState<(typeof STATUS_FILTERS)[number]>("all");
+  const [leadCity, setLeadCity] = useState("all");
   const [leadFrom, setLeadFrom] = useState("");
   const [leadTo, setLeadTo] = useState("");
   const [selectedLeadId, setSelectedLeadId] = useState<string | null>(initialLeadId);
@@ -221,6 +223,10 @@ export function UnifiedCrm({
       })
       .filter((item) => leadPriority === "all" || item.priority === leadPriority)
       .filter((item) => leadStatus === "all" || item.status === leadStatus)
+      .filter(
+        (item) =>
+          leadCity === "all" || (item.city ?? "").toLowerCase() === leadCity.toLowerCase(),
+      )
       .filter((item) => inDateRange(item.createdAt, leadFrom, leadTo))
       .filter((item) => {
         if (!needle) return true;
@@ -230,6 +236,7 @@ export function UnifiedCrm({
           leadTrackingId(item),
           item.id,
           item.vehicle ?? "",
+          item.city ?? "",
           item.source,
           item.type,
         ]
@@ -246,6 +253,7 @@ export function UnifiedCrm({
     leadDepartment,
     leadPriority,
     leadStatus,
+    leadCity,
     leadFrom,
     leadTo,
   ]);
@@ -287,6 +295,7 @@ export function UnifiedCrm({
     setLeadDepartment("all");
     setLeadPriority("all");
     setLeadStatus("all");
+    setLeadCity("all");
     setLeadFrom("");
     setLeadTo("");
   };
@@ -305,6 +314,7 @@ export function UnifiedCrm({
     (leadDepartment !== "all" ? 1 : 0) +
     (leadPriority !== "all" ? 1 : 0) +
     (leadStatus !== "all" ? 1 : 0) +
+    (leadCity !== "all" ? 1 : 0) +
     (leadFrom ? 1 : 0) +
     (leadTo ? 1 : 0);
 
@@ -457,6 +467,22 @@ export function UnifiedCrm({
                   ))}
                 </select>
               </label>
+              <label className="mw-admin-select">
+                <span className="sr-only">Filter by city</span>
+                <select
+                  value={leadCity}
+                  onChange={(event) => setLeadCity(event.target.value)}
+                  aria-label="Filter leads by city"
+                  data-testid="crm-lead-filter-city"
+                >
+                  <option value="all">All cities</option>
+                  {CITY_NAMES.map((city) => (
+                    <option key={city} value={city}>
+                      {city}
+                    </option>
+                  ))}
+                </select>
+              </label>
               {leadFilterCount > 0 ? (
                 <button
                   type="button"
@@ -514,6 +540,7 @@ export function UnifiedCrm({
                   <tr>
                     <th scope="col">Name</th>
                     <th scope="col">Mobile</th>
+                    <th scope="col">City</th>
                     <th scope="col">Vehicle / Category</th>
                     <th scope="col">Source</th>
                     <th scope="col">Priority</th>
@@ -540,6 +567,9 @@ export function UnifiedCrm({
                         >
                           {item.mobile}
                         </a>
+                      </td>
+                      <td data-label="City" data-testid={`crm-lead-city-${item.id}`}>
+                        {item.city || "—"}
                       </td>
                       <td data-label="Vehicle / Category">{leadVehicleLabel(item)}</td>
                       <td data-label="Source">

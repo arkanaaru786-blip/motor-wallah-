@@ -16,6 +16,11 @@ import { replicaRead, replicaWrite } from "@/lib/cloud-store";
 import { ensureWorkshopPartsOrder, partsOrderForEnquiry } from "@/lib/partner-data";
 import { newTrackingId } from "@/lib/service-tracking";
 import { eligibleWorkshopsForJob } from "@/lib/workshop-services";
+import {
+  MAX_NEARBY_KM,
+  distanceFromPrefs,
+  sameCity,
+} from "@/lib/location-prefs";
 import type { PaymentLink } from "@/lib/razorpay-checkout";
 
 const KEY = "mw_workshop_enquiries_v1";
@@ -432,6 +437,11 @@ export type WorkshopEnquiry = {
   aiCostLow?: number | undefined;
   aiCostHigh?: number | undefined;
   location: string;
+  /** Customer city + optional pincode, used to route the lead by city. */
+  city?: string | undefined;
+  pincode?: string | undefined;
+  /** Customer opted in to nearby workshops (max 20 km) when no same-city workshop exists. */
+  nearbyOptIn?: boolean | undefined;
   preferredDate: string;
   preferredTime: string;
   photoCount: number;
@@ -531,6 +541,9 @@ function normaliseRouting(raw: unknown): LeadRouting | null {
 function normaliseEnquiry(row: WorkshopEnquiry): WorkshopEnquiry {
   return {
     ...row,
+    city: typeof row.city === "string" ? row.city : "",
+    pincode: typeof row.pincode === "string" ? row.pincode : "",
+    nearbyOptIn: Boolean(row.nearbyOptIn),
     approval: { ...emptyApproval(), ...(row.approval ?? {}) },
     delivery: { ...emptyDelivery(), ...(row.delivery ?? {}) },
     handover: { ...emptyHandover(), ...(row.handover ?? {}) },
@@ -613,24 +626,73 @@ export const getEnquiry = (id: string): WorkshopEnquiry | null =>
  * first. The booked workshop is preferred first when it is eligible. A
  * workshop that is already in `declinedBy` is never offered the lead again.
  */
+type RoutingJob = {
+  serviceType: string;
+  category: string;
+  department?: string | null | undefined;
+  fuel?: string | null | undefined;
+  city?: string | null | undefined;
+  pincode?: string | null | undefined;
+  nearbyOptIn?: boolean | null | undefined;
+};
+
+/**
+ * Limit eligible workshops by customer location: same city first. Only when the
+ * city has no eligible workshop AND the customer opted in do we consider
+ * workshops within 20 km. Beyond 20 km is never used.
+ */
+function locationScopedWorkshops(
+  eligible: ReturnType<typeof eligibleWorkshopsForJob>,
+  job: RoutingJob,
+) {
+  const jobCity = (job.city ?? "").trim();
+  if (!jobCity) return eligible;
+  const same = eligible.filter((profile) => sameCity(profile.city, jobCity));
+  if (same.length > 0) return same;
+  if (!job.nearbyOptIn) return [];
+  return eligible
+    .map((profile) => ({
+      profile,
+      distance: distanceFromPrefs(
+        { city: profile.city, pincode: profile.pincode },
+        { city: jobCity, pincode: job.pincode ?? "" },
+      ),
+    }))
+    .filter(
+      (entry) =>
+        entry.distance !== null && entry.distance > 0 && entry.distance <= MAX_NEARBY_KM,
+    )
+    .sort(
+      (a, b) =>
+        (a.distance ?? 0) - (b.distance ?? 0) || b.profile.level - a.profile.level,
+    )
+    .map((entry) => entry.profile);
+}
+
 function routeLead(
-  job: { serviceType: string; category: string; department?: string | null; fuel?: string | null },
+  job: RoutingJob,
   now: number,
   previous: LeadRouting | null,
   declinePartnerId?: string | null,
   preferPartnerId?: string | null,
 ): LeadRouting {
-  const eligible = eligibleWorkshopsForJob({
+  const allEligible = eligibleWorkshopsForJob({
     serviceType: job.serviceType,
     category: job.category,
     department: job.department ?? null,
     fuel: job.fuel ?? null,
   });
+  // A workshop explicitly booked from its profile page stays first, whatever
+  // the customer's city is — that is a manual choice.
+  const bookedPreferred = preferPartnerId
+    ? (allEligible.find((profile) => profile.partnerId === preferPartnerId) ?? null)
+    : null;
+  const eligible = bookedPreferred
+    ? allEligible.filter((profile) => profile.partnerId === bookedPreferred.partnerId)
+    : locationScopedWorkshops(allEligible, job);
   const declined = new Set(previous?.declinedBy ?? []);
   if (declinePartnerId) declined.add(declinePartnerId);
-  const preferred = preferPartnerId
-    ? (eligible.find((profile) => profile.partnerId === preferPartnerId) ?? null)
-    : null;
+  const preferred = bookedPreferred;
   const next =
     (preferred && !declined.has(preferred.partnerId) ? preferred : null) ??
     eligible.find((profile) => !declined.has(profile.partnerId)) ??
@@ -658,28 +720,35 @@ export function sweepLeadRouting(now = Date.now()): boolean {
   let changed = false;
   const next = rows.map((row) => {
     if (row.partnerId !== null || row.status !== "New") return row;
+    const routingJob: RoutingJob = {
+      serviceType: row.serviceType,
+      category: row.category,
+      department: row.department ?? null,
+      fuel: row.fuel ?? null,
+      city: row.city ?? null,
+      pincode: row.pincode ?? null,
+      nearbyOptIn: row.nearbyOptIn ?? false,
+    };
     const routing = row.routing;
     if (!routing) {
       changed = true;
-      return { ...row, routing: routeLead(row, now, null) };
+      return { ...row, routing: routeLead(routingJob, now, null) };
     }
     if (routing.currentPartnerId) {
       const expired = Boolean(routing.expiresAt && Date.parse(routing.expiresAt) <= now);
-      const stillEligible = eligibleWorkshopsForJob({
-        serviceType: row.serviceType,
-        category: row.category,
-        department: row.department ?? null,
-        fuel: row.fuel ?? null,
-      }).some((profile) => profile.partnerId === routing.currentPartnerId);
+      const stillEligible = locationScopedWorkshops(
+        eligibleWorkshopsForJob(routingJob),
+        routingJob,
+      ).some((profile) => profile.partnerId === routing.currentPartnerId);
       if (expired || !stillEligible) {
         changed = true;
-        return { ...row, routing: routeLead(row, now, routing, routing.currentPartnerId) };
+        return { ...row, routing: routeLead(routingJob, now, routing, routing.currentPartnerId) };
       }
       return row;
     }
     if (!routing.exhausted) {
       changed = true;
-      return { ...row, routing: routeLead(row, now, routing) };
+      return { ...row, routing: routeLead(routingJob, now, routing) };
     }
     return row;
   });
@@ -750,6 +819,9 @@ export type NewEnquiryInput = {
   aiCostLow?: number | undefined;
   aiCostHigh?: number | undefined;
   location: string;
+  city?: string | undefined;
+  pincode?: string | undefined;
+  nearbyOptIn?: boolean | undefined;
   preferredDate: string;
   preferredTime: string;
   photoCount: number;
@@ -814,6 +886,9 @@ export function createWorkshopEnquiry(input: NewEnquiryInput): CreateEnquiryResu
     aiCostLow: input.aiCostLow,
     aiCostHigh: input.aiCostHigh,
     location: input.location.trim(),
+    city: (input.city ?? "").trim(),
+    pincode: (input.pincode ?? "").trim(),
+    nearbyOptIn: Boolean(input.nearbyOptIn),
     preferredDate: input.preferredDate,
     preferredTime: input.preferredTime,
     photoCount: Math.max(0, Math.round(input.photoCount)),

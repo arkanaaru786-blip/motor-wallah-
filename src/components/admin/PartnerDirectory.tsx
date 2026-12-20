@@ -197,6 +197,7 @@ export function PartnerDirectory({
   const [filter, setFilter] = useState<TypeFilter>(initialFilter);
   const [query, setQuery] = useState(initialQuery);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>(initialStatus);
+  const [cityFilter, setCityFilter] = useState("all");
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const openedInitialPartner = useRef(false);
   const [version, setVersion] = useState(0);
@@ -352,11 +353,23 @@ export function PartnerDirectory({
     [rows],
   );
 
+  const cityOptions = useMemo(
+    () =>
+      Array.from(new Set(rows.map((row) => row.city.trim()).filter(Boolean))).sort((a, b) =>
+        a.localeCompare(b),
+      ),
+    [rows],
+  );
+
   const visible = useMemo(() => {
     const needle = query.trim().toLowerCase();
     return rows
       .filter((row) => filter === "all" || row.type === filter)
       .filter((row) => statusFilter === "all" || row.status === statusFilter)
+      .filter(
+        (row) =>
+          cityFilter === "all" || row.city.trim().toLowerCase() === cityFilter.toLowerCase(),
+      )
       .filter((row) => {
         if (!needle) return true;
         return [
@@ -366,6 +379,7 @@ export function PartnerDirectory({
           row.id,
           row.loginId,
           row.city,
+          row.pincode,
           row.mobile,
           row.email,
           row.vehicleCategory,
@@ -375,7 +389,7 @@ export function PartnerDirectory({
           .toLowerCase()
           .includes(needle);
       });
-  }, [rows, filter, statusFilter, query]);
+  }, [rows, filter, statusFilter, cityFilter, query]);
 
   const counts = useMemo(
     () => ({
@@ -406,6 +420,7 @@ export function PartnerDirectory({
     setQuery("");
     setStatusFilter("all");
     setFilter("all");
+    setCityFilter("all");
   };
 
   const clearForm = (type: AccountType) => {
@@ -1096,12 +1111,28 @@ export function PartnerDirectory({
               type="search"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search business, contact, ID, city or mobile…"
+              placeholder="Search business, contact, ID, city, pincode or mobile…"
               aria-label="Search partners"
               data-testid="partner-search"
             />
           </div>
           <div className="mw-admin-quickfilters">
+            <label className="mw-admin-select">
+              <span className="sr-only">Filter by city</span>
+              <select
+                value={cityFilter}
+                onChange={(event) => setCityFilter(event.target.value)}
+                aria-label="Filter by city"
+                data-testid="partner-filter-city"
+              >
+                <option value="all">All cities</option>
+                {cityOptions.map((city) => (
+                  <option key={city} value={city}>
+                    {city}
+                  </option>
+                ))}
+              </select>
+            </label>
             <label className="mw-admin-select">
               <span className="sr-only">Filter by status</span>
               <select
@@ -1115,7 +1146,7 @@ export function PartnerDirectory({
                 <option value="Disabled">Disabled</option>
               </select>
             </label>
-            {query.trim() || statusFilter !== "all" || filter !== "all" ? (
+            {query.trim() || statusFilter !== "all" || filter !== "all" || cityFilter !== "all" ? (
               <button
                 type="button"
                 className="mw-admin-ghost is-subtle"
@@ -1145,6 +1176,8 @@ export function PartnerDirectory({
                   <th scope="col">Type</th>
                   <th scope="col">Portal ID</th>
                   <th scope="col">Contact</th>
+                  <th scope="col">City</th>
+                  <th scope="col">Pincode</th>
                   <th scope="col">Location / KYC</th>
                   <th scope="col">Status</th>
                   <th scope="col">Last login</th>
@@ -1177,6 +1210,12 @@ export function PartnerDirectory({
                     <td data-label="Contact">
                       <div className="is-muted">{row.contact}</div>
                       <div className="is-muted">{row.mobile}</div>
+                    </td>
+                    <td data-label="City" data-testid={`partner-city-${row.id}`}>
+                      {row.city || "—"}
+                    </td>
+                    <td data-label="Pincode" data-testid={`partner-pincode-${row.id}`}>
+                      {row.pincode || "—"}
                     </td>
                     <td data-label="Location / KYC">
                       <div className="is-muted">

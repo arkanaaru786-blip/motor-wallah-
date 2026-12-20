@@ -34,6 +34,7 @@
 @import "./styles/nextgen.css";
 @import "./styles/home-refresh.css";
 @import "./styles/navbar.css";
+@import "./styles/location-filter.css";
 
 @custom-variant dark (&:is(.dark *));
 
