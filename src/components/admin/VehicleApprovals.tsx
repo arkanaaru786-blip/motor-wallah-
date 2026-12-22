@@ -405,6 +405,22 @@ export function VehicleApprovalsPanel({
                           No walkaround video
                         </div>
                       )}
+                      {row.valuationHigh > 0 ? (
+                        <div
+                          className="mw-approval-valuation"
+                          data-testid={`approval-valuation-${row.id}`}
+                        >
+                          <span className="mw-dealer-chip is-featured">Instant Quote</span>
+                          <span className="is-muted">
+                            AI valuation: {approvalPrice(row.valuationLow)} –{" "}
+                            {approvalPrice(row.valuationHigh)}
+                            {row.valuationCondition ? ` · Condition: ${row.valuationCondition}` : ""}
+                          </span>
+                          {row.valuationNotes.length > 0 ? (
+                            <span className="is-muted">{row.valuationNotes.join(" · ")}</span>
+                          ) : null}
+                        </div>
+                      ) : null}
                     </td>
                     <td>
                       <strong>{row.dealerName || row.dealerId}</strong>

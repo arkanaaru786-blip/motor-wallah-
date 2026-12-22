@@ -161,6 +161,11 @@ export type BuyListing = {
   videoAiStatus?: string | null;
   /** True when Master Admin verified the video. */
   videoVerified?: boolean;
+  /** Instant AI valuation range shown to the seller (rupees). */
+  valuationLow?: number;
+  valuationHigh?: number;
+  valuationCondition?: string;
+  valuationNotes?: string[];
 };
 
 const CATEGORY_IMAGES: Record<NonCarCategoryId, string> = {

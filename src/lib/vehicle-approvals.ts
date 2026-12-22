@@ -46,6 +46,11 @@ export type VehicleApproval = {
   videoAiStatus: "" | "pending" | "done" | "failed";
   /** Set by Master Admin when the video is checked. */
   videoVerified: boolean;
+  /** Instant AI valuation shown to the seller (0 when none was saved). */
+  valuationLow: number;
+  valuationHigh: number;
+  valuationCondition: string;
+  valuationNotes: string[];
   rejectionReason: string;
   createdAt: string;
   decidedAt: string | null;
@@ -59,7 +64,12 @@ const BASE_COLUMNS =
   "id, dealer_id, dealer_name, category, brand, model, vehicle_name, year, price, km, fuel, city, status, featured, description, image_urls, rejection_reason, created_at, decided_at, transmission, contact_mobile, seller_type";
 const VIDEO_COLUMNS =
   ", video_url, video_summary, video_highlights, video_ai_status, video_verified";
-const COLUMNS = BASE_COLUMNS + VIDEO_COLUMNS;
+const VALUATION_COLUMNS =
+  ", valuation_low, valuation_high, valuation_condition, valuation_notes";
+/** Newest column set: customer + video + valuation columns. */
+const COLUMNS = BASE_COLUMNS + VIDEO_COLUMNS + VALUATION_COLUMNS;
+/** Before supabase/sell-valuation.sql the valuation columns are missing. */
+const VIDEO_ONLY_COLUMNS = BASE_COLUMNS + VIDEO_COLUMNS;
 
 /** Columns that exist before supabase/sell-listings.sql is run. */
 const LEGACY_COLUMNS =
@@ -93,6 +103,10 @@ type Row = {
   video_highlights?: string[] | null;
   video_ai_status?: string | null;
   video_verified?: boolean | null;
+  valuation_low?: number | string | null;
+  valuation_high?: number | string | null;
+  valuation_condition?: string | null;
+  valuation_notes?: string[] | null;
 };
 
 const normalizeAiStatus = (value: string | null | undefined): "" | "pending" | "done" | "failed" =>
@@ -134,6 +148,15 @@ const rowToApproval = (row: Row): VehicleApproval => ({
     : [],
   videoAiStatus: normalizeAiStatus(row.video_ai_status),
   videoVerified: Boolean(row.video_verified),
+  valuationLow: Number(row.valuation_low ?? 0) || 0,
+  valuationHigh: Number(row.valuation_high ?? 0) || 0,
+  valuationCondition: (row.valuation_condition ?? "").trim(),
+  valuationNotes: Array.isArray(row.valuation_notes)
+    ? row.valuation_notes
+        .filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+        .map((item) => item.trim())
+        .slice(0, 8)
+    : [],
   createdAt: row.created_at,
   decidedAt: row.decided_at,
 });
@@ -227,8 +250,17 @@ export async function loadApprovals(): Promise<{
   let data: Row[] | null = (full.data ?? null) as unknown as Row[] | null;
   let error = full.error;
 
-  // Before supabase/vehicle-videos.sql the video columns are missing; then
-  // before supabase/sell-listings.sql the customer columns are missing too.
+  // Fall back one migration at a time: no valuation columns, then no video
+  // columns, then no customer columns.
+  if (error && isMissingTable(error)) {
+    const videoOnly = await client
+      .from("vehicle_approvals")
+      .select(VIDEO_ONLY_COLUMNS)
+      .order("created_at", { ascending: false })
+      .limit(300);
+    data = (videoOnly.data ?? null) as unknown as Row[] | null;
+    error = videoOnly.error;
+  }
   if (error && isMissingTable(error)) {
     const base = await client
       .from("vehicle_approvals")
@@ -421,8 +453,18 @@ export async function loadApprovedListings(): Promise<BuyListing[]> {
 
   let data: unknown = full.data;
   let error = full.error;
-  // Before supabase/vehicle-videos.sql the video columns are missing; the
-  // approved listings must still load, just without videos.
+  // Fall back one migration at a time: no valuation columns, then no video
+  // columns, then no customer columns. Approved listings always load.
+  if (error && isMissingTable(error)) {
+    const videoOnly = await client
+      .from("vehicle_approvals")
+      .select(VIDEO_ONLY_COLUMNS)
+      .eq("status", "Approved")
+      .order("decided_at", { ascending: false })
+      .limit(100);
+    data = videoOnly.data;
+    error = videoOnly.error;
+  }
   if (error && isMissingTable(error)) {
     const base = await client
       .from("vehicle_approvals")
@@ -488,6 +530,14 @@ export async function loadApprovedListings(): Promise<BuyListing[]> {
         : {}),
       ...(approval.videoAiStatus ? { videoAiStatus: approval.videoAiStatus } : {}),
       ...(approval.videoVerified ? { videoVerified: true } : {}),
+      ...(approval.valuationHigh > 0
+        ? {
+            valuationLow: approval.valuationLow,
+            valuationHigh: approval.valuationHigh,
+            valuationCondition: approval.valuationCondition,
+            valuationNotes: approval.valuationNotes,
+          }
+        : {}),
     };
   });
 }

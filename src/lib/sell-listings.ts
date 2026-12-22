@@ -99,6 +99,13 @@ export type NewSellListing = {
   photos: File[];
   /** Optional walkaround video (one clip <= 60 s / 50 MB, or a YouTube/Instagram link). */
   video?: VehicleVideoDraft;
+  /** Instant AI valuation shown to the seller in the wizard (rupees). */
+  valuation?: {
+    low: number;
+    high: number;
+    condition: string;
+    notes: string[];
+  };
 };
 
 export type SellListingResult = {
@@ -108,6 +115,8 @@ export type SellListingResult = {
   photoWarning?: string;
   /** Set when the listing saved but the video could not be stored. */
   videoWarning?: string;
+  /** Set when the listing saved but the valuation could not be stored. */
+  valuationWarning?: string;
 };
 
 /**
@@ -197,17 +206,63 @@ export async function submitSellListing(input: NewSellListing): Promise<SellList
         video_ai_status: videoAiStatus,
       }
     : {};
-  const extended: Record<string, unknown> = { ...customerOnly, ...videoColumns };
+  const valuation = input.valuation;
+  const hasValuation = Boolean(
+    valuation &&
+      Number.isFinite(valuation.low) &&
+      Number.isFinite(valuation.high) &&
+      valuation.high > 0,
+  );
+  const valuationColumns: Record<string, unknown> = hasValuation
+    ? {
+        valuation_low: Math.round(valuation!.low),
+        valuation_high: Math.round(valuation!.high),
+        valuation_condition: (valuation!.condition ?? "").slice(0, 40),
+        valuation_notes: (valuation!.notes ?? []).slice(0, 8),
+      }
+    : {};
 
-  let { error } = await client.from("vehicle_approvals").insert(extended as never);
+  const insertRow = (payload: Record<string, unknown>) =>
+    client.from("vehicle_approvals").insert(payload as never);
+
+  const extended: Record<string, unknown> = {
+    ...customerOnly,
+    ...videoColumns,
+    ...valuationColumns,
+  };
+  let { error } = await insertRow(extended);
   let videoDropped = false;
+  let valuationDropped = false;
 
-  if (error && isMissingTable(error) && videoUrl) {
-    // Before supabase/vehicle-videos.sql the video columns are missing: keep
-    // the customer columns (and the listing) without the video.
-    const retry = await client.from("vehicle_approvals").insert(customerOnly);
-    error = retry.error;
-    if (!error) videoDropped = true;
+  // Fall back one migration at a time so a missing column never loses the
+  // listing: first the valuation columns, then the video columns.
+  if (error && isMissingTable(error)) {
+    if (hasValuation) {
+      const withoutValuation = await insertRow({ ...customerOnly, ...videoColumns });
+      if (!withoutValuation.error) {
+        error = null;
+        valuationDropped = true;
+      } else if (isMissingTable(withoutValuation.error) && videoUrl) {
+        const withoutVideo = await insertRow(customerOnly);
+        if (!withoutVideo.error) {
+          error = null;
+          valuationDropped = true;
+          videoDropped = true;
+        } else {
+          error = withoutVideo.error;
+        }
+      } else {
+        error = withoutValuation.error;
+      }
+    } else if (videoUrl) {
+      const withoutVideo = await insertRow(customerOnly);
+      if (!withoutVideo.error) {
+        error = null;
+        videoDropped = true;
+      } else {
+        error = withoutVideo.error;
+      }
+    }
   }
 
   // Before supabase/sell-listings.sql is run the extra columns do not exist.
@@ -227,6 +282,7 @@ export async function submitSellListing(input: NewSellListing): Promise<SellList
     if (!legacy.error) {
       error = null;
       if (videoUrl) videoDropped = true;
+      if (hasValuation) valuationDropped = true;
     } else {
       error = legacy.error;
     }
@@ -246,12 +302,16 @@ export async function submitSellListing(input: NewSellListing): Promise<SellList
   const videoWarning = videoDropped
     ? "The video walkaround could not be saved because the video columns are not in the database yet — run supabase/vehicle-videos.sql, then add the video again from your dashboard."
     : undefined;
+  const valuationWarning = valuationDropped
+    ? "The instant valuation could not be saved because the valuation columns are not in the database yet — run supabase/sell-valuation.sql. The listing itself is saved."
+    : undefined;
 
-  if (photoWarning || videoWarning) {
+  if (photoWarning || videoWarning || valuationWarning) {
     return {
       ok: true,
       ...(photoWarning ? { photoWarning } : {}),
       ...(videoWarning ? { videoWarning } : {}),
+      ...(valuationWarning ? { valuationWarning } : {}),
     };
   }
 

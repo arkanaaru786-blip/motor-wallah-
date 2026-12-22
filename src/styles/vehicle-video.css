@@ -396,7 +396,168 @@
   text-decoration: none;
 }
 
+/* ------------------------------------------- Instant quote (sell valuation) */
+.mw-tag--quote {
+  background: #fff7ed;
+  border: 1px solid #fed7aa;
+  color: #9a3412;
+}
+
+.buy-video-tag--quote {
+  background: #fff7ed;
+  border-color: #fed7aa;
+  color: #9a3412;
+}
+
+.buy-instant-quote {
+  margin-top: 12px;
+  padding: 11px 13px;
+  border-radius: 12px;
+  border: 1px solid #fed7aa;
+  background: linear-gradient(180deg, #fffaf3, #fff);
+}
+
+.buy-instant-quote-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0 0 4px;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #9a3412;
+}
+
+.buy-instant-quote-range {
+  margin: 0 0 4px;
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--foreground, #14161a);
+}
+
+.buy-instant-quote-note {
+  margin: 0;
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: var(--muted-foreground, #6b7280);
+}
+
+/* Sell wizard: instant valuation card */
+.mw-sell-valuation {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+  border-radius: 16px;
+  border: 1px solid #fed7aa;
+  background: linear-gradient(180deg, #fffaf3, #fff);
+  box-shadow: 0 10px 24px rgba(154, 52, 18, 0.08);
+}
+
+.mw-sell-valuation-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mw-sell-valuation-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: #9a3412;
+}
+
+.mw-sell-valuation-title {
+  margin: 0;
+  font-family: var(--font-display, inherit);
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--foreground, #14161a);
+}
+
+.mw-sell-valuation-range {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1.2;
+  color: var(--primary, #d92d20);
+}
+
+.mw-sell-valuation-note {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--muted-foreground, #6b7280);
+}
+
+.mw-sell-valuation-factors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mw-sell-valuation-factors li {
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid #fed7aa;
+  background: #fff;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #7c2d12;
+}
+
+.mw-sell-condition-check {
+  margin-top: 4px;
+  padding-top: 10px;
+  border-top: 1px dashed #f3d3b0;
+}
+
+.mw-sell-condition-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0 0 6px;
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #3730a3;
+}
+
+.mw-sell-condition-hint {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--muted-foreground, #6b7280);
+}
+
+.mw-sell-condition-notes {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--foreground, #14161a);
+}
+
 /* ------------------------------------------------- Master Admin approvals */
+.mw-approval-valuation {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  font-size: 11px;
+}
 .mw-approval-video {
   display: flex;
   gap: 10px;

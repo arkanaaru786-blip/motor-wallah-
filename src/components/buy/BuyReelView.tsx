@@ -98,9 +98,9 @@ function LazyReelMedia({ listing }: { listing: BuyListing }) {
           </>
         )}
       </span>
-      {videoUrl ? (
+      {videoUrl || (listing.valuationHigh ?? 0) > 0 ? (
         <span className="mw-reel-video-tags">
-          {listing.videoVerified ? (
+          {videoUrl && listing.videoVerified ? (
             <span className="mw-tag mw-tag--video" data-testid={`reel-video-verified-${listing.id}`}>
               <BadgeCheck size={11} aria-hidden="true" /> Video Verified
             </span>
@@ -108,6 +108,11 @@ function LazyReelMedia({ listing }: { listing: BuyListing }) {
           {listing.videoSummary ? (
             <span className="mw-tag mw-tag--ai" data-testid={`reel-ai-analyzed-${listing.id}`}>
               <Sparkles size={11} aria-hidden="true" /> AI Analyzed
+            </span>
+          ) : null}
+          {(listing.valuationHigh ?? 0) > 0 ? (
+            <span className="mw-tag mw-tag--quote" data-testid={`reel-instant-quote-${listing.id}`}>
+              <Sparkles size={11} aria-hidden="true" /> Instant Quote
             </span>
           ) : null}
         </span>

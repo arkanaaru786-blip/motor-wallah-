@@ -17,6 +17,7 @@ import {
   Settings2,
   ShieldCheck,
   ShoppingBag,
+  Sparkles,
 } from "lucide-react";
 import {
   BUY_LISTINGS,
@@ -171,6 +172,14 @@ export function BuyVehicleDetail({ listing }: { listing: BuyListing }) {
                         <BadgeCheck size={12} aria-hidden="true" /> Video Verified
                       </span>
                     ) : null}
+                    {(listing.valuationHigh ?? 0) > 0 ? (
+                      <span
+                        className="buy-tag buy-video-tag buy-video-tag--quote"
+                        data-testid="badge-instant-quote"
+                      >
+                        <Sparkles size={12} aria-hidden="true" /> Instant Quote
+                      </span>
+                    ) : null}
                   </span>
                   <span className="buy-tag buy-tag--status buy-detail-status">
                     {listing.status}
@@ -275,6 +284,24 @@ export function BuyVehicleDetail({ listing }: { listing: BuyListing }) {
                   recorded
                 </p>
               )}
+
+              {(listing.valuationHigh ?? 0) > 0 ? (
+                <div className="buy-instant-quote" data-testid="buy-instant-quote">
+                  <p className="buy-instant-quote-title">
+                    <Sparkles size={13} aria-hidden="true" /> Instant Quote
+                  </p>
+                  <p className="buy-instant-quote-range">
+                    Estimated Value: {rupees(listing.valuationLow ?? 0)} –{" "}
+                    {rupees(listing.valuationHigh ?? 0)}
+                  </p>
+                  <p className="buy-instant-quote-note">
+                    Final price may vary after inspection.
+                    {listing.valuationCondition
+                      ? ` Seller-rated condition: ${listing.valuationCondition}.`
+                      : ""}
+                  </p>
+                </div>
+              ) : null}
 
               <div className="buy-highlights" aria-label="Vehicle highlights">
                 {highlights.map((highlight) => (

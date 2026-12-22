@@ -37,6 +37,14 @@ import {
 } from "@/lib/sell-listings";
 import { PHONE_DISPLAY, PHONE_HREF, whatsappLink } from "@/lib/site";
 import { VideoWalkaroundField } from "@/components/site/VideoWalkaroundField";
+import { SellValuationCard } from "@/components/sell/SellValuationCard";
+import { formatINR } from "@/lib/valuation";
+import {
+  isSellCondition,
+  photoConditionNotes,
+  SELL_CONDITIONS,
+  sellValuation,
+} from "@/lib/sell-valuation";
 
 const TITLE = "Sell Your Vehicle — Post a Free Listing | Motor Wallah";
 const DESCRIPTION =
@@ -103,6 +111,7 @@ function SellWizard() {
   const [km, setKm] = useState("");
   const [fuel, setFuel] = useState("");
   const [transmission, setTransmission] = useState("");
+  const [condition, setCondition] = useState("Good");
   const [price, setPrice] = useState("");
   const [city, setCity] = useState("");
   const [caption, setCaption] = useState("");
@@ -112,10 +121,17 @@ function SellWizard() {
   const [videoFile, setVideoFile] = useState<File | null>(null);
   const [videoLink, setVideoLink] = useState("");
   const [videoError, setVideoError] = useState<string | null>(null);
+  const [photoNotes, setPhotoNotes] = useState<string[]>([]);
+  const [photoChecking, setPhotoChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [posted, setPosted] = useState<
-    (Posted & { photoWarning?: string; videoWarning?: string }) | null
+    (Posted & {
+      photoWarning?: string;
+      videoWarning?: string;
+      valuationWarning?: string;
+      quote?: string;
+    }) | null
   >(null);
 
   const photoRef = useRef<HTMLInputElement>(null);
@@ -138,6 +154,41 @@ function SellWizard() {
     return inCategory.length ? inCategory : [...LOCATIONS];
   }, [category]);
   const transmissions = category ? TRANSMISSION_OPTIONS[category.id] : ["Manual", "Automatic"];
+
+  // Instant AI valuation: appears once brand, model, year, kilometres and
+  // condition are usable. Rule-based, same estimator as the /value page.
+  const valuation = useMemo(() => {
+    if (!category || !brand || !model || !year || km.trim() === "") return null;
+    return sellValuation({
+      category: category.id,
+      brand,
+      model,
+      year,
+      km,
+      condition,
+      fuel,
+      transmission,
+    });
+  }, [category, brand, model, year, km, condition, fuel, transmission]);
+
+  // Optional AI condition check: basic notes from the photos the seller added.
+  useEffect(() => {
+    let alive = true;
+    if (photos.length === 0) {
+      setPhotoNotes([]);
+      setPhotoChecking(false);
+      return;
+    }
+    setPhotoChecking(true);
+    void photoConditionNotes(photos).then((notes) => {
+      if (!alive) return;
+      setPhotoNotes(notes);
+      setPhotoChecking(false);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [photos]);
 
   // A signed-in customer should not have to retype their own name and number.
   useEffect(() => {
@@ -190,6 +241,7 @@ function SellWizard() {
       if (km.trim() === "") return setError("Enter how many kilometres the vehicle has driven.");
       if (!fuel) return setError("Choose the fuel type.");
       if (!transmission) return setError("Choose the transmission.");
+      if (!isSellCondition(condition)) return setError("Choose the vehicle condition.");
       if (price.trim() === "" || Number(price) <= 0)
         return setError("Enter the price you expect for your vehicle.");
       if (!city) return setError("Choose your city.");
@@ -261,6 +313,16 @@ function SellWizard() {
         mobile: mobile.replace(/\D/g, "").slice(-10),
         photos: photos.map((photo) => photo.file),
         video: { file: videoFile, link: videoLink.trim() },
+        ...(valuation
+          ? {
+              valuation: {
+                low: valuation.low,
+                high: valuation.high,
+                condition,
+                notes: photoNotes,
+              },
+            }
+          : {}),
       });
     } catch (thrown) {
       result = {
@@ -282,6 +344,10 @@ function SellWizard() {
       mobile: mobile.replace(/\D/g, "").slice(-10),
       ...(result.photoWarning ? { photoWarning: result.photoWarning } : {}),
       ...(result.videoWarning ? { videoWarning: result.videoWarning } : {}),
+      ...(result.valuationWarning ? { valuationWarning: result.valuationWarning } : {}),
+      ...(valuation
+        ? { quote: `${formatINR(valuation.low)} – ${formatINR(valuation.high)}` }
+        : {}),
     });
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
@@ -292,6 +358,8 @@ function SellWizard() {
     setVideoFile(null);
     setVideoLink("");
     setVideoError(null);
+    setPhotoNotes([]);
+    setPhotoChecking(false);
     setCategoryId(null);
     setBrand("");
     setModel("");
@@ -299,6 +367,7 @@ function SellWizard() {
     setKm("");
     setFuel("");
     setTransmission("");
+    setCondition("Good");
     setPrice("");
     setCity("");
     setCaption("");
@@ -367,6 +436,11 @@ function SellWizard() {
                   <span>
                     {videoFile || videoLink.trim() ? "Video walkaround" : "No video"}
                   </span>
+                  {posted.quote ? (
+                    <span className="mw-sell-pending-chip" data-testid="sell-done-quote">
+                      Instant quote {posted.quote}
+                    </span>
+                  ) : null}
                   <span className="mw-sell-pending-chip">
                     <ShieldCheck size={11} /> Pending Approval
                   </span>
@@ -379,6 +453,15 @@ function SellWizard() {
                 {posted.videoWarning ? (
                   <p className="mw-sell-done-note" role="status" data-testid="sell-video-warning">
                     {posted.videoWarning}
+                  </p>
+                ) : null}
+                {posted.valuationWarning ? (
+                  <p
+                    className="mw-sell-done-note"
+                    role="status"
+                    data-testid="sell-valuation-warning"
+                  >
+                    {posted.valuationWarning}
                   </p>
                 ) : null}
                 <div className="mw-sell-done-actions">
@@ -589,6 +672,22 @@ function SellWizard() {
                         </label>
 
                         <label className="mw-sell-field">
+                          <span className="mw-sell-field-label">Condition *</span>
+                          <select
+                            className="mw-sell-input"
+                            value={condition}
+                            onChange={(event) => setCondition(event.target.value)}
+                            data-testid="sell-condition"
+                          >
+                            {SELL_CONDITIONS.map((entry) => (
+                              <option key={entry} value={entry}>
+                                {entry}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+
+                        <label className="mw-sell-field">
                           <span className="mw-sell-field-label">Expected Price (₹) *</span>
                           <input
                             className="mw-sell-input"
@@ -630,6 +729,21 @@ function SellWizard() {
                             onChange={(event) => setCaption(event.target.value)}
                           />
                         </label>
+
+                        {valuation ? (
+                          <div className="mw-sell-field mw-sell-field--full">
+                            <SellValuationCard
+                              valuation={valuation}
+                              categoryLabel={category.label}
+                              year={year}
+                              km={km}
+                              condition={condition}
+                              photoCount={photos.length}
+                              photoNotes={photoNotes}
+                              photoChecking={photoChecking}
+                            />
+                          </div>
+                        ) : null}
 
                         <div className="mw-sell-photos">
                           <span className="mw-sell-field-label">
@@ -740,6 +854,7 @@ function SellWizard() {
                           <span>{Number(km || 0).toLocaleString("en-IN")} km</span>
                           <span>{fuel}</span>
                           <span>{transmission}</span>
+                          <span>{condition}</span>
                           <span>{city}</span>
                           <span>₹{Number(price || 0).toLocaleString("en-IN")}</span>
                           <span>
@@ -748,6 +863,11 @@ function SellWizard() {
                           <span>
                             {videoFile || videoLink.trim() ? "Video walkaround" : "No video"}
                           </span>
+                          {valuation ? (
+                            <span data-testid="sell-review-quote">
+                              Instant quote {formatINR(valuation.low)} – {formatINR(valuation.high)}
+                            </span>
+                          ) : null}
                         </div>
                         {caption.trim() ? (
                           <p className="mw-sell-review-caption">{caption.trim()}</p>

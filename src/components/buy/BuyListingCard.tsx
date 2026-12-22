@@ -86,6 +86,11 @@ export function BuyListingCard({
               <Sparkles size={11} aria-hidden="true" /> AI Analyzed
             </span>
           ) : null}
+          {(listing.valuationHigh ?? 0) > 0 ? (
+            <span className="mw-tag mw-tag--quote" data-testid={`card-instant-quote-${listing.id}`}>
+              <Sparkles size={11} aria-hidden="true" /> Instant Quote
+            </span>
+          ) : null}
         </span>
         {listing.images.length > 1 && (
           <span className="mw-card-photos">
