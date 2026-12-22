@@ -42,6 +42,14 @@ export type DealerVehicle = {
   leads: number;
   status: VehicleStatus;
   createdAt: string;
+  /** Approval queue row id, so the portal can update this listing's video. */
+  approvalId?: string;
+  /** Walkaround video (URL + AI summary) for this listing. */
+  videoUrl?: string;
+  videoSummary?: string;
+  videoHighlights?: string[];
+  videoAiStatus?: string;
+  videoVerified?: boolean;
 };
 
 export type DealerLead = {
@@ -174,6 +182,22 @@ export function dealerKpis(dealer: DealerScope, book: DealerBook): DealerKpis {
 
 /* ----------------------------------------------------------------- writes */
 
+/**
+ * Walkaround video as it travels through the dealer form:
+ *   file / link   — a new choice, uploaded and analysed on save
+ *   url           — the already-saved URL (kept when nothing new is chosen)
+ *   videoUrl etc. — resolved values stored on the listing
+ */
+export type VehicleVideoInput = {
+  file?: File | null | undefined;
+  link?: string | undefined;
+  url?: string | undefined;
+  videoUrl?: string | undefined;
+  videoSummary?: string | undefined;
+  videoHighlights?: string[] | undefined;
+  videoAiStatus?: string | undefined;
+};
+
 export type VehicleInput = {
   brand: string;
   model: string;
@@ -182,7 +206,19 @@ export type VehicleInput = {
   km: number;
   fuel: string;
   status: VehicleStatus;
+  /** Resolved walkaround video. Undefined keeps the saved one on edit. */
+  video?: VehicleVideoInput | undefined;
 };
+
+const videoFields = (video: VehicleVideoInput | undefined) =>
+  video && (video.videoUrl ?? "").trim()
+    ? {
+        videoUrl: (video.videoUrl ?? "").trim(),
+        videoSummary: video.videoSummary ?? "",
+        videoHighlights: video.videoHighlights ?? [],
+        videoAiStatus: video.videoAiStatus || "done",
+      }
+    : {};
 
 export type WriteResult<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -232,6 +268,7 @@ export function addVehicle(dealer: DealerScope, input: VehicleInput): WriteResul
     leads: 0,
     status: input.status,
     createdAt: new Date().toISOString(),
+    ...videoFields(input.video),
   };
   if (!write({ ...data, vehicles: [...data.vehicles, vehicle] })) {
     return { ok: false, error: "Storage is blocked, so the listing was not saved." };
@@ -267,9 +304,49 @@ export function updateVehicle(
     km: Math.round(input.km),
     fuel: input.fuel,
     status: input.status,
+    ...(input.video && (input.video.videoUrl ?? "").trim()
+      ? { ...videoFields(input.video), videoVerified: false }
+      : {}),
   };
   if (!write({ ...data, vehicles: data.vehicles.map((item) => (item.id === id ? next : item)) })) {
     return { ok: false, error: "Storage is blocked, so the change was not saved." };
+  }
+  return { ok: true, value: next };
+}
+
+/** Remember which approval-queue row belongs to a dealer listing. */
+export function attachApprovalId(
+  dealer: DealerScope,
+  id: string,
+  approvalId: string | null,
+): void {
+  if (!approvalId) return;
+  const current = ownVehicle(dealer, id);
+  if (!current) return;
+  const data = read();
+  write({
+    ...data,
+    vehicles: data.vehicles.map((item) => (item.id === id ? { ...item, approvalId } : item)),
+  });
+}
+
+/** Dealer portal "Add Video": save or replace the listing's walkaround video. */
+export function setVehicleVideo(
+  dealer: DealerScope,
+  id: string,
+  video: VehicleVideoInput,
+): WriteResult<DealerVehicle> {
+  const current = ownVehicle(dealer, id);
+  if (!current) return { ok: false, error: "That listing is not in your inventory." };
+  if (!(video.videoUrl ?? "").trim()) return { ok: false, error: "Add a video file or link first." };
+  const data = read();
+  const next: DealerVehicle = {
+    ...current,
+    ...videoFields(video),
+    videoVerified: false,
+  };
+  if (!write({ ...data, vehicles: data.vehicles.map((item) => (item.id === id ? next : item)) })) {
+    return { ok: false, error: "Storage is blocked, so the video was not saved." };
   }
   return { ok: true, value: next };
 }

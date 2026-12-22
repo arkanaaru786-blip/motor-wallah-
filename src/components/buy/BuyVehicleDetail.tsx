@@ -32,6 +32,7 @@ import { EnquiryDialog } from "@/components/site/EnquiryDialog";
 import { ContactSellerDialog } from "@/components/buy/ContactSellerDialog";
 import { MakeOfferDialog } from "@/components/buy/MakeOfferDialog";
 import { ReportListingDialog } from "@/components/buy/ReportListingDialog";
+import { VehicleVideoSection } from "@/components/buy/VehicleVideoSection";
 import { PHONE_HREF, whatsappLink } from "@/lib/site";
 import { submitLead } from "@/lib/leads";
 import { gateCustomerAction } from "@/lib/customer-gate";
@@ -165,6 +166,11 @@ export function BuyVehicleDetail({ listing }: { listing: BuyListing }) {
                         <BadgeCheck size={12} aria-hidden="true" /> Verified
                       </span>
                     )}
+                    {listing.videoUrl && listing.videoVerified ? (
+                      <span className="buy-tag buy-video-tag buy-video-tag--verified">
+                        <BadgeCheck size={12} aria-hidden="true" /> Video Verified
+                      </span>
+                    ) : null}
                   </span>
                   <span className="buy-tag buy-tag--status buy-detail-status">
                     {listing.status}
@@ -173,8 +179,13 @@ export function BuyVehicleDetail({ listing }: { listing: BuyListing }) {
               }
             />
             <p className="buy-photo-note">
-              {listing.photoNote} Video is not uploaded for this listing.
+              {listing.photoNote}{" "}
+              {listing.videoUrl
+                ? "Video walkaround is included below."
+                : "Video is not uploaded for this listing."}
             </p>
+
+            <VehicleVideoSection listing={listing} />
 
             {/* Mobile-first heading — the desktop heading lives in the right column. */}
             <div className="buy-detail-heading buy-detail-heading--mobile">

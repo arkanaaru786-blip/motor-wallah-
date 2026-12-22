@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { Save, X } from "lucide-react";
+import { Loader2, Save, X } from "lucide-react";
+import { VideoWalkaroundField } from "@/components/site/VideoWalkaroundField";
 
 import {
   dealerBrands,
@@ -14,6 +15,7 @@ import {
   type VehicleStatus,
 } from "@/lib/dealer-data";
 import type { DealerSession } from "@/lib/dealer-session";
+import { normalizeVideoLink } from "@/lib/vehicle-video";
 
 /**
  * Add / edit a vehicle.
@@ -33,7 +35,9 @@ export function VehicleForm({
   session: DealerSession;
   initial?: DealerVehicle | null;
   submitLabel: string;
-  onSubmit: (input: VehicleInput) => { ok: true } | { ok: false; error: string };
+  onSubmit: (
+    input: VehicleInput,
+  ) => { ok: true } | { ok: false; error: string } | Promise<{ ok: true } | { ok: false; error: string }>;
   onCancel?: () => void;
 }) {
   const category = session.category;
@@ -50,6 +54,10 @@ export function VehicleForm({
   const [fuel, setFuel] = useState(initial?.fuel ?? fuels[0] ?? "Petrol");
   const [status, setStatus] = useState<VehicleStatus>(initial?.status ?? "Pending");
   const [error, setError] = useState<string | null>(null);
+  const [videoFile, setVideoFile] = useState<File | null>(null);
+  const [videoLink, setVideoLink] = useState("");
+  const [videoError, setVideoError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
   // Keep the model valid whenever the brand (or a freshly loaded catalogue)
   // changes: a stale model must never be submitted.
@@ -64,19 +72,35 @@ export function VehicleForm({
   return (
     <form
       className="mw-dealer-form"
-      onSubmit={(event) => {
+      onSubmit={async (event) => {
         event.preventDefault();
+        if (busy) return;
         setError(null);
-        const result = onSubmit({
-          brand,
-          model,
-          year: Number(year),
-          price: Number(price),
-          km: Number(km),
-          fuel,
-          status,
-        });
-        if (!result.ok) setError(result.error);
+        const linkCheck = videoLink.trim() ? normalizeVideoLink(videoLink) : null;
+        if (linkCheck && !linkCheck.ok) {
+          setError(`${linkCheck.error} Or remove the link.`);
+          return;
+        }
+        setBusy(true);
+        try {
+          const result = await onSubmit({
+            brand,
+            model,
+            year: Number(year),
+            price: Number(price),
+            km: Number(km),
+            fuel,
+            status,
+            video: {
+              file: videoFile,
+              link: videoLink.trim(),
+              url: initial?.videoUrl ?? "",
+            },
+          });
+          if (!result.ok) setError(result.error);
+        } finally {
+          setBusy(false);
+        }
       }}
       data-testid="dealer-vehicle-form"
     >
@@ -185,6 +209,19 @@ export function VehicleForm({
         </select>
       </label>
 
+      <div className="mw-dealer-field" style={{ gridColumn: "1 / -1" }}>
+        <VideoWalkaroundField
+          file={videoFile}
+          onFileChange={setVideoFile}
+          link={videoLink}
+          onLinkChange={setVideoLink}
+          savedUrl={initial?.videoUrl}
+          error={videoError}
+          onError={setVideoError}
+          testId="dealer-video"
+        />
+      </div>
+
       <p className="mw-dealer-field-hint mw-dealer-field">
         <span>
           Only {dealerCategoryLabel(category).toLowerCase()} brands from the Motor Wallah catalogue
@@ -199,8 +236,14 @@ export function VehicleForm({
       ) : null}
 
       <div className="mw-dealer-form-actions">
-        <button type="submit" className="mw-dealer-btn is-primary" data-testid="vehicle-save">
-          <Save size={15} /> {submitLabel}
+        <button
+          type="submit"
+          className="mw-dealer-btn is-primary"
+          disabled={busy}
+          data-testid="vehicle-save"
+        >
+          {busy ? <Loader2 size={15} /> : <Save size={15} />}{" "}
+          {busy ? "Saving video…" : submitLabel}
         </button>
         {onCancel ? (
           <button type="button" className="mw-dealer-btn" onClick={onCancel}>

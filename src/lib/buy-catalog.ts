@@ -153,6 +153,14 @@ export type BuyListing = {
   photoNote: string;
   /** Accessible description of the photo that is actually attached. */
   photoAlt: string;
+  /** Walkaround video URL (YouTube, Instagram or the vehicle-videos bucket). */
+  videoUrl?: string | null;
+  /** AI summary + Key Highlights of the walkaround video. */
+  videoSummary?: string | null;
+  videoHighlights?: string[];
+  videoAiStatus?: string | null;
+  /** True when Master Admin verified the video. */
+  videoVerified?: boolean;
 };
 
 const CATEGORY_IMAGES: Record<NonCarCategoryId, string> = {

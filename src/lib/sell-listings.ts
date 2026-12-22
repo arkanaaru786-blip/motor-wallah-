@@ -1,6 +1,7 @@
 import { startCloudSync } from "@/lib/cloud-store";
 import { describeSupabaseError, supabaseClient } from "@/lib/supabase";
 import type { BuyCategoryId } from "@/lib/buy-catalog";
+import { resolveVehicleVideoDraft, type VehicleVideoDraft } from "@/lib/vehicle-video";
 
 /**
  * Customer vehicle listings.
@@ -96,6 +97,8 @@ export type NewSellListing = {
   name: string;
   mobile: string;
   photos: File[];
+  /** Optional walkaround video (one clip <= 60 s / 50 MB, or a YouTube/Instagram link). */
+  video?: VehicleVideoDraft;
 };
 
 export type SellListingResult = {
@@ -103,6 +106,8 @@ export type SellListingResult = {
   error?: string;
   /** Set when the listing saved but one or more photos could not be uploaded. */
   photoWarning?: string;
+  /** Set when the listing saved but the video could not be stored. */
+  videoWarning?: string;
 };
 
 /**
@@ -127,6 +132,38 @@ export async function submitSellListing(input: NewSellListing): Promise<SellList
   }
 
   const vehicleName = [input.year, input.brand, input.model].filter(Boolean).join(" ").trim();
+
+  // Walkaround video: upload (or validate the link) and ask the server for the
+  // AI summary before the row is inserted, because a visitor cannot update a
+  // Pending row after it is saved. A bad link or oversized clip stops the
+  // listing so the seller sees the reason; an upload outage keeps the listing.
+  let videoUrl = "";
+  let videoSummary = "";
+  let videoHighlights: string[] = [];
+  let videoAiStatus = "";
+  const videoDraft = input.video;
+  if (videoDraft && (videoDraft.file || (videoDraft.link ?? "").trim())) {
+    const resolved = await resolveVehicleVideoDraft(videoDraft, {
+      title: vehicleName,
+      brand: input.brand,
+      model: input.model,
+      year: Math.round(input.year),
+      fuel: input.fuel,
+      km: Math.round(Math.max(0, input.km)),
+      city: input.city,
+      description: input.caption,
+    });
+    if (!resolved.ok) {
+      return { ok: false, error: resolved.error };
+    }
+    if (resolved.url) {
+      videoUrl = resolved.url;
+      videoSummary = resolved.summary ?? "";
+      videoHighlights = resolved.highlights ?? [];
+      videoAiStatus = resolved.aiStatus || "done";
+    }
+  }
+
   const base = {
     // dealer_id identifies the submitter; the customer's mobile is the account
     // key, so a repeat seller is easy to spot in the queue.
@@ -146,14 +183,32 @@ export async function submitSellListing(input: NewSellListing): Promise<SellList
     status: "Pending" as const,
   };
 
-  const extended = {
+  const customerOnly = {
     ...base,
     transmission: input.transmission,
     contact_mobile: input.mobile,
     seller_type: "customer" as const,
   };
+  const videoColumns: Record<string, unknown> = videoUrl
+    ? {
+        video_url: videoUrl,
+        video_summary: videoSummary,
+        video_highlights: videoHighlights,
+        video_ai_status: videoAiStatus,
+      }
+    : {};
+  const extended: Record<string, unknown> = { ...customerOnly, ...videoColumns };
 
-  let { error } = await client.from("vehicle_approvals").insert(extended);
+  let { error } = await client.from("vehicle_approvals").insert(extended as never);
+  let videoDropped = false;
+
+  if (error && isMissingTable(error) && videoUrl) {
+    // Before supabase/vehicle-videos.sql the video columns are missing: keep
+    // the customer columns (and the listing) without the video.
+    const retry = await client.from("vehicle_approvals").insert(customerOnly);
+    error = retry.error;
+    if (!error) videoDropped = true;
+  }
 
   // Before supabase/sell-listings.sql is run the extra columns do not exist.
   // Keep the listing (mobile is already in dealer_id) instead of failing.
@@ -169,7 +224,12 @@ export async function submitSellListing(input: NewSellListing): Promise<SellList
         .join("\n")
         .slice(0, 600),
     });
-    error = legacy.error;
+    if (!legacy.error) {
+      error = null;
+      if (videoUrl) videoDropped = true;
+    } else {
+      error = legacy.error;
+    }
   }
 
   if (error) {
@@ -179,10 +239,19 @@ export async function submitSellListing(input: NewSellListing): Promise<SellList
     };
   }
 
-  if (failed.length > 0) {
+  const photoWarning =
+    failed.length > 0
+      ? `${failed.length} photo${failed.length === 1 ? "" : "s"} could not be uploaded (${failed[0]}). The listing itself is saved — add the photos again from your dashboard, or our team will collect them on call.`
+      : undefined;
+  const videoWarning = videoDropped
+    ? "The video walkaround could not be saved because the video columns are not in the database yet — run supabase/vehicle-videos.sql, then add the video again from your dashboard."
+    : undefined;
+
+  if (photoWarning || videoWarning) {
     return {
       ok: true,
-      photoWarning: `${failed.length} photo${failed.length === 1 ? "" : "s"} could not be uploaded (${failed[0]}). The listing itself is saved — add the photos again from your dashboard, or our team will collect them on call.`,
+      ...(photoWarning ? { photoWarning } : {}),
+      ...(videoWarning ? { videoWarning } : {}),
     };
   }
 

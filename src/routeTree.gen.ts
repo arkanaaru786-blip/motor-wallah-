@@ -67,6 +67,7 @@ import { Route as ApiSplatRouteImport } from './routes/api/$'
 import { Route as ApiAdLeadRouteImport } from './routes/api/ad-lead'
 import { Route as ApiRazorpayWebhookRouteImport } from './routes/api/razorpay-webhook'
 import { Route as ApiSendEmailRouteImport } from './routes/api/send-email'
+import { Route as ApiVideoSummaryRouteImport } from './routes/api/video-summary'
 import { Route as ApiWorkshopOtpRouteImport } from './routes/api/workshop-otp'
 import { Route as BuyIndexRouteImport } from './routes/buy.index'
 import { Route as BuyBikesRouteImport } from './routes/buy.bikes'
@@ -406,6 +407,11 @@ const ApiSendEmailRoute = ApiSendEmailRouteImport.update({
   path: '/api/send-email',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiVideoSummaryRoute = ApiVideoSummaryRouteImport.update({
+  id: '/api/video-summary',
+  path: '/api/video-summary',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiWorkshopOtpRoute = ApiWorkshopOtpRouteImport.update({
   id: '/api/workshop-otp',
   path: '/api/workshop-otp',
@@ -710,6 +716,7 @@ export interface FileRoutesByFullPath {
   '/api/ad-lead': typeof ApiAdLeadRoute
   '/api/razorpay-webhook': typeof ApiRazorpayWebhookRoute
   '/api/send-email': typeof ApiSendEmailRoute
+  '/api/video-summary': typeof ApiVideoSummaryRoute
   '/api/workshop-otp': typeof ApiWorkshopOtpRoute
   '/buy/bikes': typeof BuyBikesRoute
   '/buy/buses': typeof BuyBusesRoute
@@ -817,6 +824,7 @@ export interface FileRoutesByTo {
   '/api/ad-lead': typeof ApiAdLeadRoute
   '/api/razorpay-webhook': typeof ApiRazorpayWebhookRoute
   '/api/send-email': typeof ApiSendEmailRoute
+  '/api/video-summary': typeof ApiVideoSummaryRoute
   '/api/workshop-otp': typeof ApiWorkshopOtpRoute
   '/buy/bikes': typeof BuyBikesRoute
   '/buy/buses': typeof BuyBusesRoute
@@ -926,6 +934,7 @@ export interface FileRoutesById {
   '/api/ad-lead': typeof ApiAdLeadRoute
   '/api/razorpay-webhook': typeof ApiRazorpayWebhookRoute
   '/api/send-email': typeof ApiSendEmailRoute
+  '/api/video-summary': typeof ApiVideoSummaryRoute
   '/api/workshop-otp': typeof ApiWorkshopOtpRoute
   '/buy/bikes': typeof BuyBikesRoute
   '/buy/buses': typeof BuyBusesRoute
@@ -1036,6 +1045,7 @@ export interface FileRouteTypes {
     | '/api/ad-lead'
     | '/api/razorpay-webhook'
     | '/api/send-email'
+    | '/api/video-summary'
     | '/api/workshop-otp'
     | '/buy/bikes'
     | '/buy/buses'
@@ -1143,6 +1153,7 @@ export interface FileRouteTypes {
     | '/api/ad-lead'
     | '/api/razorpay-webhook'
     | '/api/send-email'
+    | '/api/video-summary'
     | '/api/workshop-otp'
     | '/buy/bikes'
     | '/buy/buses'
@@ -1251,6 +1262,7 @@ export interface FileRouteTypes {
     | '/api/ad-lead'
     | '/api/razorpay-webhook'
     | '/api/send-email'
+    | '/api/video-summary'
     | '/api/workshop-otp'
     | '/buy/bikes'
     | '/buy/buses'
@@ -1360,6 +1372,7 @@ export interface RootRouteChildren {
   ApiAdLeadRoute: typeof ApiAdLeadRoute
   ApiRazorpayWebhookRoute: typeof ApiRazorpayWebhookRoute
   ApiSendEmailRoute: typeof ApiSendEmailRoute
+  ApiVideoSummaryRoute: typeof ApiVideoSummaryRoute
   ApiWorkshopOtpRoute: typeof ApiWorkshopOtpRoute
   BuyBikesRoute: typeof BuyBikesRoute
   BuyBusesRoute: typeof BuyBusesRoute
@@ -1790,6 +1803,13 @@ declare module '@tanstack/react-router' {
       path: '/api/send-email'
       fullPath: '/api/send-email'
       preLoaderRoute: typeof ApiSendEmailRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/video-summary': {
+      id: '/api/video-summary'
+      path: '/api/video-summary'
+      fullPath: '/api/video-summary'
+      preLoaderRoute: typeof ApiVideoSummaryRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/workshop-otp': {
@@ -2262,6 +2282,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiAdLeadRoute: ApiAdLeadRoute,
   ApiRazorpayWebhookRoute: ApiRazorpayWebhookRoute,
   ApiSendEmailRoute: ApiSendEmailRoute,
+  ApiVideoSummaryRoute: ApiVideoSummaryRoute,
   ApiWorkshopOtpRoute: ApiWorkshopOtpRoute,
   BuyBikesRoute: BuyBikesRoute,
   BuyBusesRoute: BuyBusesRoute,

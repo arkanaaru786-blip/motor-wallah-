@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { CheckCircle2, Pencil, Trash2, X } from "lucide-react";
+import { CheckCircle2, Loader2, Pencil, Trash2, Video, X } from "lucide-react";
 
 import { dealerCategoryLabel } from "@/lib/dealer-categories";
 import {
   deleteVehicle,
+  setVehicleVideo,
   updateVehicle,
   type DealerVehicle,
   type VehicleInput,
@@ -11,6 +12,9 @@ import {
 import { rupees, shortDate } from "@/lib/dealer-format";
 import type { DealerSession } from "@/lib/dealer-session";
 import { actionLabel, pricingReport } from "@/lib/pricing-suggestions";
+import { syncDealerVideoToQueue } from "@/lib/vehicle-approvals";
+import { resolveVehicleVideoDraft } from "@/lib/vehicle-video";
+import { VideoWalkaroundField } from "@/components/site/VideoWalkaroundField";
 import { VehicleForm } from "./VehicleForm";
 
 const CHIP: Record<DealerVehicle["status"], string> = {
@@ -32,14 +36,66 @@ export function DealerInventory({
   const [confirming, setConfirming] = useState<string | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  // "Add Video" panel: upload or replace the walkaround video of one listing.
+  const [videoFor, setVideoFor] = useState<DealerVehicle | null>(null);
+  const [videoFile, setVideoFile] = useState<File | null>(null);
+  const [videoLink, setVideoLink] = useState("");
+  const [videoFieldError, setVideoFieldError] = useState<string | null>(null);
+  const [videoBusy, setVideoBusy] = useState(false);
+
   const pricing = pricingReport(vehicles);
   const suggestionFor = new Map(pricing.suggestions.map((item) => [item.vehicleId, item]));
 
-  const save = (input: VehicleInput) => {
+  const save = async (input: VehicleInput) => {
     if (!editing) return { ok: false as const, error: "Choose a listing first." };
-    const result = updateVehicle(session, editing.id, input);
+    const facts = {
+      title: `${input.brand} ${input.model}`,
+      brand: input.brand,
+      model: input.model,
+      year: input.year,
+      fuel: input.fuel,
+      km: input.km,
+    };
+
+    let videoPayload:
+      | {
+          videoUrl: string;
+          videoSummary: string;
+          videoHighlights: string[];
+          videoAiStatus: string;
+        }
+      | undefined;
+    const draft = input.video;
+    if (draft && (draft.file || (draft.link ?? "").trim())) {
+      const resolved = await resolveVehicleVideoDraft(draft, facts);
+      if (!resolved.ok) return resolved;
+      if (resolved.changed && resolved.url) {
+        videoPayload = {
+          videoUrl: resolved.url,
+          videoSummary: resolved.summary ?? "",
+          videoHighlights: resolved.highlights ?? [],
+          videoAiStatus: resolved.aiStatus || "done",
+        };
+      }
+    }
+
+    const result = updateVehicle(session, editing.id, { ...input, video: videoPayload });
     if (!result.ok) return result;
-    setFlash(`${result.value.name} updated.`);
+
+    if (videoPayload) {
+      const sync = await syncDealerVideoToQueue(
+        editing.approvalId,
+        session.dealerId,
+        result.value.name,
+        videoPayload,
+      );
+      if (!sync.ok) {
+        setError(`Video saved in your portal, but the public listing was not updated: ${sync.error}`);
+      }
+    }
+
+    setFlash(`${result.value.name} updated${videoPayload ? " with the new walkaround video" : ""}.`);
     setEditing(null);
     refresh();
     return { ok: true as const };
@@ -54,6 +110,76 @@ export function DealerInventory({
     setConfirming(null);
     setFlash(`${vehicle.name} deleted from your inventory.`);
     refresh();
+  };
+
+  const openVideo = (vehicle: DealerVehicle) => {
+    setVideoFor(vehicle);
+    setVideoFile(null);
+    setVideoLink("");
+    setVideoFieldError(null);
+    setError(null);
+    setFlash(null);
+  };
+
+  const saveVideo = async () => {
+    if (!videoFor) return;
+    if (!videoFile && !videoLink.trim()) {
+      setVideoFieldError("Choose a video file or paste a YouTube / Instagram link.");
+      return;
+    }
+    setVideoBusy(true);
+    setVideoFieldError(null);
+    setError(null);
+    try {
+      const resolved = await resolveVehicleVideoDraft(
+        { file: videoFile, link: videoLink.trim(), url: videoFor.videoUrl ?? "" },
+        {
+          title: videoFor.name,
+          brand: videoFor.brand,
+          model: videoFor.model,
+          year: videoFor.year,
+          fuel: videoFor.fuel,
+          km: videoFor.km,
+        },
+      );
+      if (!resolved.ok) {
+        setVideoFieldError(resolved.error);
+        return;
+      }
+      if (!resolved.changed || !resolved.url) {
+        setVideoFieldError("Choose a video file or paste a YouTube / Instagram link.");
+        return;
+      }
+      const payload = {
+        videoUrl: resolved.url,
+        videoSummary: resolved.summary ?? "",
+        videoHighlights: resolved.highlights ?? [],
+        videoAiStatus: resolved.aiStatus || "done",
+      };
+      const saved = setVehicleVideo(session, videoFor.id, payload);
+      if (!saved.ok) {
+        setError(saved.error);
+        return;
+      }
+      const sync = await syncDealerVideoToQueue(
+        videoFor.approvalId,
+        session.dealerId,
+        saved.value.name,
+        payload,
+      );
+      if (!sync.ok) {
+        setError(`Video saved in your inventory, but the public listing was not updated: ${sync.error}`);
+      }
+      setFlash(
+        `${saved.value.name}: walkaround video saved${
+          sync.ok ? " and updated in the Motor Wallah approval queue." : "."
+        }`,
+      );
+      setVideoFor(null);
+      refresh();
+    } finally {
+      setVideoBusy(false);
+    }
   };
 
   return (
@@ -99,6 +225,60 @@ export function DealerInventory({
         </section>
       ) : null}
 
+      {videoFor ? (
+        <section className="mw-dealer-panel is-wide" data-testid="inventory-video-panel">
+          <div className="mw-dealer-panel-head">
+            <div>
+              <h2>
+                <Video size={15} /> {videoFor.videoUrl ? "Replace video" : "Add Video"} —{" "}
+                {videoFor.name}
+              </h2>
+              <p>
+                Upload one short clip (max 60 seconds, max 50 MB) or paste a YouTube / Instagram
+                link. AI adds the summary and Key Highlights.
+              </p>
+            </div>
+            <button
+              type="button"
+              className="mw-dealer-btn is-quiet"
+              onClick={() => setVideoFor(null)}
+            >
+              <X size={14} /> Close
+            </button>
+          </div>
+          <VideoWalkaroundField
+            file={videoFile}
+            onFileChange={setVideoFile}
+            link={videoLink}
+            onLinkChange={setVideoLink}
+            savedUrl={videoFor.videoUrl}
+            error={videoFieldError}
+            onError={setVideoFieldError}
+            testId="inventory-video-field"
+          />
+          <div className="mw-dealer-form-actions" style={{ marginTop: 12 }}>
+            <button
+              type="button"
+              className="mw-dealer-btn is-primary"
+              disabled={videoBusy}
+              onClick={() => void saveVideo()}
+              data-testid="inventory-video-save"
+            >
+              {videoBusy ? <Loader2 size={15} /> : <Video size={15} />}{" "}
+              {videoBusy ? "Uploading & analysing…" : "Save video"}
+            </button>
+            <button
+              type="button"
+              className="mw-dealer-btn"
+              onClick={() => setVideoFor(null)}
+              disabled={videoBusy}
+            >
+              Cancel
+            </button>
+          </div>
+        </section>
+      ) : null}
+
       <section className="mw-dealer-panel is-wide">
         <div className="mw-dealer-panel-head">
           <div>
@@ -133,6 +313,11 @@ export function DealerInventory({
                           {vehicle.year} · {vehicle.km.toLocaleString("en-IN")} km · {vehicle.fuel}{" "}
                           · {rupees(vehicle.price)}
                         </div>
+                        {vehicle.videoUrl ? (
+                          <span className="mw-dealer-chip is-active" data-testid={`inventory-video-chip-${vehicle.id}`}>
+                            <Video size={10} /> Video walkaround
+                          </span>
+                        ) : null}
                         {suggestion && suggestion.action !== "hold" ? (
                           <span className={`mw-dealer-price-chip is-${suggestion.action}`}>
                             {actionLabel(suggestion.action)} to {rupees(suggestion.suggestedPrice)}
@@ -149,6 +334,14 @@ export function DealerInventory({
                       <td className="is-muted">{shortDate(vehicle.createdAt)}</td>
                       <td>
                         <div className="mw-dealer-actions">
+                          <button
+                            type="button"
+                            className="mw-dealer-btn is-small"
+                            onClick={() => openVideo(vehicle)}
+                            data-testid={`inventory-video-${vehicle.id}`}
+                          >
+                            <Video size={13} /> {vehicle.videoUrl ? "Replace video" : "Add Video"}
+                          </button>
                           <button
                             type="button"
                             className="mw-dealer-btn is-small"

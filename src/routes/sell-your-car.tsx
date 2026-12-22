@@ -36,6 +36,7 @@ import {
   type SellListingResult,
 } from "@/lib/sell-listings";
 import { PHONE_DISPLAY, PHONE_HREF, whatsappLink } from "@/lib/site";
+import { VideoWalkaroundField } from "@/components/site/VideoWalkaroundField";
 
 const TITLE = "Sell Your Vehicle — Post a Free Listing | Motor Wallah";
 const DESCRIPTION =
@@ -108,9 +109,14 @@ function SellWizard() {
   const [name, setName] = useState("");
   const [mobile, setMobile] = useState("");
   const [photos, setPhotos] = useState<Photo[]>([]);
+  const [videoFile, setVideoFile] = useState<File | null>(null);
+  const [videoLink, setVideoLink] = useState("");
+  const [videoError, setVideoError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [posted, setPosted] = useState<(Posted & { photoWarning?: string }) | null>(null);
+  const [posted, setPosted] = useState<
+    (Posted & { photoWarning?: string; videoWarning?: string }) | null
+  >(null);
 
   const photoRef = useRef<HTMLInputElement>(null);
   const topRef = useRef<HTMLDivElement>(null);
@@ -228,6 +234,7 @@ function SellWizard() {
 
   const post = async () => {
     if (!category) return;
+    if (videoError) return setError(videoError);
     if (!name.trim()) return setError("Enter your name so buyers know who they are talking to.");
     if (!/^[6-9]\d{9}$/.test(mobile.replace(/\D/g, "").slice(-10))) {
       return setError("Enter a valid 10-digit mobile number starting with 6, 7, 8 or 9.");
@@ -253,6 +260,7 @@ function SellWizard() {
         name: name.trim(),
         mobile: mobile.replace(/\D/g, "").slice(-10),
         photos: photos.map((photo) => photo.file),
+        video: { file: videoFile, link: videoLink.trim() },
       });
     } catch (thrown) {
       result = {
@@ -273,6 +281,7 @@ function SellWizard() {
       price: Number(price),
       mobile: mobile.replace(/\D/g, "").slice(-10),
       ...(result.photoWarning ? { photoWarning: result.photoWarning } : {}),
+      ...(result.videoWarning ? { videoWarning: result.videoWarning } : {}),
     });
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
@@ -280,6 +289,9 @@ function SellWizard() {
   const postAnother = () => {
     photos.forEach((photo) => URL.revokeObjectURL(photo.preview));
     setPhotos([]);
+    setVideoFile(null);
+    setVideoLink("");
+    setVideoError(null);
     setCategoryId(null);
     setBrand("");
     setModel("");
@@ -352,6 +364,9 @@ function SellWizard() {
                   <span>
                     {posted.count} photo{posted.count === 1 ? "" : "s"}
                   </span>
+                  <span>
+                    {videoFile || videoLink.trim() ? "Video walkaround" : "No video"}
+                  </span>
                   <span className="mw-sell-pending-chip">
                     <ShieldCheck size={11} /> Pending Approval
                   </span>
@@ -359,6 +374,11 @@ function SellWizard() {
                 {posted.photoWarning ? (
                   <p className="mw-sell-done-note" role="status">
                     {posted.photoWarning}
+                  </p>
+                ) : null}
+                {posted.videoWarning ? (
+                  <p className="mw-sell-done-note" role="status" data-testid="sell-video-warning">
+                    {posted.videoWarning}
                   </p>
                 ) : null}
                 <div className="mw-sell-done-actions">
@@ -657,6 +677,18 @@ function SellWizard() {
                             </div>
                           )}
                         </div>
+
+                        <div className="mw-sell-field mw-sell-field--full">
+                          <VideoWalkaroundField
+                            file={videoFile}
+                            onFileChange={setVideoFile}
+                            link={videoLink}
+                            onLinkChange={setVideoLink}
+                            error={videoError}
+                            onError={setVideoError}
+                            testId="sell-video"
+                          />
+                        </div>
                       </div>
                     </div>
                   )}
@@ -712,6 +744,9 @@ function SellWizard() {
                           <span>₹{Number(price || 0).toLocaleString("en-IN")}</span>
                           <span>
                             {photos.length} photo{photos.length === 1 ? "" : "s"}
+                          </span>
+                          <span>
+                            {videoFile || videoLink.trim() ? "Video walkaround" : "No video"}
                           </span>
                         </div>
                         {caption.trim() ? (

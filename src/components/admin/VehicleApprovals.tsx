@@ -20,12 +20,23 @@ import {
   createAdminVehicle,
   decideApproval,
   loadApprovals,
+  verifyApprovalVideo,
   type AdminVehicleInput,
   type ApprovalStatus,
   type VehicleApproval,
 } from "@/lib/vehicle-approvals";
+import { videoThumbnailUrl } from "@/lib/vehicle-video-core";
 
 type Filter = "All" | ApprovalStatus;
+
+/** Plain-language state of the AI summary for the admin table. */
+function aiSummaryStatus(row: VehicleApproval): string {
+  if (!row.videoUrl) return "No video";
+  if (row.videoSummary) return "Analyzed";
+  if (row.videoAiStatus === "pending") return "Pending analysis";
+  if (row.videoAiStatus === "failed") return "Analysis failed";
+  return "Not analyzed";
+}
 
 const CHIP: Record<ApprovalStatus, string> = {
   Pending: "is-pending",
@@ -62,6 +73,7 @@ export function VehicleApprovalsPanel({
   const [error, setError] = useState<string | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [verifyingId, setVerifyingId] = useState<string | null>(null);
   const [rejectingId, setRejectingId] = useState<string | null>(null);
   const [reason, setReason] = useState("");
   const [formOpen, setFormOpen] = useState(false);
@@ -110,7 +122,10 @@ export function VehicleApprovalsPanel({
     setBusyId(row.id);
     setFlash(null);
     setError(null);
-    const result = await decideApproval(row.id, status, note);
+    // Approving a listing that has a walkaround video also marks that video as
+    // checked, so the public listing can carry the "Video Verified" badge.
+    const verifyVideo = status === "Approved" && Boolean(row.videoUrl);
+    const result = await decideApproval(row.id, status, note, { verifyVideo });
     setBusyId(null);
     if (!result.ok) {
       setError(result.error ?? "Could not update this listing.");
@@ -124,6 +139,7 @@ export function VehicleApprovalsPanel({
               status,
               rejectionReason: status === "Rejected" ? note.trim() : "",
               decidedAt: new Date().toISOString(),
+              videoVerified: verifyVideo ? true : item.videoVerified,
             }
           : item,
       ),
@@ -134,6 +150,27 @@ export function VehicleApprovalsPanel({
       status === "Approved"
         ? `${row.vehicleName} approved — it is live on the BUY marketplace now.`
         : `${row.vehicleName} rejected. The dealer sees the reason.`,
+    );
+  }
+
+  async function verifyVideo(row: VehicleApproval) {
+    setVerifyingId(row.id);
+    setFlash(null);
+    setError(null);
+    const next = !row.videoVerified;
+    const result = await verifyApprovalVideo(row.id, next);
+    setVerifyingId(null);
+    if (!result.ok) {
+      setError(result.error ?? "Could not update the video.");
+      return;
+    }
+    setApprovals((current) =>
+      current.map((item) => (item.id === row.id ? { ...item, videoVerified: next } : item)),
+    );
+    setFlash(
+      next
+        ? `${row.vehicleName}: video marked as verified.`
+        : `${row.vehicleName}: video verification removed.`,
     );
   }
 
@@ -315,6 +352,59 @@ export function VehicleApprovalsPanel({
                           ))}
                         </div>
                       ) : null}
+                      {row.videoUrl ? (
+                        <div className="mw-approval-video" data-testid={`approval-video-${row.id}`}>
+                          <a
+                            className="mw-approval-video-thumb"
+                            href={row.videoUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-label={`Open ${row.vehicleName} walkaround video`}
+                          >
+                            {videoThumbnailUrl(row.videoUrl) ?? row.images[0] ? (
+                              <img
+                                src={videoThumbnailUrl(row.videoUrl) ?? row.images[0]}
+                                alt={`${row.vehicleName} video thumbnail`}
+                              />
+                            ) : null}
+                            <span aria-hidden="true">▶</span>
+                          </a>
+                          <div className="mw-approval-video-meta">
+                            <span
+                              className={`mw-dealer-chip ${row.videoVerified ? "is-active" : "is-pending"}`}
+                              data-testid={`approval-video-state-${row.id}`}
+                            >
+                              {row.videoVerified ? "Video verified" : "Video not verified"}
+                            </span>
+                            <span className="is-muted" data-testid={`approval-ai-status-${row.id}`}>
+                              AI summary: {aiSummaryStatus(row)}
+                            </span>
+                            {row.videoSummary ? (
+                              <span className="is-muted">“{row.videoSummary.slice(0, 140)}”</span>
+                            ) : null}
+                            {row.videoHighlights.length > 0 ? (
+                              <span className="is-muted">{row.videoHighlights.join(" · ")}</span>
+                            ) : null}
+                            <button
+                              type="button"
+                              className="mw-dealer-btn is-small"
+                              disabled={verifyingId === row.id}
+                              onClick={() => void verifyVideo(row)}
+                              data-testid={`verify-video-${row.id}`}
+                            >
+                              {verifyingId === row.id
+                                ? "Saving…"
+                                : row.videoVerified
+                                  ? "Remove verification"
+                                  : "Verify video"}
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="is-muted" data-testid={`approval-no-video-${row.id}`}>
+                          No walkaround video
+                        </div>
+                      )}
                     </td>
                     <td>
                       <strong>{row.dealerName || row.dealerId}</strong>

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { Heart, MapPin, Volume2 } from "lucide-react";
+import { BadgeCheck, Heart, MapPin, Play, Sparkles, Volume2 } from "lucide-react";
 import { fuelLabel, rupees, type BuyListing } from "@/lib/buy-catalog";
+import { videoProvider, videoThumbnailUrl } from "@/lib/vehicle-video-core";
 
 /**
  * Reel View for /buy — tall vertical cards, one vehicle per card.
@@ -35,24 +36,82 @@ function LazyReelMedia({ listing }: { listing: BuyListing }) {
     return () => observer.disconnect();
   }, []);
 
+  const videoUrl = (listing.videoUrl ?? "").trim();
+  const provider = videoUrl ? videoProvider(videoUrl) : null;
+
   return (
     <div className="mw-reel-media" ref={ref} aria-hidden={visible ? undefined : true}>
       {visible ? (
-        <img
-          src={listing.images[0]}
-          alt={listing.photoAlt}
-          loading="lazy"
-          decoding="async"
-          width={720}
-          height={1280}
-        />
+        videoUrl ? (
+          provider === "direct" ? (
+            <video
+              src={videoUrl}
+              poster={listing.images[0]}
+              muted
+              playsInline
+              preload="metadata"
+              data-testid={`reel-video-thumb-${listing.id}`}
+            />
+          ) : videoThumbnailUrl(videoUrl) ? (
+            <img
+              src={videoThumbnailUrl(videoUrl) ?? listing.images[0]}
+              alt={`${listing.photoAlt} — video walkaround thumbnail`}
+              loading="lazy"
+              decoding="async"
+              width={720}
+              height={1280}
+              data-testid={`reel-video-thumb-${listing.id}`}
+            />
+          ) : (
+            <img
+              src={listing.images[0]}
+              alt={`${listing.photoAlt} — video walkaround thumbnail`}
+              loading="lazy"
+              decoding="async"
+              width={720}
+              height={1280}
+              data-testid={`reel-video-thumb-${listing.id}`}
+            />
+          )
+        ) : (
+          <img
+            src={listing.images[0]}
+            alt={listing.photoAlt}
+            loading="lazy"
+            decoding="async"
+            width={720}
+            height={1280}
+          />
+        )
       ) : (
         <span className="mw-reel-skeleton" aria-hidden="true" />
       )}
       <span className="mw-reel-badge">
-        <Volume2 size={12} aria-hidden="true" />
-        {listing.images.length > 1 ? `${listing.images.length} photos` : "Showcase"}
+        {videoUrl ? (
+          <>
+            <Play size={12} aria-hidden="true" /> Video walkaround
+          </>
+        ) : (
+          <>
+            <Volume2 size={12} aria-hidden="true" />
+            {listing.images.length > 1 ? `${listing.images.length} photos` : "Showcase"}
+          </>
+        )}
       </span>
+      {videoUrl ? (
+        <span className="mw-reel-video-tags">
+          {listing.videoVerified ? (
+            <span className="mw-tag mw-tag--video" data-testid={`reel-video-verified-${listing.id}`}>
+              <BadgeCheck size={11} aria-hidden="true" /> Video Verified
+            </span>
+          ) : null}
+          {listing.videoSummary ? (
+            <span className="mw-tag mw-tag--ai" data-testid={`reel-ai-analyzed-${listing.id}`}>
+              <Sparkles size={11} aria-hidden="true" /> AI Analyzed
+            </span>
+          ) : null}
+        </span>
+      ) : null}
     </div>
   );
 }
@@ -76,6 +135,18 @@ export function BuyReelView({
         return (
           <article className="mw-reel" key={listing.id} data-testid={`reel-${listing.id}`}>
             <LazyReelMedia listing={listing} />
+
+            {listing.videoUrl ? (
+              <Link
+                to="/buy/vehicle/$id"
+                params={{ id: listing.id }}
+                className="mw-reel-play"
+                aria-label={`Play video walkaround of ${name}`}
+                data-testid={`reel-video-play-${listing.id}`}
+              >
+                <Play size={22} fill="currentColor" aria-hidden="true" />
+              </Link>
+            ) : null}
 
             <button
               type="button"

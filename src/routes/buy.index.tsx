@@ -248,7 +248,9 @@ function BuyPage() {
   const vehiclePool = useMemo(() => {
     if (!categoryId) return [];
     const [low, high] = filters.price;
-    return listingsInCategory(categoryId, approvedListings)
+    // Approved rows are registered by id through registerApprovedListings,
+    // so they are not passed as an extra pool (that would render each twice).
+    return listingsInCategory(categoryId)
       .filter((listing) => !filters.brand || listing.brand === filters.brand)
       .filter((listing) => !filters.model || listing.model === filters.model)
       .filter((listing) => filters.fuels.length === 0 || filters.fuels.includes(listing.fuel))

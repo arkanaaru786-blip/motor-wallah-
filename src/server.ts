@@ -34,7 +34,7 @@ const SECURITY_HEADERS: Record<string, string> = {
     "font-src 'self' data: https://fonts.gstatic.com",
     "media-src 'self' data: blob: https:",
     "connect-src 'self' https: wss:",
-    "frame-src 'self' https://www.google.com https://api.razorpay.com https://checkout.razorpay.com",
+    "frame-src 'self' https://www.google.com https://www.youtube.com https://www.youtube-nocookie.com https://www.instagram.com https://api.razorpay.com https://checkout.razorpay.com",
     "worker-src 'self' blob:",
   ].join("; "),
 };

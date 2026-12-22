@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { BadgeCheck, Heart, Images, MapPin } from "lucide-react";
+import { BadgeCheck, Clapperboard, Heart, Images, MapPin, Play, Sparkles } from "lucide-react";
 import { fuelLabel, rupees, type BuyListing } from "@/lib/buy-catalog";
 
 /**
@@ -52,6 +52,15 @@ export function BuyListingCard({
           height={450}
           loading="lazy"
         />
+        {listing.videoUrl ? (
+          <span
+            className="mw-card-play"
+            data-testid={`card-video-play-${listing.id}`}
+            aria-label="Video walkaround available"
+          >
+            <Play size={18} fill="currentColor" aria-hidden="true" />
+          </span>
+        ) : null}
         <span className="mw-card-tags">
           {(listing.featured || listing.premium) && (
             <span className="mw-tag mw-tag--featured">
@@ -63,6 +72,20 @@ export function BuyListingCard({
               <BadgeCheck size={12} aria-hidden="true" /> Verified
             </span>
           )}
+          {listing.videoUrl && listing.videoVerified ? (
+            <span className="mw-tag mw-tag--video" data-testid={`card-video-verified-${listing.id}`}>
+              <Clapperboard size={11} aria-hidden="true" /> Video Verified
+            </span>
+          ) : listing.videoUrl ? (
+            <span className="mw-tag mw-tag--video">
+              <Clapperboard size={11} aria-hidden="true" /> Video
+            </span>
+          ) : null}
+          {listing.videoSummary ? (
+            <span className="mw-tag mw-tag--ai" data-testid={`card-ai-analyzed-${listing.id}`}>
+              <Sparkles size={11} aria-hidden="true" /> AI Analyzed
+            </span>
+          ) : null}
         </span>
         {listing.images.length > 1 && (
           <span className="mw-card-photos">

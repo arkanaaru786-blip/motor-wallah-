@@ -38,6 +38,14 @@ export type VehicleApproval = {
   contactMobile: string;
   /** Who submitted the row: a customer through the wizard, or a dealer. */
   sellerType: "customer" | "dealer";
+  /** Walkaround video URL (YouTube, Instagram or the vehicle-videos bucket). */
+  videoUrl: string;
+  /** AI summary of the video ("" when the listing has no video). */
+  videoSummary: string;
+  videoHighlights: string[];
+  videoAiStatus: "" | "pending" | "done" | "failed";
+  /** Set by Master Admin when the video is checked. */
+  videoVerified: boolean;
   rejectionReason: string;
   createdAt: string;
   decidedAt: string | null;
@@ -46,8 +54,12 @@ export type VehicleApproval = {
 export const APPROVALS_SETUP_HINT =
   "The vehicle_approvals table is not in this database yet. Run supabase/admin-features.sql in the Supabase SQL editor, then reload this page.";
 
-const COLUMNS =
+/** Columns that exist before supabase/vehicle-videos.sql is run. */
+const BASE_COLUMNS =
   "id, dealer_id, dealer_name, category, brand, model, vehicle_name, year, price, km, fuel, city, status, featured, description, image_urls, rejection_reason, created_at, decided_at, transmission, contact_mobile, seller_type";
+const VIDEO_COLUMNS =
+  ", video_url, video_summary, video_highlights, video_ai_status, video_verified";
+const COLUMNS = BASE_COLUMNS + VIDEO_COLUMNS;
 
 /** Columns that exist before supabase/sell-listings.sql is run. */
 const LEGACY_COLUMNS =
@@ -76,7 +88,15 @@ type Row = {
   transmission?: string | null;
   contact_mobile?: string | null;
   seller_type?: string | null;
+  video_url?: string | null;
+  video_summary?: string | null;
+  video_highlights?: string[] | null;
+  video_ai_status?: string | null;
+  video_verified?: boolean | null;
 };
+
+const normalizeAiStatus = (value: string | null | undefined): "" | "pending" | "done" | "failed" =>
+  value === "pending" || value === "done" || value === "failed" ? value : "";
 
 const isBuyCategory = (value: string): value is BuyCategoryId =>
   BUY_CATEGORY_LIST.some((category) => category.id === value);
@@ -104,6 +124,16 @@ const rowToApproval = (row: Row): VehicleApproval => ({
   transmission: row.transmission ?? "",
   contactMobile: row.contact_mobile ?? "",
   sellerType: row.seller_type === "customer" ? "customer" : "dealer",
+  videoUrl: (row.video_url ?? "").trim(),
+  videoSummary: (row.video_summary ?? "").trim(),
+  videoHighlights: Array.isArray(row.video_highlights)
+    ? row.video_highlights
+        .filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+        .map((item) => item.trim())
+        .slice(0, 8)
+    : [],
+  videoAiStatus: normalizeAiStatus(row.video_ai_status),
+  videoVerified: Boolean(row.video_verified),
   createdAt: row.created_at,
   decidedAt: row.decided_at,
 });
@@ -112,8 +142,10 @@ const isMissingTable = (error: { code?: string; message?: string } | null): bool
   Boolean(error) &&
   (error?.code === "42P01" ||
     error?.code === "42703" ||
+    error?.code === "PGRST202" ||
+    error?.code === "PGRST204" ||
     error?.code === "PGRST205" ||
-    /does not exist|column .* does not exist|could not find the table|schema cache/i.test(
+    /does not exist|column .* does not exist|could not find the table|could not find the function|schema cache/i.test(
       error?.message ?? "",
     ));
 
@@ -124,25 +156,56 @@ const isMissingTable = (error: { code?: string; message?: string } | null): bool
 export async function submitVehicleForApproval(
   dealer: DealerScope & { dealerName?: string },
   vehicle: DealerVehicle,
-): Promise<void> {
+): Promise<string | null> {
   const client = supabaseClient();
-  if (!client) return;
+  if (!client) return null;
+
+  // The row id is generated here so the dealer portal can later update this
+  // listing's video through set_vehicle_video (anon insert cannot select back).
+  const id =
+    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+      ? crypto.randomUUID()
+      : `${Date.now().toString(16)}-${Math.random().toString(16).slice(2, 10)}-4000-8000-${Math.random()
+          .toString(16)
+          .slice(2, 14)}`;
+
+  const base = {
+    id,
+    dealer_id: dealer.dealerId,
+    dealer_name: dealer.dealerName ?? "",
+    category: vehicle.category,
+    brand: vehicle.brand,
+    model: vehicle.model,
+    vehicle_name: vehicle.name,
+    year: vehicle.year,
+    price: vehicle.price,
+    km: vehicle.km,
+    fuel: vehicle.fuel,
+    city: "",
+  };
+  const withVideo = vehicle.videoUrl
+    ? {
+        ...base,
+        video_url: vehicle.videoUrl,
+        video_summary: vehicle.videoSummary ?? "",
+        video_highlights: vehicle.videoHighlights ?? [],
+        video_ai_status: vehicle.videoAiStatus || "done",
+      }
+    : base;
+
   try {
-    await client.from("vehicle_approvals").insert({
-      dealer_id: dealer.dealerId,
-      dealer_name: dealer.dealerName ?? "",
-      category: vehicle.category,
-      brand: vehicle.brand,
-      model: vehicle.model,
-      vehicle_name: vehicle.name,
-      year: vehicle.year,
-      price: vehicle.price,
-      km: vehicle.km,
-      fuel: vehicle.fuel,
-      city: "",
-    });
+    const first = await client.from("vehicle_approvals").insert(withVideo);
+    if (!first.error) return id;
+    // Before supabase/vehicle-videos.sql the video columns are missing: keep
+    // the listing in the queue without the video instead of losing it.
+    if (vehicle.videoUrl && isMissingTable(first.error)) {
+      const retry = await client.from("vehicle_approvals").insert(base);
+      return retry.error ? null : id;
+    }
+    return null;
   } catch {
     /* the approval queue is unavailable; the dealer's own record is kept */
+    return null;
   }
 }
 
@@ -164,8 +227,17 @@ export async function loadApprovals(): Promise<{
   let data: Row[] | null = (full.data ?? null) as unknown as Row[] | null;
   let error = full.error;
 
-  // Before supabase/sell-listings.sql the customer columns are missing; the
-  // queue still has to open, so retry with the original column set.
+  // Before supabase/vehicle-videos.sql the video columns are missing; then
+  // before supabase/sell-listings.sql the customer columns are missing too.
+  if (error && isMissingTable(error)) {
+    const base = await client
+      .from("vehicle_approvals")
+      .select(BASE_COLUMNS)
+      .order("created_at", { ascending: false })
+      .limit(300);
+    data = (base.data ?? null) as unknown as Row[] | null;
+    error = base.error;
+  }
   if (error && isMissingTable(error)) {
     const legacy = await client
       .from("vehicle_approvals")
@@ -239,6 +311,34 @@ export async function decideApproval(
   id: string,
   status: "Approved" | "Rejected",
   reason = "",
+  options: { verifyVideo?: boolean } = {},
+): Promise<{ ok: boolean; error?: string }> {
+  const client = staffClient();
+  if (!client) return { ok: false, error: "The database is not configured for this build." };
+  await staffSession();
+
+  const base = {
+    status,
+    rejection_reason: status === "Rejected" ? reason.trim() : "",
+    decided_at: new Date().toISOString(),
+  };
+  const payload = options.verifyVideo ? { ...base, video_verified: true } : base;
+  let { error } = await client.from("vehicle_approvals").update(payload).eq("id", id);
+
+  // Before supabase/vehicle-videos.sql the video_verified column is missing:
+  // approving must still work, just without marking the video verified.
+  if (error && options.verifyVideo && isMissingTable(error)) {
+    const retry = await client.from("vehicle_approvals").update(base).eq("id", id);
+    error = retry.error;
+  }
+
+  return error ? { ok: false, error: describeSupabaseError(error) } : { ok: true };
+}
+
+/** Master Admin: mark the listing's video as checked (or clear the mark). */
+export async function verifyApprovalVideo(
+  id: string,
+  verified: boolean,
 ): Promise<{ ok: boolean; error?: string }> {
   const client = staffClient();
   if (!client) return { ok: false, error: "The database is not configured for this build." };
@@ -246,14 +346,65 @@ export async function decideApproval(
 
   const { error } = await client
     .from("vehicle_approvals")
-    .update({
-      status,
-      rejection_reason: status === "Rejected" ? reason.trim() : "",
-      decided_at: new Date().toISOString(),
-    })
+    .update({ video_verified: verified })
     .eq("id", id);
 
-  return error ? { ok: false, error: describeSupabaseError(error) } : { ok: true };
+  if (error) {
+    return {
+      ok: false,
+      error: isMissingTable(error)
+        ? "Video columns are not in the database yet — run supabase/vehicle-videos.sql, then reload."
+        : describeSupabaseError(error),
+    };
+  }
+  return { ok: true };
+}
+
+/**
+ * Dealer portal: save or replace the walkaround video of the dealer's own
+ * listing in the approval queue (RPC from supabase/vehicle-videos.sql).
+ */
+export async function syncDealerVideoToQueue(
+  approvalId: string | null | undefined,
+  dealerId: string,
+  vehicleName: string,
+  video: {
+    videoUrl: string;
+    videoSummary?: string;
+    videoHighlights?: string[];
+    videoAiStatus?: string;
+  },
+): Promise<{ ok: boolean; error?: string }> {
+  const client = supabaseClient();
+  if (!client) return { ok: false, error: "The database is not configured." };
+  try {
+    const { data, error } = await client.rpc("set_vehicle_video", {
+      p_id: approvalId ?? null,
+      p_dealer_id: dealerId,
+      p_vehicle_name: vehicleName,
+      p_video_url: video.videoUrl,
+      p_summary: video.videoSummary ?? "",
+      p_highlights: video.videoHighlights ?? [],
+      p_ai_status: video.videoAiStatus || "done",
+    });
+    if (error) {
+      return {
+        ok: false,
+        error: isMissingTable(error)
+          ? "Run supabase/vehicle-videos.sql to update listing videos in the approval queue."
+          : error.message,
+      };
+    }
+    if (data === false) {
+      return { ok: false, error: "No matching listing in the approval queue was found." };
+    }
+    return { ok: true };
+  } catch (thrown) {
+    return {
+      ok: false,
+      error: thrown instanceof Error ? thrown.message : "The video could not be saved to the queue.",
+    };
+  }
 }
 
 /** Public: approved dealer vehicles, shaped like the BUY catalogue. */
@@ -261,12 +412,37 @@ export async function loadApprovedListings(): Promise<BuyListing[]> {
   const client = supabaseClient();
   if (!client) return [];
 
-  const { data, error } = await client
+  const full = await client
     .from("vehicle_approvals")
     .select(COLUMNS)
     .eq("status", "Approved")
     .order("decided_at", { ascending: false })
     .limit(100);
+
+  let data: unknown = full.data;
+  let error = full.error;
+  // Before supabase/vehicle-videos.sql the video columns are missing; the
+  // approved listings must still load, just without videos.
+  if (error && isMissingTable(error)) {
+    const base = await client
+      .from("vehicle_approvals")
+      .select(BASE_COLUMNS)
+      .eq("status", "Approved")
+      .order("decided_at", { ascending: false })
+      .limit(100);
+    data = base.data;
+    error = base.error;
+  }
+  if (error && isMissingTable(error)) {
+    const legacy = await client
+      .from("vehicle_approvals")
+      .select(LEGACY_COLUMNS)
+      .eq("status", "Approved")
+      .order("decided_at", { ascending: false })
+      .limit(100);
+    data = legacy.data;
+    error = legacy.error;
+  }
 
   if (error) return [];
 
@@ -305,6 +481,13 @@ export async function loadApprovedListings(): Promise<BuyListing[]> {
           ? "Photos supplied with this listing."
           : "Illustrative category photograph — real photos are added after handover.",
       photoAlt: `${name} ${category?.label ?? "vehicle"} photograph`,
+      ...(approval.videoUrl ? { videoUrl: approval.videoUrl } : {}),
+      ...(approval.videoSummary ? { videoSummary: approval.videoSummary } : {}),
+      ...(approval.videoHighlights.length
+        ? { videoHighlights: approval.videoHighlights }
+        : {}),
+      ...(approval.videoAiStatus ? { videoAiStatus: approval.videoAiStatus } : {}),
+      ...(approval.videoVerified ? { videoVerified: true } : {}),
     };
   });
 }
