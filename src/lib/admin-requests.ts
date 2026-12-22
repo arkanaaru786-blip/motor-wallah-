@@ -8,6 +8,12 @@
  */
 import { ensureAdminDatabase, updateCaseStatus, type CrmCase } from "@/lib/admin-crm";
 import { loadAdLeads, setAdLeadStatus, type AdLead } from "@/lib/ad-leads";
+import {
+  loadExchangeHub,
+  setExchangeRequestStatus,
+  type ExchangeOffer,
+  type ExchangeRequest,
+} from "@/lib/exchange-data";
 import { isSuperAdmin, type Actor, type Department } from "@/lib/admin-rbac";
 import { listDealers, setDealerStatus } from "@/lib/dealers";
 import { getPartnerType, listPartners, setPartnerStatus, type Partner } from "@/lib/partners";
@@ -36,6 +42,7 @@ export const REQUEST_TYPES = [
   "Decor Partner",
   "Ad Request",
   "Spin & Win",
+  "Exchange Request",
   "Stories",
 ] as const;
 export type RequestType = (typeof REQUEST_TYPES)[number];
@@ -51,7 +58,8 @@ export type RequestSource =
   | "decor"
   | "ad"
   | "spin"
-  | "story";
+  | "story"
+  | "exchange";
 
 export type RequestDetail = { label: string; value: string };
 
@@ -67,12 +75,20 @@ export type UnifiedRequest = {
   createdAt: string;
   reason: string;
   details: RequestDetail[];
+  /** Walkaround video (Exchange requests) — shown as a thumbnail in the drawer. */
+  videoUrl?: string | undefined;
+  /** Uploaded photos (Exchange requests) shown under the video. */
+  photoUrls?: string[] | undefined;
 };
 
 /* ------------------------------------------------------------ async caches */
 
 let adCache: AdLead[] = [];
 let spinCache: SpinLead[] | null = null;
+let exchangeCache: { requests: ExchangeRequest[]; offers: ExchangeOffer[] } = {
+  requests: [],
+  offers: [],
+};
 const cacheListeners = new Set<() => void>();
 
 export function subscribeRequestSources(listener: () => void): () => void {
@@ -85,9 +101,19 @@ export function subscribeRequestSources(listener: () => void): () => void {
  * cached copy and never block the CRM page.
  */
 export async function primeRequestSources(): Promise<void> {
-  const [adResult, spinResult] = await Promise.allSettled([loadAdLeads(), loadSpinLeads()]);
+  const [adResult, spinResult, exchangeResult] = await Promise.allSettled([
+    loadAdLeads(),
+    loadSpinLeads(),
+    loadExchangeHub(),
+  ]);
   if (adResult.status === "fulfilled") adCache = adResult.value.leads;
   if (spinResult.status === "fulfilled") spinCache = spinResult.value.leads;
+  if (exchangeResult.status === "fulfilled") {
+    exchangeCache = {
+      requests: exchangeResult.value.requests,
+      offers: exchangeResult.value.offers,
+    };
+  }
   for (const listener of [...cacheListeners]) listener();
 }
 
@@ -250,6 +276,93 @@ function spinRow(lead: SpinLead): UnifiedRequest {
   };
 }
 
+const exchangeRequestStatus = (status: ExchangeRequest["status"]): RequestStatus =>
+  status === "Confirmed" || status === "Offer Accepted"
+    ? "Approved"
+    : status === "Closed"
+      ? "Rejected"
+      : "Pending";
+
+function exchangeRow(request: ExchangeRequest, offers: ExchangeOffer[]): UnifiedRequest {
+  const mine = offers
+    .filter((offer) => offer.requestId === request.id)
+    .sort((a, b) => b.price - a.price);
+  const chosen = mine.find((offer) => offer.id === request.chosenOfferId) ?? null;
+  const offerLabel = (offer: ExchangeOffer) =>
+    `Offer — ${offer.showroom || offer.dealerName} (${offer.dealerId || "dealer"})`;
+  const offerValue = (offer: ExchangeOffer) =>
+    [
+      money(offer.price),
+      offer.status,
+      offer.notes ? offer.notes : "",
+      offer.dealerName && offer.showroom ? `Contact: ${offer.dealerName}` : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+
+  const details: RequestDetail[] = [
+    {
+      label: "Old vehicle",
+      value: [request.year, request.brand, request.model].filter(Boolean).join(" ") || "—",
+    },
+    {
+      label: "Category / condition",
+      value: [request.categoryLabel || request.category, `${request.km.toLocaleString("en-IN")} km`, request.fuel, request.transmission, request.condition]
+        .filter(Boolean)
+        .join(" · "),
+    },
+    {
+      label: "Instant exchange quote",
+      value:
+        request.valuationHigh > 0
+          ? `${money(request.valuationLow)} – ${money(request.valuationHigh)} (final value may vary after inspection)`
+          : "—",
+    },
+    {
+      label: "AI condition notes",
+      value: request.photoNotes.length ? request.photoNotes.join(" ") : "No photos added — not a physical inspection.",
+    },
+    {
+      label: "Video walkaround",
+      value: request.videoUrl
+        ? `${request.videoSummary || "Walkaround video added"} — ${request.videoUrl}`
+        : "No video added",
+    },
+    {
+      label: "Wants to exchange for",
+      value: [request.newVehicleName, request.newVehiclePrice > 0 ? money(request.newVehiclePrice) : "", request.difference > 0 ? `Pays ${money(request.difference)}` : ""]
+        .filter(Boolean)
+        .join(" · ") || "—",
+    },
+    {
+      label: "City",
+      value: request.city || "—",
+    },
+    {
+      label: "Chosen offer",
+      value: chosen ? `${chosen.showroom || chosen.dealerName} — ${money(chosen.price)}` : "No offer chosen yet",
+    },
+    ...(mine.length > 0
+      ? mine.map((offer) => ({ label: offerLabel(offer), value: offerValue(offer) }))
+      : [{ label: "Dealer offers", value: "No offers yet. Dealers will contact you." }]),
+  ];
+
+  return {
+    id: `exchange:${request.id}`,
+    source: "exchange",
+    sourceId: request.id,
+    type: "Exchange Request",
+    name: request.name || "Website visitor",
+    mobile: request.mobile,
+    status: exchangeRequestStatus(request.status),
+    createdAt: request.createdAt,
+    reason: "",
+    details,
+    ...(request.videoUrl ? { videoUrl: request.videoUrl } : {}),
+    ...(request.photoUrls.length ? { photoUrls: request.photoUrls } : {}),
+  };
+}
+
 function storyRow(story: Story): UnifiedRequest {
   return {
     id: `story:${story.id}`,
@@ -327,6 +440,9 @@ export function collectRequests(casesOverride?: CrmCase[]): UnifiedRequest[] {
 
   for (const lead of adCache) rows.push(adRow(lead));
   for (const lead of spinCache ?? readSpinLeads()) rows.push(spinRow(lead));
+  for (const request of exchangeCache.requests) {
+    rows.push(exchangeRow(request, exchangeCache.offers));
+  }
   for (const story of listStories()) rows.push(storyRow(story));
 
   return rows.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
@@ -390,6 +506,14 @@ export async function decideRequest(
         ? { ok: true }
         : { ok: false, error: result.error ?? "Could not update this story." };
     }
+    case "exchange": {
+      const result = await setExchangeRequestStatus(
+        request.sourceId,
+        decision === "approved" ? "Confirmed" : "Closed",
+      );
+      if (result.ok) await primeRequestSources();
+      return result;
+    }
   }
 }
 
@@ -402,6 +526,7 @@ export const REQUEST_DEPARTMENT: Record<RequestType, Department> = {
   "Decor Partner": "Decor",
   "Ad Request": "Marketing",
   "Spin & Win": "Marketing",
+  "Exchange Request": "Sales",
   Stories: "Marketing",
 };
 

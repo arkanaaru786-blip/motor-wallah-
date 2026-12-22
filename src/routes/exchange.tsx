@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import {
   ArrowLeft,
@@ -12,6 +12,21 @@ import {
 import { SiteHeader } from "@/components/site/SiteHeader";
 import { SiteFooter } from "@/components/site/SiteFooter";
 import { StickyActions } from "@/components/site/StickyActions";
+import { VideoWalkaroundField } from "@/components/site/VideoWalkaroundField";
+import { ExchangeOffersPanel } from "@/components/exchange/ExchangeOffersPanel";
+import { ExchangeQuoteCard } from "@/components/exchange/ExchangeQuoteCard";
+import {
+  loadMyExchangeHub,
+  submitExchangeRequest,
+  type ExchangeRequest,
+} from "@/lib/exchange-data";
+import {
+  photoConditionNotes,
+  SELL_CONDITIONS,
+  sellValuation,
+  type SellCondition,
+} from "@/lib/sell-valuation";
+import { formatINR } from "@/lib/valuation";
 import {
   BUY_CATEGORY_LIST,
   BUY_YEAR_MAX,
@@ -82,30 +97,6 @@ const YEARS = Array.from({ length: BUY_YEAR_MAX - BUY_YEAR_MIN + 1 }, (_, i) =>
   String(BUY_YEAR_MAX - i),
 );
 
-/**
- * Dummy exchange valuation — deterministic, based only on the vehicle's age
- * (vs BUY_YEAR_MAX) and kilometres driven, per the brief's example logic.
- */
-const EXCHANGE_BASE_VALUE: Record<BuyCategoryId, number> = {
-  cars: 700000,
-  ev: 1200000,
-  bikes: 90000,
-  "three-wheelers": 180000,
-  scv: 400000,
-  trucks: 1800000,
-  buses: 1500000,
-  tractors: 550000,
-  taxi: 600000,
-};
-
-const estimateExchangeValue = (categoryId: BuyCategoryId, year: number, km: number): number => {
-  const base = EXCHANGE_BASE_VALUE[categoryId];
-  const age = Math.max(0, BUY_YEAR_MAX - year);
-  const ageFactor = Math.max(0.15, 1 - age * 0.07);
-  const kmFactor = Math.max(0.5, 1 - (km / 100000) * 0.1);
-  return Math.max(15000, Math.round((base * ageFactor * kmFactor) / 1000) * 1000);
-};
-
 /** Every vehicle in the existing BUY listings, grouped for the "new vehicle" picker. */
 const NEW_LISTINGS = BUY_CATEGORY_LIST.flatMap((c) => listingsInCategory(c.id));
 const LISTING_BY_ID = new Map(NEW_LISTINGS.map((l) => [l.id, l]));
@@ -113,10 +104,14 @@ const LISTING_BY_ID = new Map(NEW_LISTINGS.map((l) => [l.id, l]));
 type Step = "category" | "form" | "done";
 
 type Submission = {
+  requestId: string;
   categoryLabel: string;
   oldVehicle: string;
   newVehicleName: string;
   difference: number;
+  valuationLow: number;
+  valuationHigh: number;
+  warnings: string[];
   name: string;
   mobile: string;
 };
@@ -131,15 +126,26 @@ function Page() {
   const [oldYear, setOldYear] = useState("");
   const [oldKm, setOldKm] = useState("");
   const [fuel, setFuel] = useState("");
-  const [photos, setPhotos] = useState<UploadedFile[]>([]);
+  const [condition, setCondition] = useState<SellCondition>("Good");
+  const [photoItems, setPhotoItems] = useState<{ file: File; uploaded: UploadedFile }[]>([]);
+  const [photoNotes, setPhotoNotes] = useState<string[]>([]);
+  const [photoChecking, setPhotoChecking] = useState(false);
+
+  // Walkaround video (one clip <= 60 s / 50 MB, or a YouTube / Instagram link).
+  const [videoFile, setVideoFile] = useState<File | null>(null);
+  const [videoLink, setVideoLink] = useState("");
+  const [videoError, setVideoError] = useState<string | null>(null);
 
   // Step 3 — desired vehicle.
   const [newVehicle, setNewVehicle] = useState("");
+  const [myRequests, setMyRequests] = useState<ExchangeRequest[]>([]);
 
   const [error, setError] = useState<string | null>(null);
   const [submission, setSubmission] = useState<Submission | null>(null);
   const photoRef = useRef<HTMLInputElement>(null);
   const pendingScroll = useRef<string | null>(null);
+
+  const photos = useMemo(() => photoItems.map((item) => item.uploaded), [photoItems]);
 
   const category = getBuyCategory(cat) ?? null;
   const step: Step =
@@ -174,12 +180,56 @@ function Page() {
     : [];
   const safeFuel = fuels.includes(fuel) ? fuel : "";
 
-  /* Step 2 output — the dummy estimate, live once brand+model+year+km exist. */
+  /* Step 2 output — instant exchange quote, same rule-based estimator as /value
+     and /sell-your-car, live once brand+model+year+km+condition exist. */
   const kmNumber = oldKm === "" ? NaN : Number(oldKm);
-  const estimateReady = Boolean(category && safeBrand && safeModel && oldYear && oldKm !== "" && Number.isFinite(kmNumber) && kmNumber >= 0);
-  const estimate = estimateReady && category
-    ? estimateExchangeValue(category.id, Number(oldYear), kmNumber)
-    : 0;
+  const valuation = useMemo(() => {
+    if (!category || !safeBrand || !safeModel) return null;
+    return sellValuation({
+      category: category.id,
+      brand: safeBrand,
+      model: safeModel,
+      year: oldYear,
+      km: oldKm,
+      condition,
+      fuel: safeFuel || undefined,
+      transmission: undefined,
+    });
+  }, [category, safeBrand, safeModel, oldYear, oldKm, condition, safeFuel]);
+  const estimateReady = Boolean(valuation);
+  // Price-difference calculator uses the midpoint of the quote range.
+  const estimate = valuation ? Math.round((valuation.low + valuation.high) / 2 / 1000) * 1000 : 0;
+
+  /* AI Condition Check — basic on-device notes from the added photos. */
+  useEffect(() => {
+    if (photoItems.length === 0) {
+      setPhotoNotes([]);
+      setPhotoChecking(false);
+      return;
+    }
+    let alive = true;
+    setPhotoChecking(true);
+    void photoConditionNotes(photoItems.map((item) => item.file)).then((notes) => {
+      if (!alive) return;
+      setPhotoNotes(notes);
+      setPhotoChecking(false);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [photoItems]);
+
+  /* Requests from this device, so the seller can return to the dealer offers. */
+  useEffect(() => {
+    if (step !== "category") return;
+    let alive = true;
+    void loadMyExchangeHub().then((hub) => {
+      if (alive) setMyRequests(hub.mine);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [step]);
 
   /* Step 3 + 4 — chosen listing and the price-difference math. */
   const newListing: BuyListing | null = newVehicle ? LISTING_BY_ID.get(newVehicle) ?? null : null;
@@ -194,7 +244,12 @@ function Page() {
     setOldYear("");
     setOldKm("");
     setFuel("");
-    setPhotos([]);
+    setCondition("Good");
+    setPhotoItems([]);
+    setPhotoNotes([]);
+    setVideoFile(null);
+    setVideoLink("");
+    setVideoError(null);
     setNewVehicle("");
     setError(null);
   };
@@ -214,19 +269,19 @@ function Page() {
   const addPhotos = async (files: FileList | null) => {
     if (!files?.length) return;
     setError(null);
-    const added: UploadedFile[] = [];
+    const added: { file: File; uploaded: UploadedFile }[] = [];
     for (const file of Array.from(files).slice(0, 20)) {
       if (!file.type.startsWith("image/")) {
         setError("Only image files can be uploaded as vehicle photos.");
         continue;
       }
       try {
-        added.push(await toUploadedFile(file, "Vehicle photo"));
+        added.push({ file, uploaded: await toUploadedFile(file, "Vehicle photo") });
       } catch (e) {
         setError(e instanceof Error ? e.message : "Upload failed.");
       }
     }
-    if (added.length) setPhotos((prev) => [...prev, ...added].slice(0, 20));
+    if (added.length) setPhotoItems((prev) => [...prev, ...added].slice(0, 20));
   };
 
   const onSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -239,8 +294,9 @@ function Page() {
     const transmission = value("transmission");
     const name = value("name");
     const mobile = value("mobile");
+    const city = value("city");
 
-    if (!estimateReady || !newListing) {
+    if (!valuation || !newListing) {
       setError("Please complete your vehicle details and choose the vehicle you want to buy.");
       return;
     }
@@ -252,9 +308,45 @@ function Page() {
       setError("Please enter a valid 10-digit mobile number.");
       return;
     }
+    if (videoError) {
+      setError(videoError);
+      return;
+    }
     setError(null);
 
     const newVehicleName = buyListingName(newListing);
+
+    // Save the exchange request (photos + walkaround video + quote) so dealers
+    // can send offers and the seller can choose the best one.
+    const created = await submitExchangeRequest({
+      category: activeCategory.id,
+      categoryLabel: activeCategory.label,
+      brand: safeBrand,
+      model: safeModel,
+      year: Number(oldYear),
+      km: kmNumber,
+      fuel: safeFuel,
+      transmission,
+      condition,
+      valuation: { low: valuation.low, high: valuation.high, notes: valuation.notes },
+      photoFiles: photoItems.map((item) => item.file),
+      photoNotes,
+      video:
+        videoFile || videoLink.trim()
+          ? { file: videoFile, link: videoLink }
+          : undefined,
+      newVehicleId: newListing.id,
+      newVehicleName,
+      newVehiclePrice: newPrice,
+      difference: payable,
+      name,
+      mobile,
+      city,
+    });
+    if (!created.ok) {
+      setError(created.error);
+      return;
+    }
 
     // Persist through the project's lead capture — local lead queue first, CRM
     // endpoint (VITE_LEAD_ENDPOINT) second — so the team receives the request.
@@ -264,6 +356,7 @@ function Page() {
       vehicleName: newVehicleName,
       name,
       mobile,
+      ...(city ? { location: city } : {}),
       fields: {
         category: activeCategory.label,
         oldBrand: safeBrand,
@@ -272,21 +365,34 @@ function Page() {
         oldKilometres: oldKm,
         oldFuel: safeFuel,
         oldTransmission: transmission,
+        oldCondition: condition,
         estimatedValue: String(estimate),
+        valuationLow: String(valuation.low),
+        valuationHigh: String(valuation.high),
+        requestId: created.request.id,
+        ...(created.request.videoUrl ? { videoUrl: created.request.videoUrl } : {}),
         newVehicle: newVehicleName,
         newVehiclePrice: String(newPrice),
         difference: String(payable),
+        city,
         name,
         mobile,
       },
       photos,
     });
 
+    const warnings = [created.cloudWarning, created.photoWarning].filter(
+      (item): item is string => Boolean(item),
+    );
     setSubmission({
+      requestId: created.request.id,
       categoryLabel: activeCategory.label,
       oldVehicle: `${oldYear} ${safeBrand} ${safeModel}`.trim(),
       newVehicleName,
       difference: payable,
+      valuationLow: valuation.low,
+      valuationHigh: valuation.high,
+      warnings,
       name,
       mobile,
     });
@@ -394,6 +500,21 @@ function Page() {
                   </button>
                 ))}
               </div>
+
+              {myRequests.length > 0 && (
+                <div className="mw-ex-my" data-testid="exchange-my-requests">
+                  <h3 className="mw-sell-title">
+                    Your <span>exchange requests</span>
+                  </h3>
+                  <p className="mw-sell-text">
+                    Track dealer offers on the requests sent from this device and choose the best
+                    one.
+                  </p>
+                  {myRequests.map((request) => (
+                    <ExchangeOffersPanel key={request.id} requestId={request.id} compact />
+                  ))}
+                </div>
+              )}
             </div>
           </section>
         )}
@@ -538,6 +659,24 @@ function Page() {
                       </select>
                     </label>
 
+                    <label className="mw-sell-field">
+                      <span className="mw-sell-field-label">Condition *</span>
+                      <select
+                        name="condition"
+                        required
+                        className="mw-sell-input"
+                        value={condition}
+                        onChange={(event) => setCondition(event.target.value as SellCondition)}
+                        data-testid="exchange-condition"
+                      >
+                        {SELL_CONDITIONS.map((item) => (
+                          <option key={item} value={item}>
+                            {item}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+
                     <div className="mw-sell-photos">
                       <span className="mw-sell-field-label">
                         Photo Upload <small>— multiple images of your current vehicle</small>
@@ -567,17 +706,19 @@ function Page() {
                           event.target.value = "";
                         }}
                       />
-                      {photos.length > 0 && (
+                      {photoItems.length > 0 && (
                         <div className="mw-sell-photo-list">
-                          {photos.map((photo) => (
-                            <figure key={photo.id} className="mw-sell-photo">
-                              <img src={photo.dataUrl} alt={photo.label} />
+                          {photoItems.map(({ uploaded }) => (
+                            <figure key={uploaded.id} className="mw-sell-photo">
+                              <img src={uploaded.dataUrl} alt={uploaded.label} />
                               <button
                                 type="button"
                                 className="mw-sell-photo-remove"
-                                aria-label={`Remove photo ${photo.name}`}
+                                aria-label={`Remove photo ${uploaded.name}`}
                                 onClick={() =>
-                                  setPhotos((prev) => prev.filter((x) => x.id !== photo.id))
+                                  setPhotoItems((prev) =>
+                                    prev.filter((x) => x.uploaded.id !== uploaded.id),
+                                  )
                                 }
                               >
                                 <Trash2 size={13} />
@@ -588,17 +729,30 @@ function Page() {
                       )}
                     </div>
 
-                    {/* Step 2 output — live dummy estimate */}
-                    {estimateReady && (
-                      <div className="mw-ex-estimate" aria-live="polite">
-                        <span className="mw-ex-estimate-label">Estimated Value of Your Vehicle</span>
-                        <strong className="mw-ex-estimate-value">{rupees(estimate)}</strong>
-                        <span className="mw-ex-estimate-note">
-                          Indicative estimate based on year ({oldYear}) and kilometres (
-                          {Number(oldKm).toLocaleString("en-IN")} km) — the final value is
-                          confirmed after a Motor Wallah inspection.
-                        </span>
-                      </div>
+                    {/* Part 1 — Video Walkaround (upload <= 60 s / 50 MB or YouTube / Instagram link) */}
+                    <VideoWalkaroundField
+                      file={videoFile}
+                      onFileChange={setVideoFile}
+                      link={videoLink}
+                      onLinkChange={setVideoLink}
+                      error={videoError}
+                      onError={setVideoError}
+                      testId="exchange-video"
+                      hint="1 short video · max 60 seconds · max 50 MB — or paste a YouTube / Instagram link. Dealers see it with your exchange request."
+                    />
+
+                    {/* Step 2 output — Instant Exchange Quote + AI Condition Check */}
+                    {valuation && category && (
+                      <ExchangeQuoteCard
+                        valuation={valuation}
+                        categoryLabel={category.label}
+                        year={oldYear}
+                        km={oldKm}
+                        condition={condition}
+                        photoCount={photoItems.length}
+                        photoNotes={photoNotes}
+                        photoChecking={photoChecking}
+                      />
                     )}
                   </div>
                 </div>
@@ -697,6 +851,16 @@ function Page() {
                         placeholder="10-digit mobile"
                       />
                     </label>
+                    <label className="mw-sell-field">
+                      <span className="mw-sell-field-label">City</span>
+                      <input
+                        className="mw-sell-input"
+                        type="text"
+                        name="city"
+                        maxLength={80}
+                        placeholder="e.g. Indore"
+                      />
+                    </label>
                   </div>
                 </div>
 
@@ -741,9 +905,24 @@ function Page() {
               <div className="mw-sell-done-summary">
                 <span>{submission.categoryLabel}</span>
                 <span>Old: {submission.oldVehicle}</span>
+                <span>
+                  Instant Exchange Quote: {formatINR(submission.valuationLow)} –{" "}
+                  {formatINR(submission.valuationHigh)}
+                </span>
                 <span>New: {submission.newVehicleName}</span>
                 <span>You pay {rupees(submission.difference)}</span>
               </div>
+              <p className="mw-ex-offers-disclaimer">
+                Final value may vary after inspection.
+              </p>
+              {submission.warnings.length > 0 && (
+                <div className="mw-ex-warnings" role="status" data-testid="exchange-warnings">
+                  {submission.warnings.map((warning) => (
+                    <p key={warning}>{warning}</p>
+                  ))}
+                </div>
+              )}
+              <ExchangeOffersPanel requestId={submission.requestId} />
               <p className="mw-sell-done-note">
                 Saved to this project's lead queue — when your CRM endpoint
                 (VITE_LEAD_ENDPOINT) is connected, every submission is delivered to your team

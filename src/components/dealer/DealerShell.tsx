@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import {
+  ArrowLeftRight,
   Car,
   HandCoins,
   LayoutDashboard,
@@ -15,7 +16,14 @@ import { dealerCategoryLabel } from "@/lib/dealer-categories";
 import { signOutDealer, type DealerSession } from "@/lib/dealer-session";
 import { dealerLoginId } from "@/lib/partner-ids";
 
-export type DealerTab = "overview" | "inventory" | "add" | "leads" | "chats" | "offers";
+export type DealerTab =
+  | "overview"
+  | "inventory"
+  | "add"
+  | "leads"
+  | "chats"
+  | "offers"
+  | "exchange";
 
 const TABS: { id: DealerTab; label: string; icon: typeof LayoutDashboard }[] = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
@@ -24,6 +32,7 @@ const TABS: { id: DealerTab; label: string; icon: typeof LayoutDashboard }[] = [
   { id: "leads", label: "Leads", icon: Users },
   { id: "chats", label: "My Chats", icon: MessageSquare },
   { id: "offers", label: "Offers", icon: HandCoins },
+  { id: "exchange", label: "Exchange Offers", icon: ArrowLeftRight },
 ];
 
 export function DealerShell({

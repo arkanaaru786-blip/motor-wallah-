@@ -6,14 +6,24 @@ import { DealerChats } from "@/components/dealer/DealerChats";
 import { DealerInventory } from "@/components/dealer/DealerInventory";
 import { DealerLeads } from "@/components/dealer/DealerLeads";
 import { DealerOffers } from "@/components/dealer/DealerOffers";
+import { DealerExchangeRequests } from "@/components/dealer/DealerExchangeRequests";
 import { DealerOverview } from "@/components/dealer/DealerOverview";
 import { DealerShell, type DealerTab } from "@/components/dealer/DealerShell";
 import { dealerBook, dealerKpis } from "@/lib/dealer-data";
+import { loadExchangeHub, type ExchangeOffer, type ExchangeRequest } from "@/lib/exchange-data";
 import { currentDealer, useDealerSession } from "@/lib/dealer-session";
 import { ensureDealers } from "@/lib/dealers";
 import { claimDealer, useChatInbox } from "@/lib/live-chat";
 
-const DEALER_TABS: DealerTab[] = ["overview", "inventory", "add", "leads", "chats", "offers"];
+const DEALER_TABS: DealerTab[] = [
+  "overview",
+  "inventory",
+  "add",
+  "leads",
+  "chats",
+  "offers",
+  "exchange",
+];
 
 export const Route = createFileRoute("/dealer")({
   // Lets other pages (e.g. the old Seller Desk link) open a specific tab.
@@ -43,6 +53,23 @@ function DealerPortal() {
   const { tab: tabParam } = Route.useSearch();
   const [tab, setTab] = useState<DealerTab>(tabParam ?? "overview");
   const [version, setVersion] = useState(0);
+  const [exchange, setExchange] = useState<{
+    requests: ExchangeRequest[];
+    offers: ExchangeOffer[];
+    loading: boolean;
+    missing: boolean;
+  }>({ requests: [], offers: [], loading: true, missing: false });
+
+  const loadExchange = () => {
+    void loadExchangeHub().then((hub) => {
+      setExchange({
+        requests: hub.requests,
+        offers: hub.offers,
+        loading: false,
+        missing: hub.missing,
+      });
+    });
+  };
   // Chat inbox: its own source (Supabase) and the red badge on "My Chats".
   const chats = useChatInbox("dealer", session?.dealerId);
 
@@ -61,6 +88,12 @@ function DealerPortal() {
   useEffect(() => {
     void ensureDealers();
   }, []);
+
+  // Exchange requests + dealer offers (Supabase, local mirror falls back).
+  useEffect(() => {
+    loadExchange();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [version]);
 
   const book = useMemo(() => {
     if (!session) return null;
@@ -101,6 +134,10 @@ function DealerPortal() {
         leads: book.leads.filter((lead) => lead.status === "New").length,
         offers: book.offers.filter((offer) => offer.status === "Pending").length,
         chats: chats.unread,
+        exchange: exchange.requests.filter(
+          (request) =>
+            request.category === session.category && request.status !== "Closed",
+        ).length,
       }}
     >
       {tab === "overview" ? (
@@ -127,6 +164,17 @@ function DealerPortal() {
 
       {tab === "offers" ? (
         <DealerOffers session={session} offers={book.offers} refresh={refresh} />
+      ) : null}
+
+      {tab === "exchange" ? (
+        <DealerExchangeRequests
+          session={session}
+          requests={exchange.requests}
+          offers={exchange.offers}
+          loading={exchange.loading}
+          missing={exchange.missing}
+          refresh={refresh}
+        />
       ) : null}
     </DealerShell>
   );

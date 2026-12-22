@@ -68,6 +68,7 @@ import {
 } from "@/lib/crm-leads";
 import { syncLeadQueueFromCloud } from "@/lib/leads";
 import { CITY_NAMES } from "@/lib/location-prefs";
+import { videoSourceLabel, videoThumbnailUrl } from "@/lib/vehicle-video";
 
 type CrmTab = "leads" | "requests";
 
@@ -1206,6 +1207,41 @@ function RequestDrawer({
             </span>
             <span className="mw-admin-hint">{request.type}</span>
           </div>
+
+          {request.videoUrl ? (
+            <div className="mw-crm-request-media" data-testid="crm-request-video">
+              {videoThumbnailUrl(request.videoUrl) ? (
+                <a
+                  href={request.videoUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mw-crm-request-thumb"
+                >
+                  <img src={videoThumbnailUrl(request.videoUrl) ?? ""} alt="Exchange walkaround video thumbnail" />
+                </a>
+              ) : (
+                <div className="mw-crm-request-thumb is-video">
+                  <video src={request.videoUrl} muted playsInline preload="metadata" controls />
+                </div>
+              )}
+              <div className="mw-crm-request-media-meta">
+                <span>Video Walkaround · {videoSourceLabel(request.videoUrl)}</span>
+                <a href={request.videoUrl} target="_blank" rel="noopener noreferrer">
+                  Open video
+                </a>
+              </div>
+            </div>
+          ) : null}
+
+          {request.photoUrls && request.photoUrls.length > 0 ? (
+            <div className="mw-crm-request-photos" data-testid="crm-request-photos">
+              {request.photoUrls.slice(0, 6).map((url, index) => (
+                <a key={url} href={url} target="_blank" rel="noopener noreferrer">
+                  <img src={url} alt={`Old vehicle photo ${index + 1}`} loading="lazy" />
+                </a>
+              ))}
+            </div>
+          ) : null}
 
           <div className="mw-admin-factgrid">
             {request.details.map((detail, index) => (
