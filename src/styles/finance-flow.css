@@ -444,9 +444,365 @@
   grid-column: 1 / -1;
 }
 
+/* ------------------- AI eligibility check (Part 1) ------------------- */
+
+.mw-fin-elig .mw-sell-form-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.mw-fin-elig-actions {
+  margin-top: 14px;
+}
+.mw-fin-elig-result {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 16px;
+  padding: 16px;
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, #15803d 30%, #fff);
+  background: color-mix(in srgb, #22c55e 8%, rgb(255 255 255 / 0.85));
+}
+.mw-fin-elig-result.is-no {
+  border-color: color-mix(in srgb, #d97706 35%, #fff);
+  background: color-mix(in srgb, #f59e0b 8%, rgb(255 255 255 / 0.85));
+}
+.mw-fin-elig-result > strong {
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+  line-height: 1.4;
+  color: #166534;
+}
+.mw-fin-elig-result.is-no > strong {
+  color: #92400e;
+}
+.mw-fin-elig-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.mw-fin-elig-grid span {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--home-line, #e6e8ec);
+  background: rgb(255 255 255 / 0.8);
+}
+.mw-fin-elig-grid small {
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+}
+.mw-fin-elig-grid b {
+  font-family: var(--font-display);
+  font-variant-numeric: tabular-nums;
+  font-size: 1rem;
+}
+.mw-fin-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--primary);
+  text-decoration: none;
+}
+.mw-fin-link:hover {
+  text-decoration: underline;
+}
+
+/* --------------------- Document upload (Part 2) ---------------------- */
+
+.mw-fin-file {
+  padding: 8px 10px;
+  height: auto;
+  font-size: 0.75rem;
+  background: rgb(255 255 255 / 0.9);
+}
+
+/* ------------------ Tracking ID + tracking page (Part 3) --------------- */
+
+.mw-fin-track-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  margin-top: 16px;
+  padding: 16px 18px;
+  border-radius: 14px;
+  border: 1px dashed color-mix(in srgb, var(--primary) 35%, #fff);
+  background: color-mix(in srgb, var(--primary) 5%, rgb(255 255 255 / 0.85));
+}
+.mw-fin-track-box .mw-fin-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+}
+.mw-fin-track-box > strong {
+  font-family: var(--font-display);
+  font-size: 1.35rem;
+  letter-spacing: 0.04em;
+  color: var(--primary);
+}
+.mw-fin-track-box .mw-fin-note {
+  flex: 1 1 100%;
+}
+
+.mw-fin-track {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.mw-fin-track-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  padding: 18px;
+  border-radius: 16px;
+  border: 1px solid rgb(255 255 255 / 0.85);
+  background: rgb(255 255 255 / 0.8);
+  box-shadow: 0 24px 48px -30px oklch(0 0 0 / 0.35);
+}
+.mw-fin-track-field {
+  flex: 1 1 260px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.mw-fin-track-empty,
+.mw-fin-track-result {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 20px;
+  border-radius: 16px;
+  border: 1px solid rgb(255 255 255 / 0.85);
+  background: rgb(255 255 255 / 0.8);
+  box-shadow:
+    0 2px 4px oklch(0 0 0 / 0.05),
+    0 24px 48px -28px oklch(0 0 0 / 0.4);
+}
+.mw-fin-track-empty p {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--muted-foreground);
+}
+.mw-fin-track-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.mw-fin-track-head h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0 4px;
+  font-family: var(--font-display);
+  font-size: 1.3rem;
+  letter-spacing: 0.03em;
+  color: var(--ink);
+}
+.mw-fin-status-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--primary) 35%, #fff);
+  background: color-mix(in srgb, var(--primary) 8%, #fff);
+  color: var(--primary);
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.mw-fin-status-chip.is-approved {
+  border-color: color-mix(in srgb, #15803d 35%, #fff);
+  background: color-mix(in srgb, #22c55e 10%, #fff);
+  color: #166534;
+}
+.mw-fin-status-chip.is-rejected {
+  border-color: color-mix(in srgb, #dc2626 35%, #fff);
+  background: color-mix(in srgb, #ef4444 8%, #fff);
+  color: #991b1b;
+}
+
+.mw-fin-timeline {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.mw-fin-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--home-line, #e6e8ec);
+  background: rgb(255 255 255 / 0.65);
+  color: var(--muted-foreground);
+}
+.mw-fin-step-icon {
+  flex: none;
+  display: inline-flex;
+  margin-top: 1px;
+}
+.mw-fin-step strong {
+  display: block;
+  font-size: 0.8rem;
+  color: inherit;
+}
+.mw-fin-step p {
+  margin: 3px 0 0;
+  font-size: 0.68rem;
+  line-height: 1.5;
+}
+.mw-fin-step.is-done {
+  border-color: color-mix(in srgb, #15803d 30%, #fff);
+  background: color-mix(in srgb, #22c55e 7%, #fff);
+  color: #166534;
+}
+.mw-fin-step.is-active {
+  border-color: color-mix(in srgb, var(--primary) 40%, #fff);
+  background: color-mix(in srgb, var(--primary) 7%, #fff);
+  color: var(--primary);
+}
+
+.mw-fin-track-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.mw-fin-track-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border-radius: 14px;
+  border: 1px solid var(--home-line, #e6e8ec);
+  background: rgb(255 255 255 / 0.75);
+}
+.mw-fin-track-card .mw-fin-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.mw-fin-track-card dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+}
+.mw-fin-track-card dt {
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+}
+.mw-fin-track-card dd {
+  margin: 2px 0 0;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+.mw-fin-track-card p {
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.55;
+}
+.mw-fin-doc-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.mw-fin-doc-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.76rem;
+  color: var(--foreground);
+}
+.mw-fin-doc-list a {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 700;
+  color: var(--primary);
+  text-decoration: none;
+}
+.mw-fin-doc-list em {
+  font-style: normal;
+  font-size: 0.7rem;
+  color: var(--muted-foreground);
+}
+.mw-fin-track-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+/* ---------------- EMI + insurance bundling (Part 4) ------------------- */
+
+.mw-fin-bundle {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px dashed var(--home-line, #e6e8ec);
+}
+.mw-fin-bundle-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--foreground);
+  cursor: pointer;
+}
+.mw-fin-bundle-toggle input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--primary);
+}
+.mw-fin-emi-total {
+  border-color: color-mix(in srgb, var(--primary) 30%, #fff);
+  background: color-mix(in srgb, var(--primary) 7%, rgb(255 255 255 / 0.85));
+}
+.mw-fin-emi-total strong {
+  color: var(--primary);
+}
+
+@media (max-width: 900px) {
+  .mw-fin-timeline {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 720px) {
   .mw-fin-emi-controls,
-  .mw-fin-emi-outputs {
+  .mw-fin-emi-outputs,
+  .mw-fin-elig-grid,
+  .mw-fin-track-grid,
+  .mw-fin-timeline {
     grid-template-columns: 1fr;
   }
   .mw-fin-emi,

@@ -65,6 +65,7 @@ import { Route as WorkshopLoginRouteImport } from './routes/workshop-login'
 import { Route as WorkshopOnboardingRouteImport } from './routes/workshop-onboarding'
 import { Route as ApiSplatRouteImport } from './routes/api/$'
 import { Route as ApiAdLeadRouteImport } from './routes/api/ad-lead'
+import { Route as ApiFinanceLeadRouteImport } from './routes/api/finance-lead'
 import { Route as ApiRazorpayWebhookRouteImport } from './routes/api/razorpay-webhook'
 import { Route as ApiSendEmailRouteImport } from './routes/api/send-email'
 import { Route as ApiVideoSummaryRouteImport } from './routes/api/video-summary'
@@ -80,6 +81,7 @@ import { Route as BuyTractorsRouteImport } from './routes/buy.tractors'
 import { Route as BuyTrucksRouteImport } from './routes/buy.trucks'
 import { Route as CarsIndexRouteImport } from './routes/cars.index'
 import { Route as CarsIdRouteImport } from './routes/cars.$id'
+import { Route as FinanceTrackRouteImport } from './routes/finance_.track'
 import { Route as FranchiseApplyRouteImport } from './routes/franchise.apply'
 import { Route as InternalEvaluationsRouteImport } from './routes/internal.evaluations'
 import { Route as MasterAdminIndexRouteImport } from './routes/master-admin.index'
@@ -397,6 +399,11 @@ const ApiAdLeadRoute = ApiAdLeadRouteImport.update({
   path: '/api/ad-lead',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiFinanceLeadRoute = ApiFinanceLeadRouteImport.update({
+  id: '/api/finance-lead',
+  path: '/api/finance-lead',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiRazorpayWebhookRoute = ApiRazorpayWebhookRouteImport.update({
   id: '/api/razorpay-webhook',
   path: '/api/razorpay-webhook',
@@ -470,6 +477,11 @@ const CarsIndexRoute = CarsIndexRouteImport.update({
 const CarsIdRoute = CarsIdRouteImport.update({
   id: '/cars/$id',
   path: '/cars/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const FinanceTrackRoute = FinanceTrackRouteImport.update({
+  id: '/finance_/track',
+  path: '/finance/track',
   getParentRoute: () => rootRouteImport,
 } as any)
 const FranchiseApplyRoute = FranchiseApplyRouteImport.update({
@@ -714,6 +726,7 @@ export interface FileRoutesByFullPath {
   '/workshop-onboarding': typeof WorkshopOnboardingRoute
   '/api/$': typeof ApiSplatRoute
   '/api/ad-lead': typeof ApiAdLeadRoute
+  '/api/finance-lead': typeof ApiFinanceLeadRoute
   '/api/razorpay-webhook': typeof ApiRazorpayWebhookRoute
   '/api/send-email': typeof ApiSendEmailRoute
   '/api/video-summary': typeof ApiVideoSummaryRoute
@@ -727,6 +740,7 @@ export interface FileRoutesByFullPath {
   '/buy/tractors': typeof BuyTractorsRoute
   '/buy/trucks': typeof BuyTrucksRoute
   '/cars/$id': typeof CarsIdRoute
+  '/finance/track': typeof FinanceTrackRoute
   '/franchise/apply': typeof FranchiseApplyRoute
   '/internal/evaluations': typeof InternalEvaluationsRoute
   '/master-admin/ad-leads': typeof MasterAdminAdLeadsRoute
@@ -822,6 +836,7 @@ export interface FileRoutesByTo {
   '/workshop-onboarding': typeof WorkshopOnboardingRoute
   '/api/$': typeof ApiSplatRoute
   '/api/ad-lead': typeof ApiAdLeadRoute
+  '/api/finance-lead': typeof ApiFinanceLeadRoute
   '/api/razorpay-webhook': typeof ApiRazorpayWebhookRoute
   '/api/send-email': typeof ApiSendEmailRoute
   '/api/video-summary': typeof ApiVideoSummaryRoute
@@ -835,6 +850,7 @@ export interface FileRoutesByTo {
   '/buy/tractors': typeof BuyTractorsRoute
   '/buy/trucks': typeof BuyTrucksRoute
   '/cars/$id': typeof CarsIdRoute
+  '/finance/track': typeof FinanceTrackRoute
   '/franchise/apply': typeof FranchiseApplyRoute
   '/internal/evaluations': typeof InternalEvaluationsRoute
   '/master-admin/ad-leads': typeof MasterAdminAdLeadsRoute
@@ -932,6 +948,7 @@ export interface FileRoutesById {
   '/workshop-onboarding': typeof WorkshopOnboardingRoute
   '/api/$': typeof ApiSplatRoute
   '/api/ad-lead': typeof ApiAdLeadRoute
+  '/api/finance-lead': typeof ApiFinanceLeadRoute
   '/api/razorpay-webhook': typeof ApiRazorpayWebhookRoute
   '/api/send-email': typeof ApiSendEmailRoute
   '/api/video-summary': typeof ApiVideoSummaryRoute
@@ -945,6 +962,7 @@ export interface FileRoutesById {
   '/buy/tractors': typeof BuyTractorsRoute
   '/buy/trucks': typeof BuyTrucksRoute
   '/cars/$id': typeof CarsIdRoute
+  '/finance_/track': typeof FinanceTrackRoute
   '/franchise/apply': typeof FranchiseApplyRoute
   '/internal/evaluations': typeof InternalEvaluationsRoute
   '/master-admin/ad-leads': typeof MasterAdminAdLeadsRoute
@@ -1043,6 +1061,7 @@ export interface FileRouteTypes {
     | '/workshop-onboarding'
     | '/api/$'
     | '/api/ad-lead'
+    | '/api/finance-lead'
     | '/api/razorpay-webhook'
     | '/api/send-email'
     | '/api/video-summary'
@@ -1056,6 +1075,7 @@ export interface FileRouteTypes {
     | '/buy/tractors'
     | '/buy/trucks'
     | '/cars/$id'
+    | '/finance/track'
     | '/franchise/apply'
     | '/internal/evaluations'
     | '/master-admin/ad-leads'
@@ -1151,6 +1171,7 @@ export interface FileRouteTypes {
     | '/workshop-onboarding'
     | '/api/$'
     | '/api/ad-lead'
+    | '/api/finance-lead'
     | '/api/razorpay-webhook'
     | '/api/send-email'
     | '/api/video-summary'
@@ -1164,6 +1185,7 @@ export interface FileRouteTypes {
     | '/buy/tractors'
     | '/buy/trucks'
     | '/cars/$id'
+    | '/finance/track'
     | '/franchise/apply'
     | '/internal/evaluations'
     | '/master-admin/ad-leads'
@@ -1260,6 +1282,7 @@ export interface FileRouteTypes {
     | '/workshop-onboarding'
     | '/api/$'
     | '/api/ad-lead'
+    | '/api/finance-lead'
     | '/api/razorpay-webhook'
     | '/api/send-email'
     | '/api/video-summary'
@@ -1273,6 +1296,7 @@ export interface FileRouteTypes {
     | '/buy/tractors'
     | '/buy/trucks'
     | '/cars/$id'
+    | '/finance_/track'
     | '/franchise/apply'
     | '/internal/evaluations'
     | '/master-admin/ad-leads'
@@ -1370,6 +1394,7 @@ export interface RootRouteChildren {
   WorkshopOnboardingRoute: typeof WorkshopOnboardingRoute
   ApiSplatRoute: typeof ApiSplatRoute
   ApiAdLeadRoute: typeof ApiAdLeadRoute
+  ApiFinanceLeadRoute: typeof ApiFinanceLeadRoute
   ApiRazorpayWebhookRoute: typeof ApiRazorpayWebhookRoute
   ApiSendEmailRoute: typeof ApiSendEmailRoute
   ApiVideoSummaryRoute: typeof ApiVideoSummaryRoute
@@ -1383,6 +1408,7 @@ export interface RootRouteChildren {
   BuyTractorsRoute: typeof BuyTractorsRoute
   BuyTrucksRoute: typeof BuyTrucksRoute
   CarsIdRoute: typeof CarsIdRoute
+  FinanceTrackRoute: typeof FinanceTrackRoute
   InternalEvaluationsRoute: typeof InternalEvaluationsRoute
   MasterAdminLoginRoute: typeof MasterAdminLoginRoute
   WorkshopIdRoute: typeof WorkshopIdRoute
@@ -1791,6 +1817,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAdLeadRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/finance-lead': {
+      id: '/api/finance-lead'
+      path: '/api/finance-lead'
+      fullPath: '/api/finance-lead'
+      preLoaderRoute: typeof ApiFinanceLeadRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/razorpay-webhook': {
       id: '/api/razorpay-webhook'
       path: '/api/razorpay-webhook'
@@ -1894,6 +1927,13 @@ declare module '@tanstack/react-router' {
       path: '/cars/$id'
       fullPath: '/cars/$id'
       preLoaderRoute: typeof CarsIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/finance_/track': {
+      id: '/finance_/track'
+      path: '/finance/track'
+      fullPath: '/finance/track'
+      preLoaderRoute: typeof FinanceTrackRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/franchise/apply': {
@@ -2280,6 +2320,7 @@ const rootRouteChildren: RootRouteChildren = {
   WorkshopOnboardingRoute: WorkshopOnboardingRoute,
   ApiSplatRoute: ApiSplatRoute,
   ApiAdLeadRoute: ApiAdLeadRoute,
+  ApiFinanceLeadRoute: ApiFinanceLeadRoute,
   ApiRazorpayWebhookRoute: ApiRazorpayWebhookRoute,
   ApiSendEmailRoute: ApiSendEmailRoute,
   ApiVideoSummaryRoute: ApiVideoSummaryRoute,
@@ -2293,6 +2334,7 @@ const rootRouteChildren: RootRouteChildren = {
   BuyTractorsRoute: BuyTractorsRoute,
   BuyTrucksRoute: BuyTrucksRoute,
   CarsIdRoute: CarsIdRoute,
+  FinanceTrackRoute: FinanceTrackRoute,
   InternalEvaluationsRoute: InternalEvaluationsRoute,
   MasterAdminLoginRoute: MasterAdminLoginRoute,
   WorkshopIdRoute: WorkshopIdRoute,

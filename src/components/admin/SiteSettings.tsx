@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   CheckCircle2,
+  KeyRound,
+  Landmark,
   Loader2,
   LogOut,
   Mail,
@@ -14,6 +16,12 @@ import { actorFromSession, isSuperAdmin } from "@/lib/admin-rbac";
 import { loadSiteSettings, saveSiteSettings } from "@/lib/site-settings";
 import { PHONE_DISPLAY, PHONE_HREF, SUPPORT_EMAIL, WHATSAPP_BASE } from "@/lib/site";
 import { currentStaff, staffSignIn, staffSignOut, type StaffState } from "@/lib/staff-auth";
+import {
+  EMPTY_FINANCE_BANK_SETTINGS,
+  loadFinanceBankSettings,
+  saveFinanceBankSettings,
+  type FinanceBankSettings,
+} from "@/lib/finance-settings";
 
 /**
  * Site Settings.
@@ -83,6 +91,15 @@ export function SiteSettingsPanel({ session }: { session: AdminSession }) {
   const [flash, setFlash] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  // Bank lead forwarding (Finance → Payouts automation).
+  const [bankDraft, setBankDraft] = useState<FinanceBankSettings>({
+    ...EMPTY_FINANCE_BANK_SETTINGS,
+  });
+  const [bankLoaded, setBankLoaded] = useState(false);
+  const [bankSaving, setBankSaving] = useState(false);
+  const [bankFlash, setBankFlash] = useState<string | null>(null);
+  const [bankError, setBankError] = useState<string | null>(null);
+
   const [staff, setStaff] = useState<StaffState | null>(null);
   const [staffChecked, setStaffChecked] = useState(false);
   const [email, setEmail] = useState("");
@@ -97,6 +114,19 @@ export function SiteSettingsPanel({ session }: { session: AdminSession }) {
       if (!alive) return;
       if (remote) setDraft({ ...liveValues(), ...remote });
       setLoaded(true);
+    })();
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
+    void (async () => {
+      const saved = await loadFinanceBankSettings();
+      if (!alive) return;
+      setBankDraft(saved);
+      setBankLoaded(true);
     })();
     return () => {
       alive = false;
@@ -148,6 +178,39 @@ export function SiteSettingsPanel({ session }: { session: AdminSession }) {
     }
     setDraft(liveValues());
     setFlash("Saved to Supabase. Every page uses the new values the next time it loads.");
+  }
+
+  const updateBank = (field: keyof FinanceBankSettings, value: string) =>
+    setBankDraft((current) => ({ ...current, [field]: value }));
+
+  async function handleBankSave() {
+    setBankFlash(null);
+    setBankError(null);
+    const email = bankDraft.bankEmail.trim();
+    const whatsapp = bankDraft.bankWhatsapp.trim();
+    const apiUrl = bankDraft.apiUrl.trim();
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+      setBankError("The bank email does not look like an email address.");
+      return;
+    }
+    if (whatsapp && !/^\+?\d[\d\s-]{7,15}$/.test(whatsapp)) {
+      setBankError("The bank WhatsApp number must contain digits with country code, e.g. 919876543210.");
+      return;
+    }
+    if (apiUrl && !/^https?:\/\/[^\s]+$/i.test(apiUrl)) {
+      setBankError("The Bank API URL must start with http:// or https://.");
+      return;
+    }
+    setBankSaving(true);
+    const result = await saveFinanceBankSettings(bankDraft);
+    setBankSaving(false);
+    if (!result.ok) {
+      setBankError(result.error ?? "Could not save the bank settings.");
+      return;
+    }
+    setBankFlash(
+      "Saved. Finance leads will now forward to this bank by email, WhatsApp or the bank API.",
+    );
   }
 
   async function handleSignIn() {
@@ -372,6 +435,135 @@ export function SiteSettingsPanel({ session }: { session: AdminSession }) {
           </p>
         </section>
       </div>
+
+      <section
+        className="mw-admin-panel"
+        aria-labelledby="settings-bank-title"
+        data-testid="settings-bank"
+      >
+        <header className="mw-admin-panel-head">
+          <div>
+            <p className="mw-admin-eyebrow">Finance automation</p>
+            <h2 id="settings-bank-title">
+              <Landmark size={16} /> Bank lead forwarding
+            </h2>
+          </div>
+          <span className="mw-admin-chip">{bankLoaded ? "Loaded" : "Loading…"}</span>
+        </header>
+
+        {bankFlash ? (
+          <p className="mw-admin-flash" role="status" data-testid="settings-bank-flash">
+            <CheckCircle2 size={15} /> {bankFlash}
+          </p>
+        ) : null}
+        {bankError ? (
+          <p className="mw-admin-error" role="alert" data-testid="settings-bank-error">
+            {bankError}
+          </p>
+        ) : null}
+
+        <p className="mw-admin-hint">
+          Every finance application is forwarded to this bank automatically when the form is
+          submitted. Email and WhatsApp are optional; the Bank API URL is optional too. Every
+          forward is logged with a timestamp, bank and status.
+        </p>
+
+        <div className="mw-admin-form">
+          <div className="mw-admin-formgrid">
+            <label className="mw-admin-field">
+              <span>Bank name</span>
+              <input
+                className="mw-admin-input"
+                value={bankDraft.bankName}
+                onChange={(event) => updateBank("bankName", event.target.value)}
+                placeholder="e.g. HDFC Bank"
+                data-testid="settings-bank-name"
+              />
+              <small className="mw-admin-hint">Shown in the forwarding log.</small>
+            </label>
+
+            <label className="mw-admin-field">
+              <span>Bank email</span>
+              <input
+                className="mw-admin-input"
+                inputMode="email"
+                value={bankDraft.bankEmail}
+                onChange={(event) => updateBank("bankEmail", event.target.value)}
+                placeholder="finance@bank.example"
+                data-testid="settings-bank-email"
+              />
+              <small className="mw-admin-hint">Each lead is emailed here (via Resend).</small>
+            </label>
+
+            <label className="mw-admin-field">
+              <span>Bank WhatsApp number</span>
+              <input
+                className="mw-admin-input"
+                inputMode="tel"
+                value={bankDraft.bankWhatsapp}
+                onChange={(event) => updateBank("bankWhatsapp", event.target.value)}
+                placeholder="919876543210"
+                data-testid="settings-bank-whatsapp"
+              />
+              <small className="mw-admin-hint">
+                Country code first. Needs WHATSAPP_ACCESS_TOKEN and WHATSAPP_PHONE_NUMBER_ID on the
+                server.
+              </small>
+            </label>
+
+            <label className="mw-admin-field">
+              <span>Bank API URL</span>
+              <input
+                className="mw-admin-input"
+                value={bankDraft.apiUrl}
+                onChange={(event) => updateBank("apiUrl", event.target.value)}
+                placeholder="https://bank.example/api/leads"
+                data-testid="settings-bank-api-url"
+              />
+              <small className="mw-admin-hint">
+                When set, each submitted lead is POSTed here and the reply is saved.
+              </small>
+            </label>
+
+            <label className="mw-admin-field">
+              <span>
+                <KeyRound size={13} /> Bank API Key
+              </span>
+              <input
+                className="mw-admin-input"
+                type="password"
+                autoComplete="off"
+                value={bankDraft.apiKey}
+                onChange={(event) => updateBank("apiKey", event.target.value)}
+                placeholder="Optional Bearer token"
+                data-testid="settings-bank-api-key"
+              />
+              <small className="mw-admin-hint">
+                Sent as Authorization: Bearer &lt;key&gt; to the Bank API URL. Never shown to
+                customers.
+              </small>
+            </label>
+          </div>
+
+          <div className="mw-admin-inline">
+            <button
+              type="button"
+              className="mw-admin-primary"
+              onClick={() => void handleBankSave()}
+              disabled={bankSaving || !signedIn || !bankLoaded}
+              data-testid="settings-bank-save"
+            >
+              {bankSaving ? <Loader2 size={15} /> : <Save size={15} />}
+              {bankSaving ? "Saving…" : "Save bank settings"}
+            </button>
+            {!signedIn ? (
+              <span className="mw-admin-hint">
+                Sign in with a staff account below to save these settings.
+              </span>
+            ) : null}
+          </div>
+        </div>
+      </section>
 
       <section className="mw-admin-panel" aria-labelledby="settings-auth-title">
         <header className="mw-admin-panel-head">

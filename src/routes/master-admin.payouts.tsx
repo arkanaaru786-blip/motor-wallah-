@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 
 import { AccessDenied } from "@/components/admin/AccessDenied";
+import { FinanceApplicationsPanel } from "@/components/admin/FinanceApplicationsPanel";
 import { useAdminSession } from "@/lib/admin-auth";
 import { actorFromSession, isSuperAdmin } from "@/lib/admin-rbac";
 import { departmentSummaries, markPayoutPaid, payoutRows, type PayoutRow } from "@/lib/payouts";
@@ -296,6 +297,10 @@ function PayoutsRoute() {
             </div>
           )}
         </section>
+
+        {leadType === "finance_enquiry" ? (
+          <FinanceApplicationsPanel onError={setError} onFlash={setFlash} />
+        ) : null}
       </>
     );
   };

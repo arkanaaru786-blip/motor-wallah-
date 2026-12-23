@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState } from "react";
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
   BadgeCheck,
   CheckCircle2,
+  ClipboardList,
   MessageCircle,
   Phone,
   Search,
+  Sparkles,
   X,
 } from "lucide-react";
 import { SiteHeader } from "@/components/site/SiteHeader";
@@ -47,6 +49,22 @@ import {
   lendersByIds,
   type Lender,
 } from "@/lib/finance-partners";
+import {
+  checkEligibility,
+  ELIGIBILITY_NOTE,
+  optionalInsuranceMonthly,
+  type EligibilityResult,
+} from "@/lib/finance-eligibility";
+import { FINANCE_DOC_FIELDS, FINANCE_DOC_HINT, uploadFinanceDocuments } from "@/lib/finance-documents";
+import {
+  forwardFinanceLead,
+  newFinanceTrackingId,
+  readLocalFinanceApplications,
+  saveFinanceApplication,
+  type FinanceApplication,
+  type FinanceBankResponse,
+  type FinanceForwardLog,
+} from "@/lib/finance-applications";
 import { submitLead } from "@/lib/leads";
 import { PHONE_DISPLAY, PHONE_HREF, whatsappLink } from "@/lib/site";
 import { clearFormStart, evaluateBotSignals, markFormStart } from "@/lib/analytics";
@@ -108,6 +126,12 @@ type Submission = {
   mobile: string;
   /** True when the applicant declared a weak/no credit score. */
   lowCibil: boolean;
+  /** MW-FIN-##### Tracking ID shown to the customer after submit. */
+  trackingId: string;
+  documentCount: number;
+  documentFailures: string[];
+  forwards: FinanceForwardLog[];
+  bankResponse: FinanceBankResponse | null;
 };
 
 /**
@@ -142,6 +166,17 @@ function Page() {
   const [loanAmount, setLoanAmount] = useState(0);
   const [rate, setRate] = useState(11.5);
   const [tenure, setTenure] = useState(60);
+  const [insuranceOn, setInsuranceOn] = useState(true);
+
+  // Part 1 — rule-based AI loan eligibility check.
+  const [eligIncome, setEligIncome] = useState("");
+  const [eligCibil, setEligCibil] = useState("");
+  const [eligAmount, setEligAmount] = useState("");
+  const [eligTenure, setEligTenure] = useState("60");
+  const [eligResult, setEligResult] = useState<EligibilityResult | null>(null);
+  const [eligError, setEligError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitProgress, setSubmitProgress] = useState<string | null>(null);
 
   // Step 4 — lender tabs + "View All Partners" modal.
   const [activeTab, setActiveTab] = useState<"banks" | "nbfc">("banks");
@@ -186,6 +221,43 @@ function Page() {
     setBrand("");
     setModel("");
     setError(null);
+    setEligError(null);
+  };
+
+  const runEligibility = () => {
+    setEligError(null);
+    const income = Number(eligIncome);
+    const score = Number(eligCibil);
+    const amount = Number(eligAmount);
+    const months = Number(eligTenure);
+    if (!Number.isFinite(income) || income <= 0) {
+      setEligError("Enter your monthly income in rupees.");
+      setEligResult(null);
+      return;
+    }
+    if (!Number.isFinite(score) || score < 300 || score > 900) {
+      setEligError("Enter a CIBIL score between 300 and 900.");
+      setEligResult(null);
+      return;
+    }
+    if (!Number.isFinite(amount) || amount < 10000) {
+      setEligError("Enter a loan amount of at least ₹10,000.");
+      setEligResult(null);
+      return;
+    }
+    if (!Number.isFinite(months) || months <= 0) {
+      setEligError("Select a loan tenure.");
+      setEligResult(null);
+      return;
+    }
+    setEligResult(
+      checkEligibility({
+        monthlyIncome: income,
+        cibilScore: score,
+        loanAmount: amount,
+        tenureMonths: months,
+      }),
+    );
   };
 
   const pickCategory = (id: BuyCategoryId) => {
@@ -202,6 +274,7 @@ function Page() {
 
   const onSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (submitting) return;
     const activeCategory = category;
     if (!activeCategory) return;
     // Stop the submit for a visitor with no account and send them to /login.
@@ -258,10 +331,71 @@ function Page() {
     const vehicleName = `${year} ${safeBrand} ${safeModel}`;
     const lowCibil = cibil === LOW_CIBIL_RANGE;
     const botCheck = evaluateBotSignals("finance_form", getToken());
+    const loanRequired = Math.max(0, expectedPrice - downPayment);
+
+    const fileOf = (key: string): File | null => {
+      const value = data.get(key);
+      return value instanceof File && value.size > 0 ? value : null;
+    };
+
+    // Part 2 — upload the optional KYC documents to the finance-docs bucket.
+    setSubmitting(true);
+    setSubmitProgress("Uploading documents…");
+    const upload = await uploadFinanceDocuments({
+      panDocument: fileOf("panDocument"),
+      aadhaarDocument: fileOf("aadhaarDocument"),
+      salarySlip: fileOf("salarySlip"),
+      bankStatement: fileOf("bankStatement"),
+    });
+
+    // Eligibility snapshot (Part 1) — reuse the check result or compute it now.
+    const eligInput = {
+      monthlyIncome: Number(eligIncome),
+      cibilScore: Number(eligCibil),
+      loanAmount: Number(eligAmount),
+      tenureMonths: Number(eligTenure),
+    };
+    const eligSnapshot: EligibilityResult | null =
+      eligResult ??
+      (eligInput.monthlyIncome > 0 && eligInput.cibilScore > 0 && eligInput.loanAmount > 0
+        ? checkEligibility(eligInput)
+        : null);
+
+    // Part 3 — Tracking ID for this application.
+    const trackingId = newFinanceTrackingId(
+      readLocalFinanceApplications().map((item) => item.trackingId),
+    );
+    const now = new Date().toISOString();
+    const application: FinanceApplication = {
+      trackingId,
+      createdAt: now,
+      updatedAt: now,
+      status: "Submitted",
+      name,
+      mobile: leadGate.mobile || mobile,
+      categoryLabel: activeCategory.label,
+      vehicleName,
+      expectedPrice,
+      downPayment,
+      loanAmount: loanRequired,
+      cibil,
+      cibilScore: Number.isFinite(eligInput.cibilScore) && eligInput.cibilScore > 0 ? eligInput.cibilScore : undefined,
+      monthlyIncome:
+        Number.isFinite(eligInput.monthlyIncome) && eligInput.monthlyIncome > 0
+          ? eligInput.monthlyIncome
+          : undefined,
+      occupation,
+      residency,
+      documents: upload.documents,
+      eligibility: eligSnapshot,
+      bankResponse: null,
+      forwards: [],
+    };
 
     // Saved through the project's lead capture — local lead queue first, CRM
     // endpoint (VITE_LEAD_ENDPOINT) second — so the team receives the request.
     const account = leadAccountFields(leadGate.customer);
+    setSubmitProgress("Saving application…");
     await submitLead({
       type: "finance_enquiry",
       source: "finance",
@@ -285,13 +419,33 @@ function Page() {
         ownership,
         expectedPrice: String(expectedPrice),
         downPayment: String(downPayment),
-        loanRequired: String(expectedPrice - downPayment),
+        loanRequired: String(loanRequired),
+        trackingId,
+        panDocument: upload.documents.panDocument ?? "",
+        aadhaarDocument: upload.documents.aadhaarDocument ?? "",
+        salarySlip: upload.documents.salarySlip ?? "",
+        bankStatement: upload.documents.bankStatement ?? "",
+        monthlyIncome: eligIncome,
+        cibilScore: eligCibil,
+        eligibilityTenure: eligTenure,
+        eligibility: eligSnapshot
+          ? eligSnapshot.eligible
+            ? `Eligible up to ${eligSnapshot.approvedAmount} at ${eligSnapshot.rate}%`
+            : "Not eligible"
+          : "Not checked",
         name,
         mobile,
         ...account,
       },
     });
+    await saveFinanceApplication(application);
     clearFormStart("finance_form");
+
+    // Parts 5 & 6 — forward the lead to the bank (email / WhatsApp / API).
+    setSubmitProgress("Forwarding to bank…");
+    const forwarded = await forwardFinanceLead(application);
+    setSubmitting(false);
+    setSubmitProgress(null);
 
     setSubmission({
       categoryLabel: activeCategory.label,
@@ -302,6 +456,11 @@ function Page() {
       name,
       mobile,
       lowCibil,
+      trackingId,
+      documentCount: Object.keys(upload.documents).length,
+      documentFailures: upload.failed,
+      forwards: forwarded.logs,
+      bankResponse: forwarded.bankResponse,
     });
     setLoanAmount(Math.max(0, expectedPrice - downPayment));
     setRate(11.5);
@@ -329,6 +488,8 @@ function Page() {
   const activeLenders = activeTab === "banks" ? bankLenders : nbfcLenders;
 
   const breakdown = emiBreakdown(loanAmount, rate, tenure);
+  const insuranceMonthly = optionalInsuranceMonthly(loanAmount);
+  const totalMonthlyOutflow = breakdown.emi + (insuranceOn ? insuranceMonthly : 0);
 
   const query = partnerQuery.trim().toLowerCase();
   const filteredPartners = query
@@ -553,6 +714,125 @@ function Page() {
                   </div>
                 </div>
 
+                <div className="mw-fin-block mw-fin-elig" data-testid="eligibility-block">
+                  <h2 className="mw-sell-form-title">
+                    <Sparkles size={16} aria-hidden="true" /> AI Loan Eligibility Check
+                  </h2>
+                  <p className="mw-sell-form-sub">
+                    A quick rule-based estimate — enter your monthly income, CIBIL score, loan
+                    amount and tenure. Not real AI.
+                  </p>
+                  <div className="mw-fin-emi-controls">
+                    <label className="mw-sell-field">
+                      <span className="mw-sell-field-label">Monthly Income (₹)</span>
+                      <input
+                        className="mw-sell-input"
+                        type="number"
+                        min={0}
+                        inputMode="numeric"
+                        placeholder="e.g. 45000"
+                        value={eligIncome}
+                        data-testid="elig-income"
+                        onChange={(event) => setEligIncome(event.target.value)}
+                      />
+                    </label>
+                    <label className="mw-sell-field">
+                      <span className="mw-sell-field-label">CIBIL Score (300–900)</span>
+                      <input
+                        className="mw-sell-input"
+                        type="number"
+                        min={300}
+                        max={900}
+                        inputMode="numeric"
+                        placeholder="e.g. 760"
+                        value={eligCibil}
+                        data-testid="elig-cibil"
+                        onChange={(event) => setEligCibil(event.target.value)}
+                      />
+                    </label>
+                    <label className="mw-sell-field">
+                      <span className="mw-sell-field-label">Loan Amount (₹)</span>
+                      <input
+                        className="mw-sell-input"
+                        type="number"
+                        min={0}
+                        inputMode="numeric"
+                        placeholder="e.g. 500000"
+                        value={eligAmount}
+                        data-testid="elig-amount"
+                        onChange={(event) => setEligAmount(event.target.value)}
+                      />
+                    </label>
+                    <label className="mw-sell-field">
+                      <span className="mw-sell-field-label">Tenure</span>
+                      <select
+                        className="mw-sell-input"
+                        value={eligTenure}
+                        data-testid="elig-tenure"
+                        onChange={(event) => setEligTenure(event.target.value)}
+                      >
+                        {LOAN_TENURES.map((months) => (
+                          <option key={months} value={months}>
+                            {months} months
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                  <div className="mw-fin-elig-actions">
+                    <button
+                      type="button"
+                      className="mw-sell-ghost-btn"
+                      onClick={runEligibility}
+                      data-testid="elig-check"
+                    >
+                      <Sparkles size={14} /> Check Eligibility
+                    </button>
+                  </div>
+                  {eligError && (
+                    <p className="mw-sell-error" role="alert" data-testid="elig-error">
+                      {eligError}
+                    </p>
+                  )}
+                  {eligResult && (
+                    <div
+                      className={`mw-fin-elig-result${eligResult.eligible ? "" : " is-no"}`}
+                      data-testid="elig-result"
+                      data-eligible={eligResult.eligible ? "true" : "false"}
+                    >
+                      <strong data-testid="elig-message">{eligResult.message}</strong>
+                      {eligResult.eligible && (
+                        <div className="mw-fin-elig-grid">
+                          <span>
+                            <small>Monthly EMI</small>
+                            <b data-testid="elig-emi">{rupees(eligResult.emi)}</b>
+                          </span>
+                          <span>
+                            <small>Optional insurance</small>
+                            <b data-testid="elig-insurance">
+                              {rupees(eligResult.insuranceMonthly)}/month
+                            </b>
+                          </span>
+                          <span>
+                            <small>Total monthly outflow</small>
+                            <b data-testid="elig-total">
+                              {rupees(eligResult.totalMonthlyOutflow)}/month
+                            </b>
+                          </span>
+                        </div>
+                      )}
+                      <p className="mw-fin-note">{ELIGIBILITY_NOTE}</p>
+                      <Link
+                        to="/insurance"
+                        className="mw-fin-link"
+                        data-testid="elig-insurance-link"
+                      >
+                        Explore insurance plans <ArrowRight size={13} />
+                      </Link>
+                    </div>
+                  )}
+                </div>
+
                 <div className="mw-fin-block">
                   <h2 className="mw-sell-form-title">
                     Vehicle Details — Your <span>{category.singular}</span>
@@ -669,6 +949,33 @@ function Page() {
                   </div>
                 </div>
 
+                <div className="mw-fin-block" data-testid="finance-docs">
+                  <h2 className="mw-sell-form-title">
+                    Document Upload <span>(optional)</span>
+                  </h2>
+                  <p className="mw-sell-form-sub">
+                    Attach your PAN, Aadhaar, salary slip or bank statement. Each file is stored in
+                    the finance-docs bucket and its link is saved with your application.{" "}
+                    {FINANCE_DOC_HINT}.
+                  </p>
+                  <div className="mw-sell-fields">
+                    {FINANCE_DOC_FIELDS.map(({ field, label, testId }) => (
+                      <label key={field} className="mw-sell-field">
+                        <span className="mw-sell-field-label">
+                          {label} <small>(optional)</small>
+                        </span>
+                        <input
+                          className="mw-sell-input mw-fin-file"
+                          type="file"
+                          name={field}
+                          accept=".jpg,.jpeg,.png,.webp,.pdf,image/jpeg,image/png,image/webp,application/pdf"
+                          data-testid={testId}
+                        />
+                      </label>
+                    ))}
+                  </div>
+                </div>
+
                 {error && (
                   <p className="mw-sell-error" role="alert">
                     {error}
@@ -678,8 +985,13 @@ function Page() {
                 <FormShield containerRef={recaptchaRef} ready={true} />
 
                 <div className="mw-sell-form-foot">
-                  <button type="submit" className="mw-sell-submit">
-                    Submit Finance Application
+                  <button
+                    type="submit"
+                    className="mw-sell-submit"
+                    disabled={submitting}
+                    data-testid="finance-submit"
+                  >
+                    {submitting ? (submitProgress ?? "Submitting…") : "Submit Finance Application"}
                   </button>
                   <LeadLoginNotice
                     signedIn={leadGate.signedIn}
@@ -719,6 +1031,45 @@ function Page() {
                 <span>Down payment {rupees(submission.downPayment)}</span>
                 <span>CIBIL: {submission.cibil}</span>
               </div>
+
+              <div className="mw-fin-track-box" data-testid="finance-tracking-id">
+                <span className="mw-fin-label">
+                  <ClipboardList size={13} aria-hidden="true" /> Application Tracking ID
+                </span>
+                <strong>{submission.trackingId}</strong>
+                <Link
+                  to="/finance/track"
+                  search={{ id: submission.trackingId }}
+                  className="mw-sell-ghost-btn"
+                  data-testid="finance-track-link"
+                >
+                  Track Application <ArrowRight size={14} />
+                </Link>
+                <p className="mw-fin-note">
+                  Keep this ID. Use it on the tracking page to follow Submitted → Under Review →
+                  Bank Approved → Disbursed.
+                </p>
+              </div>
+
+              {submission.documentCount > 0 && (
+                <p className="mw-fin-note" data-testid="finance-docs-saved">
+                  {submission.documentCount} KYC document
+                  {submission.documentCount === 1 ? "" : "s"} saved with your application.
+                </p>
+              )}
+              {submission.documentFailures.length > 0 && (
+                <p className="mw-sell-error" role="status" data-testid="finance-docs-failed">
+                  Some documents could not be uploaded: {submission.documentFailures.join(" ")}
+                </p>
+              )}
+              {submission.forwards.length > 0 && (
+                <p className="mw-fin-note" data-testid="finance-forward-summary">
+                  Bank forwarding:{" "}
+                  {submission.forwards
+                    .map((log) => `${log.channel} ${log.status}${log.bank ? ` (${log.bank})` : ""}`)
+                    .join(" · ")}
+                </p>
+              )}
             </div>
 
             {/* ---------------- Step 3: EMI calculator ---------------- */}
@@ -797,6 +1148,36 @@ function Page() {
                   <span className="mw-fin-label">Total Payable</span>
                   <strong>{rupees(breakdown.totalPayable)}</strong>
                 </div>
+              </div>
+              <div className="mw-fin-bundle" data-testid="emi-bundle">
+                <label className="mw-fin-bundle-toggle">
+                  <input
+                    type="checkbox"
+                    checked={insuranceOn}
+                    onChange={(event) => setInsuranceOn(event.target.checked)}
+                    data-testid="emi-insurance-toggle"
+                  />{" "}
+                  Add optional vehicle insurance to my monthly plan
+                </label>
+                <div className="mw-fin-emi-outputs">
+                  <div className="mw-fin-emi-cell">
+                    <span className="mw-fin-label">Monthly EMI</span>
+                    <strong data-testid="emi-bundle-emi">{rupees(breakdown.emi)}</strong>
+                  </div>
+                  <div className="mw-fin-emi-cell">
+                    <span className="mw-fin-label">Optional insurance</span>
+                    <strong data-testid="emi-bundle-insurance">
+                      {insuranceOn ? `${rupees(insuranceMonthly)}/month` : "Not added"}
+                    </strong>
+                  </div>
+                  <div className="mw-fin-emi-cell mw-fin-emi-total">
+                    <span className="mw-fin-label">Total monthly outflow</span>
+                    <strong data-testid="emi-bundle-total">{rupees(totalMonthlyOutflow)}/month</strong>
+                  </div>
+                </div>
+                <Link to="/insurance" className="mw-fin-link" data-testid="emi-insurance-link">
+                  View vehicle insurance plans <ArrowRight size={13} />
+                </Link>
               </div>
               <p className="mw-fin-note">
                 Indicative calculation only — the final rate, tenure and approval are decided by the
