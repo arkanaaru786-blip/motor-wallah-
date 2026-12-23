@@ -106,6 +106,7 @@ export function SiteSettingsPanel({ session }: { session: AdminSession }) {
     pickupHours: "48",
     graceHours: "24",
     penaltyPerDay: "200",
+    reminderMonths: "6",
   });
   const [pickupLoaded, setPickupLoaded] = useState(false);
   const [pickupSaving, setPickupSaving] = useState(false);
@@ -154,6 +155,7 @@ export function SiteSettingsPanel({ session }: { session: AdminSession }) {
         pickupHours: String(saved.pickupHours),
         graceHours: String(saved.graceHours),
         penaltyPerDay: String(saved.penaltyPerDay),
+        reminderMonths: String(saved.reminderMonths ?? 6),
       });
       setPickupLoaded(true);
     })();
@@ -260,8 +262,18 @@ export function SiteSettingsPanel({ session }: { session: AdminSession }) {
       setPickupError("Penalty per day must be zero or more rupees.");
       return;
     }
+    const reminderMonths = Number(pickupDraft.reminderMonths);
+    if (!Number.isFinite(reminderMonths) || reminderMonths < 1 || reminderMonths > 24) {
+      setPickupError("Service reminder must be a whole number of months between 1 and 24.");
+      return;
+    }
     setPickupSaving(true);
-    const result = await saveWorkshopSettings({ pickupHours, graceHours, penaltyPerDay });
+    const result = await saveWorkshopSettings({
+      pickupHours,
+      graceHours,
+      penaltyPerDay,
+      reminderMonths,
+    });
     setPickupSaving(false);
     if (!result.ok) {
       setPickupError(result.error ?? "Could not save the workshop pickup policy.");
@@ -270,7 +282,9 @@ export function SiteSettingsPanel({ session }: { session: AdminSession }) {
     setPickupFlash(
       `Saved. Pickup deadline ${Math.round(pickupHours)} hours, grace ${Math.round(
         graceHours,
-      )} hours, penalty ₹${Math.round(penaltyPerDay)} per day.`,
+      )} hours, penalty ₹${Math.round(penaltyPerDay)} per day, service reminder after ${Math.round(
+        reminderMonths,
+      )} months.`,
     );
   }
 
@@ -708,6 +722,27 @@ export function SiteSettingsPanel({ session }: { session: AdminSession }) {
               />
               <small className="mw-admin-hint">
                 Added to the final bill for each day the vehicle stays after the grace period.
+              </small>
+            </label>
+
+            <label className="mw-admin-field">
+              <span>Service reminder (months)</span>
+              <input
+                className="mw-admin-input"
+                inputMode="numeric"
+                value={pickupDraft.reminderMonths}
+                onChange={(event) =>
+                  setPickupDraft((current) => ({
+                    ...current,
+                    reminderMonths: event.target.value,
+                  }))
+                }
+                placeholder="6"
+                data-testid="settings-reminder-months"
+              />
+              <small className="mw-admin-hint">
+                Auto WhatsApp / SMS reminder after the last service. Default 6 months. Queued
+                reminders are sent from Payouts → Service Reminders.
               </small>
             </label>
           </div>

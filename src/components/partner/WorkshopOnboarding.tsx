@@ -1,5 +1,14 @@
 import { useMemo, useState } from "react";
-import { AlertTriangle, ArrowLeft, ArrowRight, BadgeCheck, CheckCircle2, ShieldCheck } from "lucide-react";
+import {
+  AlertTriangle,
+  ArrowLeft,
+  ArrowRight,
+  BadgeCheck,
+  CheckCircle2,
+  Crosshair,
+  ShieldCheck,
+} from "lucide-react";
+import { detectBrowserLocation } from "@/lib/workshop-geo";
 
 import type { PartnerSession } from "@/lib/partner-session";
 import {
@@ -50,6 +59,8 @@ type Draft = {
   pincode: string;
   state: string;
   mapsUrl: string;
+  lat: number | null;
+  lng: number | null;
 };
 
 function initialDraft(session: PartnerSession): Draft {
@@ -76,6 +87,8 @@ function initialDraft(session: PartnerSession): Draft {
     pincode: existing?.pincode ?? "",
     state: existing?.state ?? "",
     mapsUrl: existing?.mapsUrl ?? "",
+    lat: existing?.lat ?? null,
+    lng: existing?.lng ?? null,
   };
 }
 
@@ -99,6 +112,7 @@ export function WorkshopOnboarding({
   const [step, setStep] = useState(1);
   const [error, setError] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
+  const [locating, setLocating] = useState(false);
 
   const allowedTrades = useMemo(
     () => tradesForVehicle(draft.vehicleCategory),
@@ -208,6 +222,8 @@ export function WorkshopOnboarding({
       landmark: draft.landmark,
       state: draft.state,
       mapsUrl: draft.mapsUrl,
+      lat: draft.lat ?? undefined,
+      lng: draft.lng ?? undefined,
       updatedAt: new Date().toISOString(),
     };
     const result = saveWorkshopProfile(input);
@@ -443,6 +459,41 @@ export function WorkshopOnboarding({
       {step === 5 ? (
         <div data-testid="onb-page-5">
           <h3>Location</h3>
+          <p className="mw-dealer-field-hint" data-testid="onb-location-note">
+            Only this workshop can change its map location — customers cannot move it. Use your
+            current location for the most accurate nearby search and pickup map, or type the
+            address.
+          </p>
+          <div className="mw-geo-detected" data-testid="onb-gps-row">
+            <div>
+              <strong>
+                {draft.lat !== null && draft.lng !== null
+                  ? `Map point: ${draft.lat.toFixed(5)}, ${draft.lng.toFixed(5)}`
+                  : "No GPS point saved yet"}
+              </strong>
+              <small>Customers see this workshop using its own saved point.</small>
+            </div>
+            <button
+              type="button"
+              className="mw-dealer-btn is-small"
+              disabled={locating}
+              onClick={() => {
+                setError(null);
+                setLocating(true);
+                void detectBrowserLocation()
+                  .then((found) => {
+                    update({ lat: found.lat, lng: found.lng });
+                  })
+                  .catch((e) =>
+                    setError(e instanceof Error ? e.message : "Could not read the workshop location."),
+                  )
+                  .finally(() => setLocating(false));
+              }}
+              data-testid="onb-use-location"
+            >
+              <Crosshair size={13} /> {locating ? "Detecting…" : "Use my current location"}
+            </button>
+          </div>
           <div className="mw-sell-fields">
             <label className="mw-dealer-field">
               <span>Shop No. and Gali</span>
@@ -552,6 +603,9 @@ export function WorkshopOnboarding({
                         {" "}
                         · <a href={draft.mapsUrl} target="_blank" rel="noreferrer">Map</a>
                       </>
+                    ) : null}
+                    {draft.lat !== null && draft.lng !== null ? (
+                      <> · GPS {draft.lat.toFixed(4)}, {draft.lng.toFixed(4)}</>
                     ) : null}
                   </td>
                 </tr>

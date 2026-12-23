@@ -5,14 +5,19 @@ import {
   ArrowRight,
   CheckCircle2,
   ClipboardCheck,
+  Crosshair,
   Droplets,
   Hammer,
   ImagePlus,
+  MapPin,
   MessageCircle,
+  Mic,
   Paintbrush,
   Phone,
   Sparkles,
+  Square,
   Trash2,
+  Volume2,
   Wrench,
   Zap,
 } from "lucide-react";
@@ -44,18 +49,28 @@ import {
 import {
   fastestServiceLeaderboard,
   isSameDay,
+  listWorkshopProfiles,
   serviceDefinition,
   workshopProfile,
   workshopsForService,
   type LeaderboardRow,
 } from "@/lib/workshop-services";
 import {
+  detectBrowserLocation,
+  enquiryCoords,
+  type BrowserLocation,
+  type LatLng,
+} from "@/lib/workshop-geo";
+import { nearbyWorkshopsFor } from "@/lib/workshop-nearby";
+import { NearbyWorkshopsMap } from "@/components/site/NearbyWorkshopsMap";
+import { useLiveTick } from "@/components/site/WorkshopBadges";
+import {
   bookingCategoryToServiceCategory,
   loadServicesMaster,
   listServices,
   serviceMatch,
 } from "@/lib/service-master";
-import { toUploadedFile, type UploadedFile } from "@/lib/uploads";
+import { readFileAsDataUrl, toUploadedFile, type UploadedFile } from "@/lib/uploads";
 import { PHONE_DISPLAY, PHONE_HREF, whatsappLink } from "@/lib/site";
 import {
   CITY_OPTIONS,
@@ -292,6 +307,64 @@ function Page() {
   const photoRef = useRef<HTMLInputElement>(null);
   const pendingScroll = useRef<string | null>(null);
 
+  // Part 1 — auto location fetch with a manual address / pincode option.
+  const [locationMode, setLocationMode] = useState<"auto" | "manual">("auto");
+  const [geoStatus, setGeoStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
+  const [geo, setGeo] = useState<BrowserLocation | null>(null);
+  const [geoError, setGeoError] = useState<string | null>(null);
+  const [locationText, setLocationText] = useState("");
+  // Part 2 — nearby workshops map focus.
+  const [mapSelectedId, setMapSelectedId] = useState<string | null>(null);
+  const liveTick = useLiveTick(5000);
+  // Part 5 — voice note (record up to 30 seconds, or upload).
+  const [voiceNote, setVoiceNote] = useState<{
+    name: string;
+    type: string;
+    dataUrl: string;
+    durationSec: number;
+  } | null>(null);
+  const [recording, setRecording] = useState(false);
+  const [recordSeconds, setRecordSeconds] = useState(0);
+  const voiceInputRef = useRef<HTMLInputElement>(null);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const recordChunks = useRef<Blob[]>([]);
+  const recordStartedAt = useRef(0);
+  const recordTimers = useRef<number[]>([]);
+
+  const fetchMyLocation = async () => {
+    setGeoStatus("loading");
+    setGeoError(null);
+    try {
+      const found = await detectBrowserLocation();
+      setGeo(found);
+      setGeoStatus("ready");
+      setLocationMode("auto");
+      setLocationText(found.label);
+      if (found.city) setServiceCity(found.city);
+      if (found.pincode) setServicePincode(found.pincode);
+    } catch (e) {
+      setGeoStatus("error");
+      setGeoError(e instanceof Error ? e.message : "Could not read your location.");
+      setLocationMode("manual");
+    }
+  };
+
+  // Ask for the GPS fix as soon as the booking form opens (browser permission).
+  useEffect(() => {
+    if (view === "form" && locationMode === "auto" && geoStatus === "idle") {
+      void fetchMyLocation();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view, locationMode, geoStatus]);
+
+  // Stop the recorder and timers when leaving the page.
+  useEffect(() => {
+    return () => {
+      recordTimers.current.forEach((timer) => window.clearInterval(timer));
+      recorderRef.current?.stream.getTracks().forEach((track) => track.stop());
+    };
+  }, []);
+
   const category = getBuyCategory(cat) ?? null;
   const department = getWorkshopDepartment(dept);
   const step: "category" | "departments" | "form" | "done" =
@@ -411,6 +484,21 @@ function Page() {
       : nearbyOptIn
         ? nearbyMatchedWorkshops
         : [];
+  // Part 2 — nearby map: customer point first (GPS), else city + pincode.
+  void liveTick;
+  const mapCenter: LatLng | null =
+    geo ??
+    enquiryCoords({ city: serviceCity, pincode: servicePincode });
+  const mapProfiles =
+    selectedService && allMatchedWorkshops.length > 0
+      ? allMatchedWorkshops
+      : listWorkshopProfiles().filter((profile) => profile.approvalStatus === "approved");
+  const nearbyResult = mapCenter
+    ? nearbyWorkshopsFor(
+        { ...mapCenter, city: serviceCity, pincode: servicePincode },
+        mapProfiles,
+      )
+    : null;
   const cityOptions = CITY_OPTIONS.map((item) => item.name);
   const cityInOptions = cityOptions.some((name) => sameCity(name, serviceCity));
 
@@ -460,6 +548,10 @@ function Page() {
         setError("Only image files can be uploaded as vehicle photos.");
         continue;
       }
+      if (file.size > 5 * 1024 * 1024) {
+        setError(`${file.name} is larger than 5 MB. Choose a smaller photo.`);
+        continue;
+      }
       try {
         added.push(await toUploadedFile(file, "Vehicle photo"));
       } catch (e) {
@@ -467,6 +559,122 @@ function Page() {
       }
     }
     if (added.length) setPhotos((prev) => [...prev, ...added].slice(0, 20));
+  };
+
+  const clearRecordTimers = () => {
+    recordTimers.current.forEach((timer) => window.clearInterval(timer));
+    recordTimers.current = [];
+  };
+
+  const stopVoiceRecording = () => {
+    clearRecordTimers();
+    const recorder = recorderRef.current;
+    if (recorder && recorder.state !== "inactive") recorder.stop();
+  };
+
+  const startVoiceRecording = async () => {
+    setError(null);
+    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
+      setError("This browser cannot record audio. Upload a voice note file instead.");
+      return;
+    }
+    if (typeof MediaRecorder === "undefined") {
+      setError("This browser cannot record audio. Upload a voice note file instead.");
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const recorder = new MediaRecorder(stream);
+      recordChunks.current = [];
+      recordStartedAt.current = Date.now();
+      recorder.ondataavailable = (event) => {
+        if (event.data.size > 0) recordChunks.current.push(event.data);
+      };
+      recorder.onstop = () => {
+        stream.getTracks().forEach((track) => track.stop());
+        const seconds = Math.max(
+          1,
+          Math.min(30, Math.round((Date.now() - recordStartedAt.current) / 1000)),
+        );
+        const blob = new Blob(recordChunks.current, {
+          type: recorder.mimeType || "audio/webm",
+        });
+        recordChunks.current = [];
+        const reader = new FileReader();
+        reader.onload = () => {
+          setVoiceNote({
+            name: `voice-note-${Date.now()}.webm`,
+            type: blob.type || "audio/webm",
+            dataUrl: String(reader.result),
+            durationSec: seconds,
+          });
+        };
+        reader.onerror = () => setError("Could not save the voice note. Try again.");
+        reader.readAsDataURL(blob);
+      };
+      recorderRef.current = recorder;
+      recorder.start();
+      setRecording(true);
+      setRecordSeconds(0);
+      const ticker = window.setInterval(() => {
+        setRecordSeconds(Math.min(30, Math.round((Date.now() - recordStartedAt.current) / 1000)));
+      }, 250);
+      const autoStop = window.setTimeout(() => stopVoiceRecording(), 30_000);
+      recordTimers.current = [ticker, autoStop];
+    } catch (e) {
+      setError(
+        e instanceof Error && e.name === "NotAllowedError"
+          ? "Microphone permission was denied. Allow it, or upload a voice note file instead."
+          : "Could not start recording. Upload a voice note file instead.",
+      );
+    }
+  };
+
+  const addVoiceFile = async (file: File | undefined) => {
+    if (!file) return;
+    setError(null);
+    if (!file.type.startsWith("audio/")) {
+      setError("Only audio files can be added as a voice note.");
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setError("Voice note is larger than 5 MB. Choose a shorter clip.");
+      return;
+    }
+    const duration = await new Promise<number>((resolve) => {
+      try {
+        const url = URL.createObjectURL(file);
+        const audio = new Audio();
+        audio.preload = "metadata";
+        audio.onloadedmetadata = () => {
+          const value = Number.isFinite(audio.duration) ? audio.duration : 0;
+          URL.revokeObjectURL(url);
+          resolve(value);
+        };
+        audio.onerror = () => {
+          URL.revokeObjectURL(url);
+          resolve(0);
+        };
+        audio.src = url;
+      } catch {
+        resolve(0);
+      }
+    });
+    if (duration > 30.5) {
+      setError("Voice note must be 30 seconds or shorter.");
+      return;
+    }
+    try {
+      const dataUrl = await readFileAsDataUrl(file);
+      setVoiceNote({
+        name: file.name.slice(0, 120),
+        type: file.type,
+        dataUrl,
+        durationSec: Math.min(30, Math.round(duration || 0)),
+      });
+    } catch {
+      setError("Could not read the voice note file.");
+    }
   };
 
   const onSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -490,7 +698,7 @@ function Page() {
     const model = value("model");
     const year = value("year");
     const fuel = value("fuel");
-    const location = value("location");
+    const location = locationText.trim() || value("location");
     const city = value("city") || serviceCity;
     const pincode = value("pincode") || servicePincode;
     const date = value("date");
@@ -555,12 +763,21 @@ function Page() {
       fuel,
       issue: description,
       location,
+      lat: geo?.lat,
+      lng: geo?.lng,
       city,
       pincode,
       nearbyOptIn: nearbyOptIn && cityMatchedWorkshops.length === 0,
       preferredDate: date,
       preferredTime: time,
       photoCount: photos.length,
+      photos: photos.map((photo) => ({
+        id: photo.id,
+        name: photo.name,
+        type: photo.type,
+        dataUrl: photo.dataUrl,
+      })),
+      voiceNote: voiceNote ?? null,
       aiDiagnosisId: aiDiagnosis?.id,
       aiDetectedIssue: aiDiagnosis?.result.issue,
       aiCostLow: aiDiagnosis?.result.costLow,
@@ -1220,6 +1437,86 @@ function Page() {
                     />
                   </label>
 
+                  {/* Part 1 — auto GPS location with a manual address / pincode option */}
+                  <div className="mw-geo-card mw-sell-field--full" data-testid="booking-location">
+                    <div className="mw-geo-head">
+                      <span className="mw-geo-title">
+                        <MapPin size={15} /> Pickup location
+                      </span>
+                      <span className="mw-geo-mode" data-testid="location-mode">
+                        {locationMode === "auto" ? "Auto GPS" : "Manual address / pincode"}
+                      </span>
+                    </div>
+
+                    {locationMode === "auto" ? (
+                      geoStatus === "loading" ? (
+                        <p className="mw-sell-form-note" data-testid="location-loading">
+                          <Crosshair size={14} /> Detecting your current location… Allow location
+                          access in the browser prompt.
+                        </p>
+                      ) : geoStatus === "ready" && geo ? (
+                        <div className="mw-geo-detected" data-testid="detected-location">
+                          <div>
+                            <strong>{geo.label}</strong>
+                            <small>
+                              GPS {geo.lat.toFixed(4)}, {geo.lng.toFixed(4)}
+                              {serviceCity ? ` · ${serviceCity}` : ""}
+                              {servicePincode ? ` · ${servicePincode}` : ""}
+                            </small>
+                          </div>
+                          <button
+                            type="button"
+                            className="mw-sell-ghost-btn"
+                            onClick={() => setLocationMode("manual")}
+                            data-testid="location-change"
+                          >
+                            Change
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="mw-geo-detected" data-testid="location-error-card">
+                          <div>
+                            <strong>Location not detected</strong>
+                            <small>{geoError ?? "Enter the address or pincode below."}</small>
+                          </div>
+                          <div className="mw-geo-actions">
+                            <button
+                              type="button"
+                              className="mw-sell-ghost-btn"
+                              onClick={() => void fetchMyLocation()}
+                              data-testid="location-retry"
+                            >
+                              <Crosshair size={13} /> Use my current location
+                            </button>
+                            <button
+                              type="button"
+                              className="mw-sell-ghost-btn"
+                              onClick={() => setLocationMode("manual")}
+                              data-testid="location-enter-manual"
+                            >
+                              Enter Address / Pincode
+                            </button>
+                          </div>
+                        </div>
+                      )
+                    ) : (
+                      <div className="mw-geo-manual" data-testid="location-manual">
+                        <p className="mw-sell-form-note">
+                          Enter your pickup address, city and pincode below — or go back to the
+                          auto detected location.
+                        </p>
+                        <button
+                          type="button"
+                          className="mw-sell-ghost-btn"
+                          onClick={() => void fetchMyLocation()}
+                          data-testid="location-use-gps"
+                        >
+                          <Crosshair size={13} /> Use my current location
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
                   <label className="mw-sell-field mw-sell-field--full">
                     <span className="mw-sell-field-label">
                       Pickup address / landmark <small>— pickup address or city</small> *
@@ -1229,10 +1526,36 @@ function Page() {
                       type="text"
                       name="location"
                       required
-                      maxLength={120}
+                      maxLength={140}
                       placeholder="Pickup address or city"
+                      value={locationText}
+                      onChange={(event) => setLocationText(event.target.value)}
+                      data-testid="service-location"
                     />
                   </label>
+
+                  {/* Part 2 — live nearby workshops map (before booking) */}
+                  {mapCenter && nearbyResult ? (
+                    <div className="mw-sell-field mw-sell-field--full">
+                      <NearbyWorkshopsMap
+                        center={mapCenter}
+                        result={nearbyResult}
+                        selectedId={mapSelectedId}
+                        onSelect={setMapSelectedId}
+                        onBook={(partnerId) => {
+                          navigate({
+                            to: "/services",
+                            search: {
+                              view: "form",
+                              cat: category.id,
+                              dept: department.id,
+                              workshop: partnerId,
+                            },
+                          });
+                        }}
+                      />
+                    </div>
+                  ) : null}
 
                   <label className="mw-sell-field">
                     <span className="mw-sell-field-label">Preferred Date *</span>
@@ -1290,7 +1613,13 @@ function Page() {
                       name="description"
                       rows={3}
                       maxLength={600}
+                      defaultValue={
+                        aiDiagnosis
+                          ? `${aiDiagnosis.result.issue} — ${aiDiagnosis.result.summary}`
+                          : ""
+                      }
                       placeholder="e.g. AC not cooling at idle, noise over speed breakers…"
+                      data-testid="service-description"
                     />
                   </label>
 
@@ -1342,6 +1671,77 @@ function Page() {
                         ))}
                       </div>
                     )}
+
+                    {/* Part 5 — optional voice note, record (max 30 s) or upload */}
+                    <div className="mw-voice-box" data-testid="voice-note-box">
+                      <span className="mw-sell-field-label">
+                        Voice Note <small>— optional, max 30 seconds</small>
+                      </span>
+                      <div className="mw-voice-actions">
+                        {recording ? (
+                          <button
+                            type="button"
+                            className="mw-sell-photo-add is-recording"
+                            onClick={stopVoiceRecording}
+                            data-testid="voice-stop"
+                          >
+                            <Square size={13} /> Stop recording · {recordSeconds}s / 30s
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className="mw-sell-photo-add"
+                            onClick={() => void startVoiceRecording()}
+                            data-testid="voice-record"
+                          >
+                            <Mic size={15} /> Record voice note
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="mw-sell-photo-add"
+                          onClick={() => voiceInputRef.current?.click()}
+                          data-testid="voice-upload"
+                        >
+                          <Volume2 size={15} /> Upload voice note
+                        </button>
+                        <input
+                          ref={voiceInputRef}
+                          type="file"
+                          accept="audio/*"
+                          hidden
+                          onChange={(event) => {
+                            void addVoiceFile(event.target.files?.[0]);
+                            event.target.value = "";
+                          }}
+                          data-testid="voice-file-input"
+                        />
+                      </div>
+                      {voiceNote ? (
+                        <div className="mw-voice-player" data-testid="voice-note-attached">
+                          <Volume2 size={15} />
+                          <audio controls src={voiceNote.dataUrl} data-testid="voice-note-audio" />
+                          <small>
+                            {voiceNote.name} · {voiceNote.durationSec}s
+                          </small>
+                          <button
+                            type="button"
+                            className="mw-sell-photo-remove"
+                            aria-label="Remove voice note"
+                            onClick={() => setVoiceNote(null)}
+                            data-testid="voice-remove"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
+                      ) : (
+                        <span className="mw-sell-photo-hint">
+                          {recording
+                            ? "Recording… tap stop when done."
+                            : "No voice note yet — describe the issue in your own voice."}
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </div>
 

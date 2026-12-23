@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import {
   BadgeIndianRupee,
+  BellRing,
   CheckCircle2,
   Clock,
   HandCoins,
@@ -14,6 +15,7 @@ import {
 import { AccessDenied } from "@/components/admin/AccessDenied";
 import { FinanceApplicationsPanel } from "@/components/admin/FinanceApplicationsPanel";
 import { WorkshopPenaltiesPanel } from "@/components/admin/WorkshopPenaltiesPanel";
+import { ServiceRemindersPanel } from "@/components/admin/ServiceRemindersPanel";
 import { useAdminSession } from "@/lib/admin-auth";
 import { actorFromSession, isSuperAdmin } from "@/lib/admin-rbac";
 import { departmentSummaries, markPayoutPaid, payoutRows, type PayoutRow } from "@/lib/payouts";
@@ -45,6 +47,7 @@ const TABS = [
   { id: "finance", label: "Finance Commission", icon: Landmark },
   { id: "insurance", label: "Insurance Commission", icon: ShieldCheck },
   { id: "penalties", label: "Pickup Penalties", icon: Clock },
+  { id: "reminders", label: "Service Reminders", icon: BellRing },
 ] as const;
 
 type TabId = (typeof TABS)[number]["id"];
@@ -347,6 +350,9 @@ function PayoutsRoute() {
       {tab === "insurance" ? commissionTab("insurance_enquiry") : null}
       {tab === "penalties" ? (
         <WorkshopPenaltiesPanel onError={(m) => setError(m || null)} onFlash={setFlash} />
+      ) : null}
+      {tab === "reminders" ? (
+        <ServiceRemindersPanel onError={(m) => setError(m || null)} onFlash={setFlash} />
       ) : null}
 
       {tab === "partners" ? (

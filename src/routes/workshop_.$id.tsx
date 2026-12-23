@@ -20,6 +20,7 @@ import { SiteHeader } from "@/components/site/SiteHeader";
 import { SiteFooter } from "@/components/site/SiteFooter";
 import { StickyActions } from "@/components/site/StickyActions";
 import { WorkshopReviewForm } from "@/components/site/WorkshopReviewForm";
+import { TrustScoreBadge, WorkshopStatusBadge } from "@/components/site/WorkshopBadges";
 import { PHONE_DISPLAY, PHONE_HREF, whatsappLink } from "@/lib/site";
 import {
   directionsUrl,
@@ -166,6 +167,10 @@ function Page() {
                 </span>
                 <span className="mw-wp-dot" aria-hidden="true" />
                 <span>{profile.serviceTypes.length} services offered</span>
+              </div>
+              <div className="mw-wp-badges">
+                <WorkshopStatusBadge partnerId={profile.partnerId} />
+                <TrustScoreBadge partnerId={profile.partnerId} />
               </div>
             </div>
           </div>

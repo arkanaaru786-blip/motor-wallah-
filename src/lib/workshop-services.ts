@@ -314,6 +314,9 @@ export type WorkshopProfile = {
   landmark?: string | undefined;
   state?: string | undefined;
   mapsUrl?: string | undefined;
+  /** Workshop map point. Changed only by the workshop in Workshop Portal → Profile. */
+  lat?: number | undefined;
+  lng?: number | undefined;
   updatedAt: string;
 };
 
@@ -380,6 +383,14 @@ export function listWorkshopProfiles(): WorkshopProfile[] {
       landmark: typeof row.landmark === "string" ? row.landmark : "",
       state: typeof row.state === "string" ? row.state : "",
       mapsUrl: typeof row.mapsUrl === "string" ? row.mapsUrl : "",
+      lat:
+        typeof row.lat === "number" && Number.isFinite(row.lat) && Math.abs(row.lat) <= 90
+          ? row.lat
+          : undefined,
+      lng:
+        typeof row.lng === "number" && Number.isFinite(row.lng) && Math.abs(row.lng) <= 180
+          ? row.lng
+          : undefined,
     }));
 }
 
@@ -433,6 +444,9 @@ export function saveWorkshopProfile(input: WorkshopProfile): { ok: true } | { ok
     landmark: (input.landmark ?? "").trim().slice(0, 120),
     state: (input.state ?? "").trim().slice(0, 80),
     mapsUrl,
+    // GPS point is kept from the profile form; a saved value wins over none.
+    lat: Number.isFinite(Number(input.lat)) && Math.abs(Number(input.lat)) <= 90 ? Number(input.lat) : existing?.lat,
+    lng: Number.isFinite(Number(input.lng)) && Math.abs(Number(input.lng)) <= 180 ? Number(input.lng) : existing?.lng,
     name: input.name.trim().slice(0, 120),
     city: input.city.trim().slice(0, 80),
     areaSqft,

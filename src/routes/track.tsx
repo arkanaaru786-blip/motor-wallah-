@@ -51,7 +51,9 @@ import {
   lineTotal,
   OTP_SENT_MARKER,
   paymentSplit,
+  pickupLiveState,
   pickupPenaltyState,
+  PICKUP_ARRIVED_NOTICE,
   PREPAID_ONLY_NOTICE,
   setEnquiryTrackingStatus,
   rejectEnquiryEstimate,
@@ -67,6 +69,8 @@ import {
   reportWorkshop,
   type WorkshopDispute,
 } from "@/lib/workshop-disputes";
+import { PickupTrackingMap } from "@/components/site/NearbyWorkshopsMap";
+import { formatKm } from "@/lib/workshop-geo";
 
 const TITLE = "Track Your Service — Live Status | Motor Wallah";
 const DESCRIPTION =
@@ -526,6 +530,41 @@ function CustomerEnquiryCard({
   const [dispute, setDispute] = useState<WorkshopDispute | null>(() =>
     findDisputeForEnquiry(enquiry.id),
   );
+
+  // Part 4 — live pickup map: tick every 3 s so the pickup person moves.
+  const [liveNow, setLiveNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setLiveNow(Date.now()), 3000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const arrivedNotified = useRef<string | null>(enquiry.pickupAssignment?.arrivedAt ?? null);
+  const arrivedAt = enquiry.pickupAssignment?.arrivedAt ?? null;
+  useEffect(() => {
+    if (!arrivedAt) {
+      arrivedNotified.current = null;
+      return;
+    }
+    if (arrivedNotified.current === arrivedAt) return;
+    arrivedNotified.current = arrivedAt;
+    setFlash(PICKUP_ARRIVED_NOTICE);
+    try {
+      if (typeof Notification !== "undefined") {
+        if (Notification.permission === "granted") {
+          new Notification(PICKUP_ARRIVED_NOTICE, {
+            body: "Your pickup person has reached your location.",
+            tag: `mw-pickup-${enquiry.id}`,
+          });
+        } else if (Notification.permission === "default") {
+          void Notification.requestPermission();
+        }
+      }
+    } catch {
+      // Notification can fail silently in preview frames; the banner still shows.
+    }
+  }, [arrivedAt, enquiry.id]);
+  const pickupLive = enquiry.pickupAssignment
+    ? pickupLiveState(enquiry, liveNow)
+    : null;
   const department =
     WORKSHOP_DEPARTMENTS.find((item) => item.id === enquiry.department)?.label ?? "Workshop";
   const totals = estimateTotals(enquiry);
@@ -803,6 +842,43 @@ function CustomerEnquiryCard({
               </small>
             ) : null}
           </div>
+        </div>
+      ) : null}
+
+      {pickupLive && enquiry.pickupAssignment ? (
+        <div className="mw-trk-pickup-live" data-testid="track-pickup-live">
+          <div className="mw-trk-live-head">
+            <span>
+              <Truck size={15} /> Pickup Live Tracking
+            </span>
+            <strong data-testid="track-pickup-eta">
+              {pickupLive.arrived
+                ? PICKUP_ARRIVED_NOTICE
+                : `Workshop aa raha hai — ${formatKm(pickupLive.remainingKm)} door.`}
+            </strong>
+          </div>
+          {pickupLive.arrived ? (
+            <p className="mw-trk-pickup-arrived" role="status" data-testid="track-pickup-arrived">
+              <BellRing size={15} /> {PICKUP_ARRIVED_NOTICE}
+            </p>
+          ) : (
+            <p className="mw-trk-pickup-who" data-testid="track-pickup-who">
+              {enquiry.pickupAssignment.mode === "self"
+                ? "Workshop owner"
+                : (enquiry.pickupAssignment.employeeName ?? "Workshop employee")}{" "}
+              is on the way to your pickup location. ETA about {pickupLive.etaMinutes} min.
+            </p>
+          )}
+          <PickupTrackingMap
+            pickup={{ lat: pickupLive.lat, lng: pickupLive.lng }}
+            customer={{ lat: pickupLive.customerLat, lng: pickupLive.customerLng }}
+            pickupName={
+              enquiry.pickupAssignment.mode === "self"
+                ? (enquiry.workshopName ?? "Workshop owner")
+                : (enquiry.pickupAssignment.employeeName ?? "Pickup person")
+            }
+            arrived={pickupLive.arrived}
+          />
         </div>
       ) : null}
 

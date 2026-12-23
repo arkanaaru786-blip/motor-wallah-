@@ -17,18 +17,22 @@ export type WorkshopSettings = {
   graceHours: number;
   /** Penalty in rupees for every day after the grace period (default 200). */
   penaltyPerDay: number;
+  /** Months after the last service before the auto reminder is due (default 6). */
+  reminderMonths: number;
 };
 
 export const DEFAULT_WORKSHOP_SETTINGS: WorkshopSettings = {
   pickupHours: 48,
   graceHours: 24,
   penaltyPerDay: 200,
+  reminderMonths: 6,
 };
 
 export const WORKSHOP_SETTING_KEYS: Record<keyof WorkshopSettings, string> = {
   pickupHours: "workshop_pickup_hours",
   graceHours: "workshop_pickup_grace_hours",
   penaltyPerDay: "workshop_penalty_per_day",
+  reminderMonths: "workshop_reminder_months",
 };
 
 const CACHE_KEY = "mw_workshop_settings_v1";
@@ -47,6 +51,7 @@ export function getWorkshopSettings(): WorkshopSettings {
     pickupHours: toPositive(item.pickupHours, DEFAULT_WORKSHOP_SETTINGS.pickupHours) || 48,
     graceHours: toPositive(item.graceHours, DEFAULT_WORKSHOP_SETTINGS.graceHours),
     penaltyPerDay: toPositive(item.penaltyPerDay, DEFAULT_WORKSHOP_SETTINGS.penaltyPerDay),
+    reminderMonths: toPositive(item.reminderMonths, DEFAULT_WORKSHOP_SETTINGS.reminderMonths) || 6,
   };
 }
 
@@ -101,6 +106,7 @@ export async function saveWorkshopSettings(
     pickupHours: Math.max(1, Math.round(patch.pickupHours)),
     graceHours: Math.max(0, Math.round(patch.graceHours)),
     penaltyPerDay: Math.max(0, Math.round(patch.penaltyPerDay)),
+    reminderMonths: Math.max(1, Math.round(patch.reminderMonths ?? DEFAULT_WORKSHOP_SETTINGS.reminderMonths)),
   };
   const now = new Date().toISOString();
   const rows = (Object.keys(WORKSHOP_SETTING_KEYS) as (keyof WorkshopSettings)[]).map((field) => ({

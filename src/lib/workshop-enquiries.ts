@@ -22,6 +22,13 @@ import {
 } from "@/lib/workshop-services";
 import { MAX_NEARBY_KM, distanceFromPrefs, sameCity } from "@/lib/location-prefs";
 import { getWorkshopSettings } from "@/lib/workshop-settings";
+import { recordServiceDone } from "@/lib/service-reminders";
+import {
+  enquiryCoords,
+  haversineKm,
+  profileCoords,
+  workshopDistanceKm as geoDistanceKm,
+} from "@/lib/workshop-geo";
 import type { PaymentLink } from "@/lib/razorpay-checkout";
 
 const KEY = "mw_workshop_enquiries_v1";
@@ -339,6 +346,40 @@ export type PickupState = {
   penaltyWaivedAt: string | null;
 };
 
+export type PickupAssignment = {
+  /** "self" = main khud jaunga (owner goes); "employee" = employee assigned. */
+  mode: "self" | "employee";
+  employeeId: string | null;
+  employeeName: string | null;
+  employeeMobile: string | null;
+  assignedAt: string;
+  /** Set when the pickup person taps the Arrived swipe. */
+  arrivedAt: string | null;
+  arrivedLat: number | null;
+  arrivedLng: number | null;
+};
+
+/** Voice note + photos attached by the customer at booking (Part 5). */
+export type EnquiryMediaPhoto = {
+  id: string;
+  name: string;
+  type: string;
+  dataUrl: string;
+};
+
+export type EnquiryVoiceNote = {
+  name: string;
+  type: string;
+  dataUrl: string;
+  /** Length in seconds, capped at 30. */
+  durationSec: number;
+};
+
+export type EnquiryMedia = {
+  photos: EnquiryMediaPhoto[];
+  voiceNote: EnquiryVoiceNote | null;
+};
+
 export type EnquiryDelivery = {
   readyAt: string | null;
   finalOtpCode: string | null;
@@ -472,6 +513,9 @@ export type WorkshopEnquiry = {
   aiCostLow?: number | undefined;
   aiCostHigh?: number | undefined;
   location: string;
+  /** Customer GPS point from the booking form (auto location fetch). */
+  lat?: number | undefined;
+  lng?: number | undefined;
   /** Customer city + optional pincode, used to route the lead by city. */
   city?: string | undefined;
   pincode?: string | undefined;
@@ -498,6 +542,10 @@ export type WorkshopEnquiry = {
   /** Radius used when matching workshops (5 or 10 km) and any note. */
   matchRadiusKm?: number | null | undefined;
   matchNote?: string | null | undefined;
+  /** Pickup person assigned by the workshop after acceptance (Part 4). */
+  pickupAssignment?: PickupAssignment | null | undefined;
+  /** Photos and voice note attached at booking (Part 5). */
+  media?: EnquiryMedia | null | undefined;
   assignment: EnquiryAssignment | null;
   vehicleReceivedAt: string | null;
   handover: EnquiryHandover;
@@ -584,6 +632,62 @@ function normaliseRouting(raw: unknown): LeadRouting | null {
 }
 
 /** Phase 2 records predate approval/payment, so fill their new fields on read. */
+function normalisePickupAssignment(raw: unknown): PickupAssignment | null {
+  if (!raw || typeof raw !== "object") return null;
+  const item = raw as Partial<PickupAssignment>;
+  if (typeof item.assignedAt !== "string") return null;
+  const num = (value: unknown) =>
+    typeof value === "number" && Number.isFinite(value) ? value : null;
+  return {
+    mode: item.mode === "employee" ? "employee" : "self",
+    employeeId: typeof item.employeeId === "string" ? item.employeeId : null,
+    employeeName: typeof item.employeeName === "string" ? item.employeeName : null,
+    employeeMobile: typeof item.employeeMobile === "string" ? item.employeeMobile : null,
+    assignedAt: item.assignedAt,
+    arrivedAt: typeof item.arrivedAt === "string" ? item.arrivedAt : null,
+    arrivedLat: num(item.arrivedLat),
+    arrivedLng: num(item.arrivedLng),
+  };
+}
+
+function normaliseMedia(raw: unknown): EnquiryMedia | null {
+  if (!raw || typeof raw !== "object") return null;
+  const item = raw as Partial<EnquiryMedia>;
+  const photos = Array.isArray(item.photos)
+    ? item.photos
+        .filter(
+          (photo): photo is EnquiryMediaPhoto =>
+            Boolean(photo) &&
+            typeof photo === "object" &&
+            typeof (photo as EnquiryMediaPhoto).dataUrl === "string",
+        )
+        .map((photo) => ({
+          id: typeof photo.id === "string" ? photo.id : `${photo.name}-${photo.dataUrl.length}`,
+          name: typeof photo.name === "string" ? photo.name : "Vehicle photo",
+          type: typeof photo.type === "string" ? photo.type : "image/jpeg",
+          dataUrl: photo.dataUrl,
+        }))
+    : [];
+  const voiceRaw = item.voiceNote;
+  const voiceNote: EnquiryVoiceNote | null =
+    voiceRaw &&
+    typeof voiceRaw === "object" &&
+    typeof (voiceRaw as EnquiryVoiceNote).dataUrl === "string"
+      ? {
+          name:
+            typeof voiceRaw.name === "string" ? voiceRaw.name : "Voice note",
+          type: typeof voiceRaw.type === "string" ? voiceRaw.type : "audio/webm",
+          dataUrl: voiceRaw.dataUrl,
+          durationSec:
+            typeof voiceRaw.durationSec === "number" && Number.isFinite(voiceRaw.durationSec)
+              ? Math.max(0, Math.min(30, Math.round(voiceRaw.durationSec)))
+              : 0,
+        }
+      : null;
+  if (photos.length === 0 && !voiceNote) return null;
+  return { photos, voiceNote };
+}
+
 function normaliseEnquiry(row: WorkshopEnquiry): WorkshopEnquiry {
   return {
     ...row,
@@ -615,6 +719,16 @@ function normaliseEnquiry(row: WorkshopEnquiry): WorkshopEnquiry {
       row.pickup && typeof row.pickup === "object" ? (row.pickup as PickupState) : null,
     matchRadiusKm: typeof row.matchRadiusKm === "number" ? row.matchRadiusKm : null,
     matchNote: typeof row.matchNote === "string" ? row.matchNote : null,
+    lat:
+      typeof row.lat === "number" && Number.isFinite(row.lat) && Math.abs(row.lat) <= 90
+        ? row.lat
+        : undefined,
+    lng:
+      typeof row.lng === "number" && Number.isFinite(row.lng) && Math.abs(row.lng) <= 180
+        ? row.lng
+        : undefined,
+    pickupAssignment: normalisePickupAssignment(row.pickupAssignment),
+    media: normaliseMedia(row.media),
     // Jobs paid before the 80/20 split: treat the old full amount as the advance.
     payment:
       row.payment?.status === "Paid" && (row.payment.advanceAmount ?? null) === null
@@ -698,6 +812,8 @@ type RoutingJob = {
   fuel?: string | null | undefined;
   city?: string | null | undefined;
   pincode?: string | null | undefined;
+  lat?: number | null | undefined;
+  lng?: number | null | undefined;
   nearbyOptIn?: boolean | null | undefined;
 };
 
@@ -764,27 +880,12 @@ export function workshopCapacityState(partnerId: string): {
   return { active, capacity, full: active >= capacity };
 }
 
-/** Approximate road distance in km from customer pincode/city to a workshop. */
+/** Approximate road distance in km from customer GPS/pincode to a workshop. */
 function workshopDistanceKm(
-  job: { city?: string | null | undefined; pincode?: string | null | undefined },
-  profile: { city: string; pincode: string },
+  job: { city?: string | null | undefined; pincode?: string | null | undefined; lat?: number | null | undefined; lng?: number | null | undefined },
+  profile: { city: string; pincode: string; lat?: number | null | undefined; lng?: number | null | undefined },
 ): number | null {
-  const jobPin = (job.pincode ?? "").replace(/\D/g, "");
-  const shopPin = (profile.pincode ?? "").replace(/\D/g, "");
-  if (jobPin.length >= 6 && shopPin.length >= 6) {
-    if (jobPin === shopPin) return 2;
-    if (jobPin.slice(0, 4) === shopPin.slice(0, 4)) return 4;
-    if (jobPin.slice(0, 3) === shopPin.slice(0, 3)) return 8;
-    // Same state / region but different district → beyond the 10 km radius.
-    if (jobPin.slice(0, 2) === shopPin.slice(0, 2)) return 12;
-    return 60;
-  }
-  if (sameCity(job.city, profile.city)) return 5;
-  const distance = distanceFromPrefs(profile, {
-    city: job.city ?? "",
-    pincode: jobPin,
-  });
-  return distance === null ? null : Math.abs(distance);
+  return geoDistanceKm(job, profile);
 }
 
 /**
@@ -1044,12 +1145,17 @@ export type NewEnquiryInput = {
   aiCostLow?: number | undefined;
   aiCostHigh?: number | undefined;
   location: string;
+  lat?: number | undefined;
+  lng?: number | undefined;
   city?: string | undefined;
   pincode?: string | undefined;
   nearbyOptIn?: boolean | undefined;
   preferredDate: string;
   preferredTime: string;
   photoCount: number;
+  /** Photos and voice note attached at booking (Part 5). */
+  photos?: { id: string; name: string; type: string; dataUrl: string }[] | undefined;
+  voiceNote?: { name: string; type: string; dataUrl: string; durationSec: number } | null | undefined;
   chassisNumber?: string | undefined;
   /** Add-ons picked from the admin Service Master on the booking form. */
   selectedAddOns?: string[] | undefined;
@@ -1111,6 +1217,10 @@ export function createWorkshopEnquiry(input: NewEnquiryInput): CreateEnquiryResu
     aiCostLow: input.aiCostLow,
     aiCostHigh: input.aiCostHigh,
     location: input.location.trim(),
+    lat:
+      typeof input.lat === "number" && Number.isFinite(input.lat) ? input.lat : undefined,
+    lng:
+      typeof input.lng === "number" && Number.isFinite(input.lng) ? input.lng : undefined,
     city: (input.city ?? "").trim(),
     pincode: (input.pincode ?? "").trim(),
     nearbyOptIn: Boolean(input.nearbyOptIn),
@@ -1120,6 +1230,12 @@ export function createWorkshopEnquiry(input: NewEnquiryInput): CreateEnquiryResu
     status: "New",
     routing: null,
     assignment: null,
+    pickupAssignment: null,
+    media: normaliseMedia(
+      input.photos?.length || input.voiceNote
+        ? { photos: input.photos ?? [], voiceNote: input.voiceNote ?? null }
+        : null,
+    ),
     vehicleReceivedAt: null,
     handover: emptyHandover(),
     checklist: {
@@ -1363,12 +1479,28 @@ export function markWorkCompleted(partnerId: string, enquiryId: string): Enquiry
     penaltyWaived: false,
     penaltyWaivedAt: null,
   };
-  return replaceEnquiry(rows, {
+  const saved = replaceEnquiry(rows, {
     ...enquiry,
     workCompletedAt: at,
     pickup,
     updatedAt: at,
   });
+  if (saved.ok) {
+    // Part 6: remember the last service date for the auto service reminder.
+    recordServiceDone(
+      {
+        mobile: enquiry.mobile,
+        customerName: enquiry.customerName,
+        vehicleNumber: enquiry.vehicleNumber,
+        vehicle: enquiry.vehicle,
+        serviceType: enquiry.serviceType,
+        partnerId: enquiry.partnerId,
+        workshopName: enquiry.workshopName,
+      },
+      at,
+    );
+  }
+  return saved;
 }
 
 export type PickupPenaltyState = {
@@ -1573,6 +1705,7 @@ export function changeEnquiryWorkshop(enquiryId: string, mobile: string): Enquir
     workshopName: null,
     workshopMobile: null,
     assignment: null,
+    pickupAssignment: null,
     routing: nextRouting,
     matchRadiusKm: nextRouting.radiusKm ?? null,
     matchNote: nextRouting.radiusNote ?? null,
@@ -1602,6 +1735,176 @@ export function markVehicleReceived(partnerId: string, enquiryId: string): Enqui
     timeline: [...enquiry.timeline, { status: "Vehicle Received", at: now }],
   });
 }
+
+/* ------------------------------------------- pickup assignment + tracking */
+
+/** Travel time the live pickup map assumes from workshop to customer. */
+export const PICKUP_TRAVEL_MS = 15 * 60 * 1000;
+
+/**
+ * Rapido-style pickup assign after a job is accepted.
+ * "self" = main khud jaunga (workshop owner goes), "employee" = an employee
+ * from the workshop team, chosen from the dropdown. Stored on the booking.
+ */
+export function assignPickup({
+  partnerId,
+  enquiryId,
+  mode,
+  employeeId,
+  selfName,
+  selfMobile,
+}: {
+  partnerId: string;
+  enquiryId: string;
+  mode: "self" | "employee";
+  employeeId?: string | undefined;
+  selfName?: string | undefined;
+  selfMobile?: string | undefined;
+}): EnquiryResult {
+  const rows = readAll();
+  const enquiry = rows.find((row) => row.id === enquiryId);
+  if (!enquiry || enquiry.partnerId !== partnerId) {
+    return { ok: false, error: "That enquiry is not assigned to this workshop." };
+  }
+  if (enquiry.status === "Cancelled" || enquiry.status === "Rejected") {
+    return { ok: false, error: "This job is closed, so a pickup cannot be assigned." };
+  }
+  if (mode !== "self" && mode !== "employee") {
+    return { ok: false, error: "Choose who will pick up the vehicle." };
+  }
+  let employeeName = (selfName ?? enquiry.workshopName ?? "Workshop owner").trim();
+  let employeeMobile = (selfMobile ?? enquiry.workshopMobile ?? "").trim();
+  let pickedId: string | null = null;
+  if (mode === "employee") {
+    const member = employeeId ? WORKSHOP_TEAM.find((item) => item.id === employeeId) : null;
+    if (!member) return { ok: false, error: "Choose the employee who will pick up the vehicle." };
+    employeeName = member.name;
+    employeeMobile = member.mobile;
+    pickedId = member.id;
+  }
+  const now = new Date().toISOString();
+  const previous = enquiry.pickupAssignment;
+  if (previous && previous.mode === mode && previous.employeeId === pickedId && !previous.arrivedAt) {
+    return { ok: true };
+  }
+  const pickupAssignment: PickupAssignment = {
+    mode,
+    employeeId: pickedId,
+    employeeName,
+    employeeMobile,
+    assignedAt: now,
+    arrivedAt: previous?.arrivedAt ?? null,
+    arrivedLat: previous?.arrivedLat ?? null,
+    arrivedLng: previous?.arrivedLng ?? null,
+  };
+  return replaceEnquiry(rows, {
+    ...enquiry,
+    pickupAssignment,
+    tracking:
+      enquiry.tracking?.status === "Vehicle Received"
+        ? enquiry.tracking
+        : { status: "Workshop Picking Up", updatedAt: now, updatedBy: "workshop" },
+    updatedAt: now,
+  });
+}
+
+export const PICKUP_ARRIVED_NOTICE = "Aapka pickup aagaya hai.";
+
+/** The pickup person taps Arrived on the swipe button. */
+export function markPickupArrived(
+  partnerId: string,
+  enquiryId: string,
+  coords?: { lat?: number; lng?: number },
+): EnquiryResult {
+  const rows = readAll();
+  const enquiry = rows.find((row) => row.id === enquiryId);
+  if (!enquiry || enquiry.partnerId !== partnerId) {
+    return { ok: false, error: "That enquiry is not assigned to this workshop." };
+  }
+  if (!enquiry.pickupAssignment) {
+    return { ok: false, error: "Assign a pickup person before marking arrival." };
+  }
+  if (enquiry.pickupAssignment.arrivedAt) return { ok: true };
+  const now = new Date().toISOString();
+  const customer = enquiryCoords(enquiry);
+  const lat =
+    typeof coords?.lat === "number" && Number.isFinite(coords.lat)
+      ? coords.lat
+      : (customer?.lat ?? null);
+  const lng =
+    typeof coords?.lng === "number" && Number.isFinite(coords.lng)
+      ? coords.lng
+      : (customer?.lng ?? null);
+  return replaceEnquiry(rows, {
+    ...enquiry,
+    pickupAssignment: {
+      ...enquiry.pickupAssignment,
+      arrivedAt: now,
+      arrivedLat: lat,
+      arrivedLng: lng,
+    },
+    tracking:
+      enquiry.tracking?.status === "Vehicle Received"
+        ? enquiry.tracking
+        : { status: "Workshop Picking Up", updatedAt: now, updatedBy: "workshop" },
+    updatedAt: now,
+  });
+}
+
+export type PickupLiveState = {
+  /** Pickup person's current map point. */
+  lat: number;
+  lng: number;
+  customerLat: number;
+  customerLng: number;
+  /** Straight-line km still to go. */
+  remainingKm: number;
+  arrived: boolean;
+  progress: number;
+  etaMinutes: number;
+};
+
+/**
+ * Live position of the pickup person between the workshop and the customer.
+ * Before arrival the position moves along the line over 15 minutes, so the
+ * customer sees "Workshop aa raha hai — X km door" counting down. Once the
+ * pickup person taps Arrived the position is the customer's own point.
+ */
+export function pickupLiveState(
+  enquiry: WorkshopsEnquiryLike,
+  now = Date.now(),
+): PickupLiveState | null {
+  const assignment = normalisePickupAssignment(enquiry.pickupAssignment);
+  if (!assignment) return null;
+  const customer = enquiryCoords(enquiry);
+  if (!customer) return null;
+  const shop = profileCoords(
+    enquiry.partnerId ? (workshopProfile(enquiry.partnerId) ?? {}) : {},
+  ) ?? customer;
+  const arrived = Boolean(assignment.arrivedAt);
+  const started = Date.parse(assignment.assignedAt);
+  const progress = arrived
+    ? 1
+    : Math.min(1, Math.max(0, Number.isFinite(started) ? (now - started) / PICKUP_TRAVEL_MS : 0));
+  const lat = arrived ? customer.lat : shop.lat + (customer.lat - shop.lat) * progress;
+  const lng = arrived ? customer.lng : shop.lng + (customer.lng - shop.lng) * progress;
+  const remainingKm = arrived ? 0 : Math.round(haversineKm({ lat, lng }, customer) * 10) / 10;
+  return {
+    lat,
+    lng,
+    customerLat: customer.lat,
+    customerLng: customer.lng,
+    remainingKm,
+    arrived,
+    progress,
+    etaMinutes: arrived ? 0 : Math.max(1, Math.ceil((1 - progress) * 15)),
+  };
+}
+
+type WorkshopsEnquiryLike = Pick<
+  WorkshopEnquiry,
+  "lat" | "lng" | "city" | "pincode" | "partnerId" | "pickupAssignment"
+>;
 
 /* ------------------------------------------------------- handover OTP */
 
@@ -2826,7 +3129,7 @@ export async function verifyFinalOtp(
         penaltyCharged: pickupNow.penaltyAmount,
       }
     : enquiry.pickup;
-  return replaceEnquiry(rows, {
+  const saved = replaceEnquiry(rows, {
     ...enquiry,
     status: "Delivered",
     pickup,
@@ -2839,4 +3142,19 @@ export async function verifyFinalOtp(
     updatedAt: now,
     timeline: [...enquiry.timeline, { status: "Delivered", at: now }],
   });
+  if (saved.ok) {
+    recordServiceDone(
+      {
+        mobile: enquiry.mobile,
+        customerName: enquiry.customerName,
+        vehicleNumber: enquiry.vehicleNumber,
+        vehicle: enquiry.vehicle,
+        serviceType: enquiry.serviceType,
+        partnerId: enquiry.partnerId,
+        workshopName: enquiry.workshopName,
+      },
+      now,
+    );
+  }
+  return saved;
 }

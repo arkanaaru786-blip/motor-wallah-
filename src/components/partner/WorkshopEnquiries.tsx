@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   BadgeCheck,
   CheckCircle2,
@@ -12,6 +12,7 @@ import {
   LockKeyhole,
   MapPin,
   MessageCircle,
+  Mic,
   Navigation,
   Package,
   PackageCheck,
@@ -24,6 +25,7 @@ import {
   Truck,
   UserRound,
   Wrench,
+  Volume2,
   XCircle,
 } from "lucide-react";
 
@@ -47,6 +49,7 @@ import {
   acceptEnquiry,
   acceptRoutedJob,
   addRepairItem,
+  assignPickup,
   allWorkshopEnquiries,
   addReplaceItem,
   ENQUIRY_CHIP,
@@ -59,7 +62,9 @@ import {
   lineTotal,
   markLineRepaired,
   markLineReplaced,
+  markPickupArrived,
   markReadyForDelivery,
+  PICKUP_ARRIVED_NOTICE,
   markWorkCompleted,
   pickupPenaltyState,
   setEnquiryTrackingStatus,
@@ -564,6 +569,53 @@ function EnquiryDetail({
         </div>
       </div>
 
+      {enquiry.aiDetectedIssue ? (
+        <div className="mw-enq-ai" data-testid="enquiry-ai-diagnosis">
+          <span className="mw-enq-section-kicker">AI Mechanic diagnosis</span>
+          <p>
+            <strong>{enquiry.aiDetectedIssue}</strong>
+            {typeof enquiry.aiCostLow === "number" && typeof enquiry.aiCostHigh === "number"
+              ? ` — estimated ${rupees(enquiry.aiCostLow)} to ${rupees(enquiry.aiCostHigh)}`
+              : ""}
+            {enquiry.aiDiagnosisId ? ` · reference ${enquiry.aiDiagnosisId}` : ""}
+          </p>
+        </div>
+      ) : null}
+
+      {enquiry.media && (enquiry.media.photos.length > 0 || enquiry.media.voiceNote) ? (
+        <div className="mw-enq-media" data-testid="enquiry-media">
+          <span className="mw-enq-section-kicker">Customer photos &amp; voice note</span>
+          {enquiry.media.photos.length > 0 ? (
+            <div className="mw-enq-media-photos" data-testid="enquiry-media-photos">
+              {enquiry.media.photos.map((photo) => (
+                <a
+                  key={photo.id}
+                  href={photo.dataUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mw-enq-media-photo"
+                  title={photo.name}
+                >
+                  <img src={photo.dataUrl} alt={photo.name || "Customer vehicle photo"} />
+                </a>
+              ))}
+            </div>
+          ) : null}
+          {enquiry.media.voiceNote ? (
+            <div className="mw-enq-media-voice" data-testid="enquiry-media-voice">
+              <Mic size={15} />
+              <audio controls src={enquiry.media.voiceNote.dataUrl} data-testid="enquiry-voice-audio" />
+              <small>
+                {enquiry.media.voiceNote.name}
+                {enquiry.media.voiceNote.durationSec
+                  ? ` · ${enquiry.media.voiceNote.durationSec}s`
+                  : ""}
+              </small>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
       <div className="mw-enq-actions">
         <a href={`tel:${enquiry.mobile}`} className="mw-dealer-btn is-primary is-small">
           <Phone size={14} /> Call customer
@@ -583,6 +635,14 @@ function EnquiryDetail({
 
       {enquiry.status === "Accepted" ? (
         <HandoverPanel enquiry={enquiry} session={session} run={run} onDone={onDone} />
+      ) : null}
+
+      {enquiry.partnerId === session.partnerId &&
+      enquiry.assignment?.mode === "pickup" &&
+      enquiry.status !== "New" &&
+      enquiry.status !== "Cancelled" &&
+      enquiry.status !== "Rejected" ? (
+        <PickupAssignPanel enquiry={enquiry} session={session} run={run} />
       ) : null}
 
       {enquiry.assignment ? (
@@ -807,6 +867,179 @@ function AcceptPanel({
         <CheckCircle2 size={15} /> Accept &amp; assign
       </button>
     </div>
+  );
+}
+
+/**
+ * Part 4 — Pickup Assign. Shown after the workshop accepts a pickup job.
+ * "Main khud jaunga" assigns the owner; "Employee assign karo" picks one of
+ * the workshop team from the dropdown. The choice is saved on the booking.
+ */
+function PickupAssignPanel({
+  enquiry,
+  session,
+  run,
+}: {
+  enquiry: WorkshopEnquiry;
+  session: PartnerSession;
+  run: (result: EnquiryResult, message: string) => void;
+}) {
+  const current = enquiry.pickupAssignment ?? null;
+  const [open, setOpen] = useState(!current);
+  const [choice, setChoice] = useState<"self" | "employee">(current?.mode ?? "self");
+  const [employeeId, setEmployeeId] = useState(
+    current?.employeeId ?? WORKSHOP_TEAM[0]?.id ?? "",
+  );
+
+  const assign = () => {
+    const result = assignPickup({
+      partnerId: session.partnerId,
+      enquiryId: enquiry.id,
+      mode: choice,
+      employeeId: choice === "employee" ? employeeId : undefined,
+      selfName: session.name || session.business,
+      selfMobile: session.mobile,
+    });
+    const picked =
+      choice === "self"
+        ? (session.name || session.business)
+        : (WORKSHOP_TEAM.find((member) => member.id === employeeId)?.name ?? "Employee");
+    run(
+      result,
+      result.ok ? `Pickup assigned to ${picked}. The customer sees live tracking.` : "",
+    );
+    if (result.ok) setOpen(false);
+  };
+
+  return (
+    <div className="mw-pickup-assign" data-testid={`pickup-assign-${enquiry.id}`}>
+      <div className="mw-pickup-assign-head">
+        <div>
+          <span className="mw-enq-section-kicker">Pickup Assign</span>
+          <h3>
+            <Truck size={15} />{" "}
+            {current
+              ? `Pickup person: ${current.employeeName ?? "Workshop owner"}`
+              : "Who will pick up the vehicle?"}
+          </h3>
+          {current ? (
+            <p className="mw-dealer-field-hint" data-testid="pickup-assign-current">
+              {current.mode === "self" ? "Main khud jaunga" : "Employee assigned"} ·{" "}
+              {current.employeeMobile || "No mobile"}
+              {current.arrivedAt ? " · Arrived" : " · On the way"}
+            </p>
+          ) : null}
+        </div>
+        <button
+          type="button"
+          className="mw-dealer-btn is-small"
+          onClick={() => setOpen((value) => !value)}
+          data-testid="pickup-assign-toggle"
+        >
+          <Truck size={13} /> {open ? "Close" : "Pickup Assign"}
+        </button>
+      </div>
+
+      {open ? (
+        <div className="mw-enq-accept-grid">
+          <div className="mw-pickup-assign-modes" role="radiogroup" aria-label="Pickup assign options">
+            <button
+              type="button"
+              role="radio"
+              aria-checked={choice === "self"}
+              className={`mw-dealer-btn is-small ${choice === "self" ? "is-primary" : ""}`}
+              onClick={() => setChoice("self")}
+              data-testid="pickup-assign-self"
+            >
+              <UserRound size={13} /> Main khud jaunga
+            </button>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={choice === "employee"}
+              className={`mw-dealer-btn is-small ${choice === "employee" ? "is-primary" : ""}`}
+              onClick={() => setChoice("employee")}
+              data-testid="pickup-assign-employee"
+            >
+              <Truck size={13} /> Employee assign karo
+            </button>
+          </div>
+
+          {choice === "employee" ? (
+            <label className="mw-dealer-field">
+              <span>Select employee</span>
+              <select
+                value={employeeId}
+                onChange={(event) => setEmployeeId(event.target.value)}
+                data-testid="pickup-assign-employee-select"
+              >
+                {WORKSHOP_TEAM.map((member) => (
+                  <option key={member.id} value={member.id}>
+                    {member.name} · {member.role} · {member.mobile}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : (
+            <p className="mw-dealer-field-hint">
+              {session.name || session.business} will go to {enquiry.location}. Live tracking starts
+              as soon as you assign.
+            </p>
+          )}
+
+          <button
+            type="button"
+            className="mw-dealer-btn is-primary is-small"
+            onClick={assign}
+            data-testid="pickup-assign-confirm"
+          >
+            <CheckCircle2 size={13} /> Confirm pickup assignment
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** Swipe control the pickup person drags to mark arrival (Part 4). */
+function ArrivedSwipe({ onArrived }: { onArrived: () => void }) {
+  const [value, setValue] = useState(0);
+  const fired = useRef(false);
+  const complete = () => {
+    if (fired.current) return;
+    fired.current = true;
+    setValue(100);
+    onArrived();
+  };
+  return (
+    <label className="mw-swipe" data-testid="pickup-arrived-swipe">
+      <span className="mw-swipe-fill" style={{ width: `${value}%` }} aria-hidden="true" />
+      <span className="mw-swipe-label">
+        {value >= 85 ? `Arrived ✓ · ${PICKUP_ARRIVED_NOTICE}` : "Swipe to mark Arrived  →"}
+      </span>
+      <input
+        type="range"
+        min={0}
+        max={100}
+        value={value}
+        aria-label="Swipe to mark Arrived"
+        onChange={(event) => {
+          const next = Number(event.target.value);
+          setValue(next);
+          if (next >= 85) complete();
+        }}
+        onPointerUp={() => {
+          if (value >= 70) complete();
+          else if (!fired.current) setValue(0);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "End" || event.key === "ArrowRight") {
+            if (event.key === "End") complete();
+          }
+        }}
+        data-testid="pickup-arrived-input"
+      />
+    </label>
   );
 }
 
@@ -2089,6 +2322,30 @@ function WorkshopTrackingCard({
           <MessageCircle size={13} /> Chat
         </a>
       </div>
+      {enquiry.assignment?.mode === "pickup" ? (
+        enquiry.pickupAssignment ? (
+          enquiry.pickupAssignment.arrivedAt ? (
+            <p className="mw-swipe-arrived" role="status" data-testid="workshop-pickup-arrived">
+              <CheckCircle2 size={14} /> Arrived · {PICKUP_ARRIVED_NOTICE} Customer notified{" "}
+              {relativeTime(enquiry.pickupAssignment.arrivedAt)}.
+            </p>
+          ) : (
+            <ArrivedSwipe
+              onArrived={() => {
+                const result = markPickupArrived(session.partnerId, enquiry.id);
+                run(
+                  result,
+                  result.ok ? `Arrived. Customer notified: ${PICKUP_ARRIVED_NOTICE}` : "",
+                );
+              }}
+            />
+          )
+        ) : (
+          <p className="mw-dealer-field-hint" data-testid="workshop-pickup-unassigned">
+            Assign a pickup person above to start live tracking and enable the Arrived swipe.
+          </p>
+        )
+      ) : null}
     </div>
   );
 }
