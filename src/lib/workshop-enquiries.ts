@@ -23,6 +23,9 @@ import {
 import { MAX_NEARBY_KM, distanceFromPrefs, sameCity } from "@/lib/location-prefs";
 import { getWorkshopSettings } from "@/lib/workshop-settings";
 import { recordServiceDone } from "@/lib/service-reminders";
+import { recordVehicleService } from "@/lib/vehicle-history";
+import { workshopTrust } from "@/lib/workshop-trust";
+import { workshopEmployees } from "@/lib/workshop-employees";
 import {
   enquiryCoords,
   haversineKm,
@@ -526,6 +529,10 @@ export type WorkshopEnquiry = {
   photoCount: number;
   /** Optional: added at booking or at the job card. */
   chassisNumber: string;
+  /** Detailed job card fields added by the workshop. */
+  inspectionNotes?: string | undefined;
+  odometerKm?: number | null | undefined;
+  labourCharges?: number | null | undefined;
   /** Add-ons the customer ticked from the admin Service Master at booking. */
   selectedAddOns?: string[];
   /** Estimated total shown to the customer at booking (₹). */
@@ -698,6 +705,15 @@ function normaliseEnquiry(row: WorkshopEnquiry): WorkshopEnquiry {
     delivery: { ...emptyDelivery(), ...(row.delivery ?? {}) },
     handover: { ...emptyHandover(), ...(row.handover ?? {}) },
     chassisNumber: typeof row.chassisNumber === "string" ? row.chassisNumber : "",
+    inspectionNotes: typeof row.inspectionNotes === "string" ? row.inspectionNotes : "",
+    odometerKm:
+      typeof row.odometerKm === "number" && Number.isFinite(row.odometerKm)
+        ? row.odometerKm
+        : null,
+    labourCharges:
+      typeof row.labourCharges === "number" && Number.isFinite(row.labourCharges)
+        ? row.labourCharges
+        : null,
     selectedAddOns: Array.isArray(row.selectedAddOns) ? row.selectedAddOns : [],
     quotedTotal: typeof row.quotedTotal === "number" ? row.quotedTotal : null,
     extraParts: Array.isArray(row.extraParts) ? row.extraParts : [],
@@ -1302,6 +1318,21 @@ export function acceptEnquiry({
   const rows = readAll();
   const enquiry = rows.find((row) => row.id === enquiryId);
   if (!enquiry) return { ok: false, error: "That enquiry could not be found." };
+  // Race condition: the first accept wins. Only when two workshops accept in
+  // the same second does Trust Score decide the winner (higher score wins).
+  if (enquiry.partnerId && enquiry.partnerId !== partnerId) {
+    const acceptedAt = enquiry.assignment?.acceptedAt;
+    const nowMs = Date.now();
+    const sameSecond =
+      typeof acceptedAt === "string" &&
+      Math.floor(Date.parse(acceptedAt) / 1000) === Math.floor(nowMs / 1000);
+    if (!sameSecond) {
+      return { ok: false, error: "Enquiry already taken by another workshop." };
+    }
+    if (workshopTrust(partnerId).score <= workshopTrust(enquiry.partnerId).score) {
+      return { ok: false, error: "Enquiry already taken by another workshop." };
+    }
+  }
   const routingProblem = offerError(enquiry, partnerId, Date.now());
   if (routingProblem) return { ok: false, error: routingProblem };
   if (mode !== "pickup" && mode !== "visit") {
@@ -1368,6 +1399,16 @@ export function acceptRoutedJob({
   const rows = readAll();
   const enquiry = rows.find((row) => row.id === enquiryId);
   if (!enquiry) return { ok: false, error: "That enquiry could not be found." };
+  if (enquiry.partnerId && enquiry.partnerId !== partnerId) {
+    const acceptedAt = enquiry.assignment?.acceptedAt;
+    const nowMs = Date.now();
+    const sameSecond =
+      typeof acceptedAt === "string" &&
+      Math.floor(Date.parse(acceptedAt) / 1000) === Math.floor(nowMs / 1000);
+    if (!sameSecond || workshopTrust(partnerId).score <= workshopTrust(enquiry.partnerId).score) {
+      return { ok: false, error: "Enquiry already taken by another workshop." };
+    }
+  }
   if (enquiry.status !== "New") {
     return enquiry.partnerId === partnerId
       ? { ok: true }
@@ -1499,6 +1540,7 @@ export function markWorkCompleted(partnerId: string, enquiryId: string): Enquiry
       },
       at,
     );
+    void recordVehicleService(enquiry, at);
   }
   return saved;
 }
@@ -1776,7 +1818,10 @@ export function assignPickup({
   let employeeMobile = (selfMobile ?? enquiry.workshopMobile ?? "").trim();
   let pickedId: string | null = null;
   if (mode === "employee") {
-    const member = employeeId ? WORKSHOP_TEAM.find((item) => item.id === employeeId) : null;
+    const member = employeeId
+      ? (workshopEmployees(partnerId).find((item) => item.id === employeeId) ??
+        WORKSHOP_TEAM.find((item) => item.id === employeeId))
+      : null;
     if (!member) return { ok: false, error: "Choose the employee who will pick up the vehicle." };
     employeeName = member.name;
     employeeMobile = member.mobile;
@@ -2001,6 +2046,66 @@ export function setChassisNumber(
   return replaceEnquiry(rows, {
     ...enquiry,
     chassisNumber: chassisNumber.trim().toUpperCase().slice(0, 30),
+    updatedAt: new Date().toISOString(),
+  });
+}
+
+/** Inspection notes added by the workshop during the job. */
+export function setInspectionNotes(
+  partnerId: string,
+  enquiryId: string,
+  notes: string,
+): EnquiryResult {
+  const rows = readAll();
+  const enquiry = rows.find((row) => row.id === enquiryId);
+  if (!enquiry || enquiry.partnerId !== partnerId) {
+    return { ok: false, error: "That enquiry is not assigned to this workshop." };
+  }
+  return replaceEnquiry(rows, {
+    ...enquiry,
+    inspectionNotes: notes.trim().slice(0, 1000),
+    updatedAt: new Date().toISOString(),
+  });
+}
+
+/** Odometer reading recorded during the job. */
+export function setOdometer(
+  partnerId: string,
+  enquiryId: string,
+  km: number,
+): EnquiryResult {
+  const rows = readAll();
+  const enquiry = rows.find((row) => row.id === enquiryId);
+  if (!enquiry || enquiry.partnerId !== partnerId) {
+    return { ok: false, error: "That enquiry is not assigned to this workshop." };
+  }
+  if (!Number.isFinite(km) || km < 0) {
+    return { ok: false, error: "Enter a valid odometer reading." };
+  }
+  return replaceEnquiry(rows, {
+    ...enquiry,
+    odometerKm: Math.round(km),
+    updatedAt: new Date().toISOString(),
+  });
+}
+
+/** Labour charges recorded during the job. */
+export function setLabourCharges(
+  partnerId: string,
+  enquiryId: string,
+  amount: number,
+): EnquiryResult {
+  const rows = readAll();
+  const enquiry = rows.find((row) => row.id === enquiryId);
+  if (!enquiry || enquiry.partnerId !== partnerId) {
+    return { ok: false, error: "That enquiry is not assigned to this workshop." };
+  }
+  if (!Number.isFinite(amount) || amount < 0) {
+    return { ok: false, error: "Enter a valid labour charge." };
+  }
+  return replaceEnquiry(rows, {
+    ...enquiry,
+    labourCharges: Math.round(amount),
     updatedAt: new Date().toISOString(),
   });
 }
@@ -3155,6 +3260,7 @@ export async function verifyFinalOtp(
       },
       now,
     );
+    void recordVehicleService(enquiry, now);
   }
   return saved;
 }

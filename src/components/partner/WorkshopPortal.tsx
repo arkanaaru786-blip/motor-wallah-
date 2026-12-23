@@ -13,11 +13,13 @@ import {
   Star,
   Trash2,
   Truck,
+  Users,
   Wrench,
 } from "lucide-react";
 
 import { PartnerShell, type PartnerTab } from "@/components/partner/PartnerShell";
 import { WorkshopEnquiries } from "@/components/partner/WorkshopEnquiries";
+import { WorkshopEmployees } from "@/components/partner/WorkshopEmployees";
 import { WorkshopProfilePanel } from "@/components/partner/WorkshopProfilePanel";
 import { WorkshopReviews } from "@/components/partner/WorkshopReviews";
 import { relativeTime, rupees, shortDate } from "@/lib/dealer-format";
@@ -56,6 +58,7 @@ const TABS: PartnerTab[] = [
   { id: "overview", label: "Overview", icon: Gauge },
   { id: "enquiries", label: "Service Enquiries", icon: Inbox },
   { id: "jobs", label: "Job Cards", icon: ClipboardList },
+  { id: "employees", label: "Employees", icon: Users },
   { id: "reviews", label: "Reviews", icon: Star },
   { id: "notes", label: "Workshop Notes", icon: Wrench },
   { id: "profile", label: "Workshop Profile", icon: Gauge },
@@ -683,6 +686,8 @@ export function WorkshopPortal({ session }: { session: PartnerSession }) {
           )}
         </>
       ) : null}
+
+      {tab === "employees" ? <WorkshopEmployees session={session} /> : null}
 
       {tab === "profile" ? (
         <WorkshopProfilePanel session={session} onSubmitted={() => setVersion((value) => value + 1)} />

@@ -30,6 +30,8 @@ import {
 } from "lucide-react";
 
 import { relativeTime, rupees } from "@/lib/dealer-format";
+import { workshopEmployees } from "@/lib/workshop-employees";
+import { vehicleHistoryFor } from "@/lib/vehicle-history";
 import {
   enquiryTat,
   matchesWorkshop,
@@ -82,6 +84,9 @@ import {
   PREPAID_ONLY_NOTICE,
   setEnquiryDiscount,
   setEnquiryNotes,
+  setInspectionNotes,
+  setOdometer,
+  setLabourCharges,
   sweepLeadRouting,
   VEHICLE_READY_NOTICE,
   verifyEnquiryOtp,
@@ -616,6 +621,42 @@ function EnquiryDetail({
         </div>
       ) : null}
 
+      <div className="mw-enq-vehicle-history" data-testid="enquiry-vehicle-history">
+        <span className="mw-enq-section-kicker">Vehicle History</span>
+        {(() => {
+          const records = vehicleHistoryFor(enquiry.vehicleNumber).filter(
+            (record) => record.enquiryId !== enquiry.id,
+          );
+          if (records.length === 0) {
+            return <p className="mw-dealer-field-hint">No previous service history for this vehicle.</p>;
+          }
+          return (
+            <ul className="mw-enq-dash-list">
+              {records.map((record) => (
+                <li key={record.id} data-testid="vehicle-history-item">
+                  <div className="mw-enq-dash-main">
+                    <strong>
+                      {record.serviceDate ? new Date(record.serviceDate).toLocaleDateString("en-IN") : "Previous service"}
+                      {" · "}
+                      {record.workshopName ?? "Previous workshop"}
+                    </strong>
+                    <span>
+                      {record.serviceType}
+                      {" · Parts: "}
+                      {record.parts.length > 0
+                        ? record.parts.map((part) => `${part.name} (${part.status})`).join(", ")
+                        : "None recorded"}
+                      {record.cost !== null ? ` · Cost ₹${record.cost}` : ""}
+                    </span>
+                    {record.notes ? <span>Notes: {record.notes}</span> : null}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          );
+        })()}
+      </div>
+
       <div className="mw-enq-actions">
         <a href={`tel:${enquiry.mobile}`} className="mw-dealer-btn is-primary is-small">
           <Phone size={14} /> Call customer
@@ -720,6 +761,8 @@ function EnquiryDetail({
       ) : null}
       <DeliveryPanel enquiry={enquiry} session={session} run={run} onDone={onDone} />
 
+      <DetailedJobCard enquiry={enquiry} session={session} run={run} />
+
       <div className="mw-enq-timeline">
         <h3>Enquiry timeline</h3>
         <ol className="mw-partner-timeline">
@@ -753,9 +796,18 @@ function AcceptPanel({
   session: PartnerSession;
   run: (result: EnquiryResult, message: string) => void;
 }) {
-  const drivers = WORKSHOP_TEAM.filter((member) => member.role === "Pickup driver");
+  const employees = workshopEmployees(session.partnerId);
+  const pickupEmployees = employees.filter((member) => member.role === "Pickup Boy");
+  const pickupChoices: { id: string; name: string; role: string; mobile: string }[] =
+    pickupEmployees.length > 0
+      ? pickupEmployees
+      : employees.length > 0
+        ? employees
+        : WORKSHOP_TEAM.filter((member) => member.role === "Pickup driver").length > 0
+          ? WORKSHOP_TEAM.filter((member) => member.role === "Pickup driver")
+          : WORKSHOP_TEAM;
   const [mode, setMode] = useState<"pickup" | "visit">("pickup");
-  const [employeeId, setEmployeeId] = useState(drivers[0]?.id ?? WORKSHOP_TEAM[0]?.id ?? "");
+  const [employeeId, setEmployeeId] = useState(pickupChoices[0]?.id ?? "");
   const [note, setNote] = useState("");
 
   return (
@@ -805,7 +857,7 @@ function AcceptPanel({
               onChange={(event) => setEmployeeId(event.target.value)}
               data-testid="enquiry-employee"
             >
-              {WORKSHOP_TEAM.map((member) => (
+              {pickupChoices.map((member) => (
                 <option key={member.id} value={member.id}>
                   {member.name} · {member.role} · {member.mobile}
                 </option>
@@ -884,11 +936,21 @@ function PickupAssignPanel({
   session: PartnerSession;
   run: (result: EnquiryResult, message: string) => void;
 }) {
+  const employees = workshopEmployees(session.partnerId);
+  const pickupEmployees = employees.filter((member) => member.role === "Pickup Boy");
+  const pickupChoices: { id: string; name: string; role: string; mobile: string }[] =
+    pickupEmployees.length > 0
+      ? pickupEmployees
+      : employees.length > 0
+        ? employees
+        : WORKSHOP_TEAM.filter((member) => member.role === "Pickup driver").length > 0
+          ? WORKSHOP_TEAM.filter((member) => member.role === "Pickup driver")
+          : WORKSHOP_TEAM;
   const current = enquiry.pickupAssignment ?? null;
   const [open, setOpen] = useState(!current);
   const [choice, setChoice] = useState<"self" | "employee">(current?.mode ?? "self");
   const [employeeId, setEmployeeId] = useState(
-    current?.employeeId ?? WORKSHOP_TEAM[0]?.id ?? "",
+    current?.employeeId ?? pickupChoices[0]?.id ?? "",
   );
 
   const assign = () => {
@@ -903,7 +965,7 @@ function PickupAssignPanel({
     const picked =
       choice === "self"
         ? (session.name || session.business)
-        : (WORKSHOP_TEAM.find((member) => member.id === employeeId)?.name ?? "Employee");
+        : (pickupChoices.find((member) => member.id === employeeId)?.name ?? "Employee");
     run(
       result,
       result.ok ? `Pickup assigned to ${picked}. The customer sees live tracking.` : "",
@@ -973,7 +1035,7 @@ function PickupAssignPanel({
                 onChange={(event) => setEmployeeId(event.target.value)}
                 data-testid="pickup-assign-employee-select"
               >
-                {WORKSHOP_TEAM.map((member) => (
+                {pickupChoices.map((member) => (
                   <option key={member.id} value={member.id}>
                     {member.name} · {member.role} · {member.mobile}
                   </option>
@@ -3164,5 +3226,128 @@ function ReplacementProofForm({
         Service.
       </p>
     </div>
+  );
+}
+
+function DetailedJobCard({
+  enquiry,
+  session,
+  run,
+}: {
+  enquiry: WorkshopEnquiry;
+  session: PartnerSession;
+  run: (result: EnquiryResult, message: string) => void;
+}) {
+  const [inspectionNotes, setInspectionNotesState] = useState(enquiry.inspectionNotes ?? "");
+  const [odometer, setOdometerState] = useState(
+    enquiry.odometerKm !== null && enquiry.odometerKm !== undefined ? String(enquiry.odometerKm) : "",
+  );
+  const [labour, setLabourState] = useState(
+    enquiry.labourCharges !== null && enquiry.labourCharges !== undefined ? String(enquiry.labourCharges) : "",
+  );
+
+  const saveInspection = () => {
+    run(setInspectionNotes(session.partnerId, enquiry.id, inspectionNotes), "Inspection notes saved.");
+  };
+  const saveOdometer = () => {
+    const value = Number(odometer);
+    run(setOdometer(session.partnerId, enquiry.id, value), "Odometer saved.");
+  };
+  const saveLabour = () => {
+    const value = Number(labour);
+    run(setLabourCharges(session.partnerId, enquiry.id, value), "Labour charges saved.");
+  };
+
+  const tat = enquiryTat(enquiry);
+  const totals = estimateTotals(enquiry);
+  const bill = finalBill(enquiry);
+  const split = paymentSplit(bill.summary.total);
+
+  return (
+    <section className="mw-dealer-panel is-wide" data-testid="detailed-job-card">
+      <div className="mw-dealer-panel-head">
+        <div>
+          <h2>Detailed Job Card</h2>
+          <p>Auto-filled customer data, workshop entries and auto-calculated totals.</p>
+        </div>
+      </div>
+
+      <div className="mw-partner-facts">
+        <div><span>Auto-filled: Customer Name</span><strong>{enquiry.customerName}</strong></div>
+        <div><span>Auto-filled: Mobile</span><strong>{enquiry.mobile}</strong></div>
+        <div><span>Auto-filled: Vehicle Registration</span><strong>{enquiry.vehicleNumber}</strong></div>
+        <div><span>Auto-filled: Model</span><strong>{enquiry.vehicle}</strong></div>
+        <div><span>Auto-filled: Fuel</span><strong>{enquiry.fuel}</strong></div>
+        <div><span>Auto-filled: Chassis (optional)</span><strong>{enquiry.chassisNumber || "Not added"}</strong></div>
+        <div><span>Auto-filled: Service Type</span><strong>{enquiry.serviceType}</strong></div>
+        <div><span>Auto-filled: Problem Description</span><strong>{enquiry.issue || "No issue description"}</strong></div>
+        <div><span>Auto-filled: Customer Photos/Voice Note</span><strong>{enquiry.media ? "Attached" : "None"}</strong></div>
+        <div><span>Auto-filled: AI Mechanic Diagnosis</span><strong>{enquiry.aiDetectedIssue || "None"}</strong></div>
+        <div><span>Auto-filled: Approved Estimate</span><strong>{enquiry.approval.lockedTotal !== null ? rupees(enquiry.approval.lockedTotal) : "Not approved"}</strong></div>
+      </div>
+
+      <div className="mw-partner-detail-grid">
+        <div className="mw-partner-block">
+          <h3>Manually added (by workshop)</h3>
+          <label className="mw-dealer-field">
+            <span>Inspection Notes</span>
+            <textarea
+              value={inspectionNotes}
+              onChange={(event) => setInspectionNotesState(event.target.value)}
+              rows={3}
+              data-testid="job-inspection-notes"
+            />
+          </label>
+          <button type="button" className="mw-dealer-btn is-small" onClick={saveInspection} data-testid="job-inspection-save">
+            Save inspection notes
+          </button>
+
+          <label className="mw-dealer-field">
+            <span>Odometer (KM)</span>
+            <input
+              value={odometer}
+              onChange={(event) => setOdometerState(event.target.value)}
+              inputMode="numeric"
+              data-testid="job-odometer"
+            />
+          </label>
+          <button type="button" className="mw-dealer-btn is-small" onClick={saveOdometer} data-testid="job-odometer-save">
+            Save odometer
+          </button>
+
+          <label className="mw-dealer-field">
+            <span>Labour Charges</span>
+            <input
+              value={labour}
+              onChange={(event) => setLabourState(event.target.value)}
+              inputMode="numeric"
+              data-testid="job-labour-charges"
+            />
+          </label>
+          <button type="button" className="mw-dealer-btn is-small" onClick={saveLabour} data-testid="job-labour-save">
+            Save labour charges
+          </button>
+
+          <p className="mw-dealer-field-hint">Before/After Photos: recorded in repair/replacement proof sections.</p>
+          <p className="mw-dealer-field-hint">Parts Used (New/Used + cost): recorded in parts used and replacement proof sections.</p>
+          <p className="mw-dealer-field-hint">Extra Parts Request: available in the extras panel.</p>
+          <p className="mw-dealer-field-hint">Discount Request: available in the discount request panel.</p>
+          <p className="mw-dealer-field-hint">Pickup Assignment: available in the pickup assign panel.</p>
+          <p className="mw-dealer-field-hint">Work Status: {WORKSHOP_STATUS_LABEL[enquiry.status]}</p>
+          <p className="mw-dealer-field-hint">Mechanic Notes: recorded in the mechanic notes section.</p>
+        </div>
+
+        <div className="mw-partner-block">
+          <h3>Auto-calculated</h3>
+          <div className="mw-partner-facts">
+            <div><span>80% Advance</span><strong data-testid="job-advance">{rupees(split.advance)}</strong></div>
+            <div><span>20% Balance</span><strong data-testid="job-balance">{rupees(split.balance)}</strong></div>
+            <div><span>Total Bill</span><strong data-testid="job-total-bill">{rupees(bill.summary.total)}</strong></div>
+            <div><span>TAT Deadline</span><strong data-testid="job-tat-deadline">{tat.standardTat}</strong></div>
+            <div><span>Late Pickup Penalty</span><strong data-testid="job-late-penalty">{rupees(bill.summary.pickupPenalty)}</strong></div>
+          </div>
+        </div>
+      </div>
+    </section>
   );
 }
