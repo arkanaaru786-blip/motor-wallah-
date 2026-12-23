@@ -1,19 +1,26 @@
 import { useEffect, useRef, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import {
+  ArrowRight,
+  Camera,
+  Check,
   CheckCircle2,
+  Copy,
   ImagePlus,
   Loader2,
   MessageCircle,
   Phone,
   RotateCcw,
+  Share2,
   Sparkles,
   Trash2,
+  Video,
   X,
 } from "lucide-react";
 import { SiteHeader } from "@/components/site/SiteHeader";
 import { SiteFooter } from "@/components/site/SiteFooter";
 import { StickyActions } from "@/components/site/StickyActions";
+import { VideoWalkaroundField } from "@/components/site/VideoWalkaroundField";
 import { BrandArt } from "@/components/buy/BrandArt";
 import {
   BUY_CATEGORY_LIST,
@@ -26,7 +33,19 @@ import {
 import { useCustomerSession } from "@/lib/account-store";
 import { submitLead } from "@/lib/leads";
 import { estimateValue, formatINR, type Valuation as Estimate } from "@/lib/valuation";
-import { MAX_VALUE_PHOTOS, uploadValuePhotos, valuePhotoProblem } from "@/lib/valuation-photos";
+import {
+  MAX_VALUE_PHOTOS,
+  photoConditionAdjustment,
+  uploadValuePhotos,
+  valuePhotoProblem,
+} from "@/lib/valuation-photos";
+import { photoConditionNotes } from "@/lib/sell-valuation";
+import {
+  resolveVehicleVideoDraft,
+  videoEmbedUrl,
+  videoSourceLabel,
+  videoThumbnailUrl,
+} from "@/lib/vehicle-video";
 import { PHONE_DISPLAY, PHONE_HREF, whatsappLink } from "@/lib/site";
 
 const TITLE = "Vehicle Valuation — Know What Your Vehicle Is Worth | Motor Wallah";
@@ -61,7 +80,10 @@ const YEARS = Array.from({ length: BUY_YEAR_MAX - BUY_YEAR_MIN + 1 }, (_, i) =>
 type Photo = { id: string; file: File; preview: string };
 
 type Result = {
+  category: BuyCategoryId;
   categoryLabel: string;
+  brand: string;
+  model: string;
   vehicleName: string;
   year: string;
   kilometres: string;
@@ -69,6 +91,11 @@ type Result = {
   estimate: Estimate;
   photos: number;
   photoWarning?: string;
+  photoNotes: string[];
+  videoUrl: string;
+  videoSummary: string;
+  videoHighlights: string[];
+  videoWarning?: string;
 };
 
 function Page() {
@@ -94,6 +121,12 @@ function ValuationForm() {
   const [kilometres, setKilometres] = useState("");
   const [condition, setCondition] = useState<Condition>("Good");
   const [photos, setPhotos] = useState<Photo[]>([]);
+  const [photoNotes, setPhotoNotes] = useState<string[]>([]);
+  const [photoChecking, setPhotoChecking] = useState(false);
+  const [videoFile, setVideoFile] = useState<File | null>(null);
+  const [videoLink, setVideoLink] = useState("");
+  const [videoError, setVideoError] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<Result | null>(null);
@@ -101,6 +134,25 @@ function ValuationForm() {
   const fileInput = useRef<HTMLInputElement>(null);
   const photosRef = useRef(photos);
   photosRef.current = photos;
+
+  // Basic on-device AI condition notes from the added photos.
+  useEffect(() => {
+    if (photos.length === 0) {
+      setPhotoNotes([]);
+      setPhotoChecking(false);
+      return;
+    }
+    let alive = true;
+    setPhotoChecking(true);
+    void photoConditionNotes(photos.map((photo) => photo.file)).then((notes) => {
+      if (!alive) return;
+      setPhotoNotes(notes);
+      setPhotoChecking(false);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [photos]);
 
   // Object URLs are released when the page unmounts, not on every render.
   useEffect(() => {
@@ -172,6 +224,11 @@ function ValuationForm() {
   const reset = () => {
     for (const photo of photos) URL.revokeObjectURL(photo.preview);
     setPhotos([]);
+    setPhotoNotes([]);
+    setVideoFile(null);
+    setVideoLink("");
+    setVideoError(null);
+    setCopied(false);
     setBrand("");
     setModel("");
     setYear("");
@@ -179,6 +236,28 @@ function ValuationForm() {
     setCondition("Good");
     setError(null);
     setResult(null);
+  };
+
+  const copyQuote = async (message: string) => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(message);
+      } else {
+        const area = document.createElement("textarea");
+        area.value = message;
+        area.setAttribute("readonly", "");
+        area.style.position = "fixed";
+        area.style.opacity = "0";
+        document.body.appendChild(area);
+        area.select();
+        document.execCommand("copy");
+        document.body.removeChild(area);
+      }
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      /* clipboard blocked — nothing else to do */
+    }
   };
 
   const onSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -192,10 +271,13 @@ function ValuationForm() {
     }
     if (!isCondition(condition)) return setError("Choose the vehicle condition.");
 
+    setError(null);
+    setBusy(true);
+
     // The category decides the price base, so a bike is never priced from the
     // car bands (src/lib/valuation.ts). Document verification is not part of a
     // valuation, so it is marked as not outstanding here.
-    const estimate = estimateValue({
+    const baseEstimate = estimateValue({
       category,
       brand,
       model,
@@ -205,8 +287,20 @@ function ValuationForm() {
       hasInsuranceDoc: true,
     });
 
-    setError(null);
-    setBusy(true);
+    // Basic on-device photo check: notes plus a small range adjustment.
+    const notes = await photoConditionNotes(photos.map((photo) => photo.file));
+    const adjustment = photoConditionAdjustment(notes);
+    const roundAdjusted = (n: number) =>
+      Math.max(1000, Math.round((n * adjustment.factor) / 1000) * 1000);
+    const estimate =
+      adjustment.factor === 1
+        ? baseEstimate
+        : {
+            ...baseEstimate,
+            low: roundAdjusted(baseEstimate.low),
+            high: roundAdjusted(baseEstimate.high),
+            notes: [...baseEstimate.notes, adjustment.note],
+          };
 
     // Photos are optional and only evidence for the estimate: a storage
     // problem must never stop the valuation from being shown.
@@ -215,6 +309,29 @@ function ValuationForm() {
       : { urls: [], failed: [] };
 
     const vehicleName = `${year} ${brand} ${model}`.trim();
+
+    // Video Walkaround is optional too: save the clip/link and store its URL
+    // with the quote. A video problem never blocks the estimate.
+    let videoUrl = "";
+    let videoSummary = "";
+    let videoHighlights: string[] = [];
+    let videoWarning: string | undefined;
+    if (videoFile || videoLink.trim()) {
+      const resolved = await resolveVehicleVideoDraft(
+        { file: videoFile, link: videoLink },
+        { title: vehicleName, brand, model, year: Number(year), km },
+      );
+      if (resolved.ok) {
+        if (resolved.url) {
+          videoUrl = resolved.url;
+          videoSummary = resolved.summary ?? "";
+          videoHighlights = resolved.highlights ?? [];
+        }
+      } else {
+        videoWarning = `Video not saved: ${resolved.error} Your estimate is still shown — our team can collect the video on call.`;
+      }
+    }
+
     await submitLead({
       type: "vehicle_valuation",
       source: "value",
@@ -230,6 +347,8 @@ function ValuationForm() {
         condition,
         photoCount: String(urls.length),
         ...(urls.length > 0 ? { photoUrls: urls.join(" ") } : {}),
+        ...(notes.length > 0 ? { photoNotes: notes.join(" ") } : {}),
+        ...(videoUrl ? { videoUrl, videoSummary } : {}),
         estimateLow: String(estimate.low),
         estimateHigh: String(estimate.high),
         confidence: estimate.confidence,
@@ -244,7 +363,10 @@ function ValuationForm() {
 
     setBusy(false);
     setResult({
+      category,
       categoryLabel,
+      brand,
+      model,
       vehicleName: `${brand} ${model}`.trim(),
       year,
       kilometres: String(km),
@@ -256,6 +378,11 @@ function ValuationForm() {
             photoWarning: `${failed.length} photo${failed.length === 1 ? "" : "s"} could not be uploaded (${failed[0]}). Your estimate is still accurate — our team can collect the photos on call.`,
           }
         : {}),
+      photoNotes: notes,
+      videoUrl,
+      videoSummary,
+      videoHighlights,
+      ...(videoWarning ? { videoWarning } : {}),
     });
   };
 
@@ -264,6 +391,26 @@ function ValuationForm() {
       ? `Hi Motor Wallah, my ${result.year} ${result.vehicleName} was valued at ${formatINR(result.estimate.low)}–${formatINR(result.estimate.high)}. I would like an inspection.`
       : "Hi Motor Wallah, I want a valuation for my vehicle.",
   );
+
+  // Part 3 — Share Quote message and link. Part 4 — Get Dealer Offers link.
+  const shareLink =
+    typeof window !== "undefined" ? `${window.location.origin}/value` : "/value";
+  const shareMessage = result
+    ? `My vehicle is worth ${formatINR(result.estimate.low)} – ${formatINR(result.estimate.high)} on Motor Wallah! Check yours: ${shareLink}`
+    : "";
+  const shareWhatsapp = `https://wa.me/?text=${encodeURIComponent(shareMessage)}`;
+  const dealerOffersHref = result
+    ? `/exchange?${new URLSearchParams({
+        view: "form",
+        cat: result.category,
+        brand: result.brand,
+        model: result.model,
+        year: result.year,
+        km: result.kilometres,
+        condition: result.condition,
+        ...(result.videoUrl ? { video: result.videoUrl } : {}),
+      }).toString()}`
+    : "/exchange";
 
   return (
     <>
@@ -497,6 +644,43 @@ function ValuationForm() {
                   </div>
                 )}
               </div>
+
+              {/* Part 1 — basic AI Condition Notes from the uploaded photos */}
+              {photos.length > 0 && (
+                <div className="mw-sell-condition-check mw-value-photo-check" data-testid="value-photo-notes">
+                  <h4 className="mw-sell-condition-title">
+                    <Camera size={14} aria-hidden="true" /> AI Condition Notes
+                  </h4>
+                  {photoChecking ? (
+                    <p className="mw-sell-condition-hint" role="status">
+                      Checking your photos…
+                    </p>
+                  ) : (
+                    <ul className="mw-sell-condition-notes">
+                      {photoNotes
+                        .filter((note) => !/not a physical inspection/i.test(note))
+                        .map((note) => (
+                          <li key={note}>{note}</li>
+                        ))}
+                    </ul>
+                  )}
+                  <p className="mw-sell-condition-hint">
+                    This is a basic on-device photo check, not a physical inspection.
+                  </p>
+                </div>
+              )}
+
+              {/* Part 2 — optional Video Walkaround (max 60 s / 50 MB or YouTube link) */}
+              <VideoWalkaroundField
+                file={videoFile}
+                onFileChange={setVideoFile}
+                link={videoLink}
+                onLinkChange={setVideoLink}
+                error={videoError}
+                onError={setVideoError}
+                testId="value-video"
+                hint="1 short video · max 60 seconds · max 50 MB — or paste a YouTube / Instagram link. The video is saved with your quote."
+              />
             </div>
 
             {error && (
@@ -557,6 +741,16 @@ function ValuationForm() {
               {result.year} {result.vehicleName} ·{" "}
               {Number(result.kilometres).toLocaleString("en-IN")} km · {result.condition} condition
             </p>
+            <div className="mw-value-badges">
+              <span className="mw-value-badge" data-testid="value-badge-instant">
+                <Sparkles size={12} aria-hidden="true" /> Instant Quote
+              </span>
+              {(result.photos > 0 || result.videoUrl) && (
+                <span className="mw-value-badge mw-value-badge--ai" data-testid="value-badge-ai">
+                  <CheckCircle2 size={12} aria-hidden="true" /> AI Analyzed
+                </span>
+              )}
+            </div>
             <p className="mw-value-amount" data-testid="value-estimate">
               {formatINR(result.estimate.low)} – {formatINR(result.estimate.high)}
             </p>
@@ -571,9 +765,78 @@ function ValuationForm() {
                 ))}
               </ul>
             )}
+            {result.photoNotes.length > 0 && (
+              <div className="mw-value-photo-notes" data-testid="value-ai-condition-notes">
+                <h3 className="mw-value-block-title">
+                  <Camera size={14} aria-hidden="true" /> AI Condition Notes
+                </h3>
+                <ul className="mw-value-notes">
+                  {result.photoNotes
+                    .filter((note) => !/not a physical inspection/i.test(note))
+                    .map((note) => (
+                      <li key={note}>{note}</li>
+                    ))}
+                </ul>
+                <p className="mw-sell-form-note">
+                  This is a basic on-device photo check, not a physical inspection.
+                </p>
+              </div>
+            )}
+            {result.videoUrl && (
+              <div
+                className="mw-value-video"
+                data-testid="value-video-preview"
+                aria-label="Video Walkaround"
+              >
+                <h3 className="mw-value-block-title">
+                  <Video size={14} aria-hidden="true" /> Video Walkaround ·{" "}
+                  {videoSourceLabel(result.videoUrl)}
+                </h3>
+                <div className="mw-value-video-frame">
+                  {videoEmbedUrl(result.videoUrl) ? (
+                    <iframe
+                      src={videoEmbedUrl(result.videoUrl) ?? ""}
+                      title="Vehicle walkaround video"
+                      loading="lazy"
+                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                      allowFullScreen
+                    />
+                  ) : videoThumbnailUrl(result.videoUrl) ? (
+                    <a href={result.videoUrl} target="_blank" rel="noopener noreferrer">
+                      <img
+                        src={videoThumbnailUrl(result.videoUrl) ?? ""}
+                        alt="Video walkaround thumbnail"
+                      />
+                    </a>
+                  ) : (
+                    <video src={result.videoUrl} controls playsInline preload="metadata" />
+                  )}
+                </div>
+                {result.videoHighlights.length > 0 && (
+                  <ul className="mw-value-notes">
+                    {result.videoHighlights.map((item) => (
+                      <li key={item}>{item}</li>
+                    ))}
+                  </ul>
+                )}
+                <a
+                  className="mw-value-video-link"
+                  href={result.videoUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Open video
+                </a>
+              </div>
+            )}
             {result.photoWarning && (
               <p className="mw-sell-form-note" role="status">
                 {result.photoWarning}
+              </p>
+            )}
+            {result.videoWarning && (
+              <p className="mw-sell-form-note" role="status" data-testid="value-video-warning">
+                {result.videoWarning}
               </p>
             )}
             <p className="mw-sell-done-note">
@@ -587,6 +850,31 @@ function ValuationForm() {
             <div className="mw-sell-done-actions">
               <a
                 className="mw-sell-submit"
+                href={shareWhatsapp}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-testid="value-share-quote"
+              >
+                <Share2 size={15} aria-hidden="true" /> Share Quote
+              </a>
+              <button
+                type="button"
+                className="mw-sell-ghost-btn"
+                onClick={() => void copyQuote(shareMessage)}
+                data-testid="value-copy-quote"
+              >
+                {copied ? <Check size={14} /> : <Copy size={14} />}{" "}
+                {copied ? "Copied!" : "Copy Quote"}
+              </button>
+              <a
+                className="mw-sell-ghost-btn"
+                href={dealerOffersHref}
+                data-testid="value-get-dealer-offers"
+              >
+                <ArrowRight size={14} aria-hidden="true" /> Get Dealer Offers
+              </a>
+              <a
+                className="mw-sell-ghost-btn"
                 href={whatsapp}
                 target="_blank"
                 rel="noopener noreferrer"

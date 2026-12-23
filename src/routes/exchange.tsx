@@ -21,6 +21,7 @@ import {
   type ExchangeRequest,
 } from "@/lib/exchange-data";
 import {
+  isSellCondition,
   photoConditionNotes,
   SELL_CONDITIONS,
   sellValuation,
@@ -53,9 +54,22 @@ export const Route = createFileRoute("/exchange")({
   validateSearch: (search: Record<string, unknown>): ExchangeSearch => {
     const view = search["view"];
     const cat = search["cat"];
+    const text = (key: string, max = 200): string | undefined => {
+      // The router parses number-like values (year, km) as numbers, so accept both.
+      const raw = search[key];
+      const value = typeof raw === "number" ? String(raw) : raw;
+      return typeof value === "string" && value.trim() ? value.trim().slice(0, max) : undefined;
+    };
     return {
       view: view === "form" || view === "done" ? view : undefined,
       cat: isCategoryId(cat) ? cat : undefined,
+      // Prefill from the /value Instant Quote ("Get Dealer Offers").
+      brand: text("brand", 80),
+      model: text("model", 80),
+      year: text("year", 4),
+      km: text("km", 10),
+      condition: text("condition", 20),
+      video: text("video", 500),
     };
   },
   head: () => ({
@@ -75,6 +89,12 @@ type ExchangeSearch = {
   /** URL-driven steps: /exchange = category grid, ?view=form, ?view=done. */
   view?: "form" | "done" | undefined;
   cat?: BuyCategoryId | undefined;
+  brand?: string | undefined;
+  model?: string | undefined;
+  year?: string | undefined;
+  km?: string | undefined;
+  condition?: string | undefined;
+  video?: string | undefined;
 };
 
 const isCategoryId = (value: unknown): value is BuyCategoryId =>
@@ -118,22 +138,28 @@ type Submission = {
 
 function Page() {
   const navigate = useNavigate();
-  const { view, cat } = Route.useSearch();
+  const { view, cat, brand: brandParam, model: modelParam, year: yearParam, km: kmParam, condition: conditionParam, video: videoParam } = Route.useSearch();
 
   // Step 2 — old vehicle details (controlled so the estimate updates live).
-  const [brand, setBrand] = useState("");
-  const [model, setModel] = useState("");
-  const [oldYear, setOldYear] = useState("");
-  const [oldKm, setOldKm] = useState("");
+  // When the customer arrives from the /value Instant Quote, the details are
+  // pre-filled from the URL.
+  const [brand, setBrand] = useState(brandParam ?? "");
+  const [model, setModel] = useState(modelParam ?? "");
+  const [oldYear, setOldYear] = useState(
+    yearParam && YEARS.includes(yearParam) ? yearParam : "",
+  );
+  const [oldKm, setOldKm] = useState(kmParam ?? "");
   const [fuel, setFuel] = useState("");
-  const [condition, setCondition] = useState<SellCondition>("Good");
+  const [condition, setCondition] = useState<SellCondition>(
+    isSellCondition(conditionParam ?? "") ? (conditionParam as SellCondition) : "Good",
+  );
   const [photoItems, setPhotoItems] = useState<{ file: File; uploaded: UploadedFile }[]>([]);
   const [photoNotes, setPhotoNotes] = useState<string[]>([]);
   const [photoChecking, setPhotoChecking] = useState(false);
 
   // Walkaround video (one clip <= 60 s / 50 MB, or a YouTube / Instagram link).
   const [videoFile, setVideoFile] = useState<File | null>(null);
-  const [videoLink, setVideoLink] = useState("");
+  const [videoLink, setVideoLink] = useState(videoParam ?? "");
   const [videoError, setVideoError] = useState<string | null>(null);
 
   // Step 3 — desired vehicle.

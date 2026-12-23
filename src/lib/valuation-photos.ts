@@ -64,6 +64,34 @@ async function uploadOne(file: File): Promise<{ url?: string; error?: string }> 
 }
 
 /**
+ * Small range adjustment driven by the basic photo check notes.
+ * Clean photos nudge the range up 2%; low-resolution or small photos nudge it
+ * down 2%; anything else leaves the range unchanged. Never a physical check.
+ */
+export function photoConditionAdjustment(notes: string[]): { factor: number; note: string } {
+  if (notes.length === 0) return { factor: 1, note: "" };
+  const text = notes.join(" ").toLowerCase();
+  const hasIssue = /low resolution|look small|looks small/.test(text);
+  const clean = /photos look clean|clear and well-sized/.test(text);
+  if (hasIssue) {
+    return {
+      factor: 0.98,
+      note: "Photo check: some photos are low resolution or small — range adjusted slightly (−2%).",
+    };
+  }
+  if (clean) {
+    return {
+      factor: 1.02,
+      note: "Photo check: photos look clean — range adjusted slightly (+2%).",
+    };
+  }
+  return {
+    factor: 1,
+    note: "Photo check: photos added — no change to the range from the photo check.",
+  };
+}
+
+/**
  * Upload every attached photo (best effort). A storage problem never blocks the
  * estimate: the URLs that do upload travel with the lead and the failures are
  * reported back so the page can mention them.

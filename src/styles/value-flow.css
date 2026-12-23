@@ -92,6 +92,96 @@
   text-decoration: none;
 }
 
+/* Purple Cow additions: trust badges, AI condition notes, video preview. */
+.mw-value-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0 2px;
+}
+
+.mw-value-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--primary) 30%, var(--home-line));
+  background: color-mix(in srgb, var(--primary) 8%, #fff);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--primary) 80%, var(--ink));
+}
+
+.mw-value-badge--ai {
+  border-color: color-mix(in srgb, #0f9d58 40%, var(--home-line));
+  background: color-mix(in srgb, #0f9d58 10%, #fff);
+  color: #0b6b3d;
+}
+
+.mw-value-block-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 14px 0 6px;
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.mw-value-photo-notes,
+.mw-value-video {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--home-line);
+  background: color-mix(in srgb, var(--primary) 3%, #fff);
+}
+
+.mw-value-photo-notes ul,
+.mw-value-video ul {
+  margin: 0 0 8px;
+  padding-left: 18px;
+  font-size: 0.82rem;
+  color: color-mix(in srgb, var(--ink) 78%, #fff);
+}
+
+.mw-value-photo-notes li,
+.mw-value-video li {
+  margin-bottom: 3px;
+}
+
+.mw-value-video-frame {
+  overflow: hidden;
+  border-radius: 10px;
+  background: #0c0f14;
+  aspect-ratio: 16 / 9;
+  margin-bottom: 8px;
+}
+
+.mw-value-video-frame video,
+.mw-value-video-frame iframe,
+.mw-value-video-frame img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border: 0;
+}
+
+.mw-value-video-link {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--primary);
+  text-decoration: underline;
+}
+
+.mw-value-photo-check {
+  margin-top: 12px;
+}
+
 @keyframes mw-value-fade {
   from {
     opacity: 0;
