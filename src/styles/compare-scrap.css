@@ -207,7 +207,302 @@
   color: var(--muted-foreground);
 }
 
+/* ---------------- Purple Cow additions ---------------- */
+.mw-cmp-block,
+.mw-cmp-specs {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.mw-cmp-block-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 0.92rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--ink);
+}
+
+/* AI Recommendation card at the top of the result. */
+.mw-cmp-ai {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px 18px;
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--primary) 35%, #fff);
+  background: color-mix(in srgb, var(--primary) 5%, rgb(255 255 255 / 0.85));
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  box-shadow:
+    0 2px 4px oklch(0 0 0 / 0.05),
+    0 20px 42px -22px oklch(0 0 0 / 0.4);
+}
+.mw-cmp-ai-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
+  border-radius: 999px;
+  background: var(--primary);
+  color: #fff;
+}
+.mw-cmp-ai-kicker {
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--primary);
+}
+.mw-cmp-ai-title {
+  margin-top: 3px;
+  font-family: var(--font-display);
+  font-size: 0.98rem;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--ink);
+}
+.mw-cmp-ai-sub {
+  margin-top: 8px;
+  font-size: 0.65rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+}
+.mw-cmp-ai-reasons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.mw-cmp-ai-reasons li {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--primary) 10%, #fff);
+  border: 1px solid color-mix(in srgb, var(--primary) 25%, #fff);
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+.mw-cmp-ai-reasons li svg {
+  color: #15803d;
+}
+.mw-cmp-ai-note {
+  margin-top: 8px;
+  font-size: 0.64rem;
+  line-height: 1.5;
+  color: var(--muted-foreground);
+}
+
+/* Share / Copy actions under the recommendation card. */
+.mw-cmp-share {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+/* Trust badges in each vehicle card. */
+.mw-cmp-trust {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+}
+.mw-cmp-trust-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 8%, #fff);
+  border: 1px solid color-mix(in srgb, var(--ink) 16%, #fff);
+  font-size: 0.55rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.mw-cmp-trust-badge--ai {
+  background: color-mix(in srgb, var(--primary) 10%, #fff);
+  border-color: color-mix(in srgb, var(--primary) 30%, #fff);
+  color: var(--primary);
+}
+
+/* Video side-by-side. */
+.mw-cmp-videos {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.mw-cmp-video-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 14px;
+  border: 1px solid rgb(255 255 255 / 0.85);
+  background: rgb(255 255 255 / 0.78);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  box-shadow:
+    0 2px 4px oklch(0 0 0 / 0.05),
+    0 20px 42px -22px oklch(0 0 0 / 0.4);
+  min-width: 0;
+}
+.mw-cmp-video-title {
+  font-family: var(--font-display);
+  font-size: 0.78rem;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.mw-cmp-video-frame {
+  position: relative;
+  overflow: hidden;
+  border-radius: 10px;
+  background: #0f172a;
+  aspect-ratio: 16 / 9;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.mw-cmp-video-frame iframe,
+.mw-cmp-video-frame video {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+  object-fit: cover;
+}
+.mw-cmp-video-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: #fff;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+.mw-cmp-video-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  aspect-ratio: 16 / 9;
+  padding: 14px;
+  border-radius: 10px;
+  border: 1px dashed color-mix(in srgb, var(--ink) 25%, #fff);
+  background: color-mix(in srgb, var(--ink) 3%, #fff);
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-align: center;
+  color: var(--muted-foreground);
+}
+.mw-cmp-video-summary {
+  margin: 0;
+  font-size: 0.68rem;
+  line-height: 1.5;
+  color: var(--muted-foreground);
+}
+
+/* AI Condition comparison. */
+.mw-cmp-condition-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.mw-cmp-condition-col {
+  padding: 12px;
+  border-radius: 14px;
+  border: 1px solid rgb(255 255 255 / 0.85);
+  background: rgb(255 255 255 / 0.78);
+  box-shadow: 0 12px 26px -20px oklch(0 0 0 / 0.45);
+  min-width: 0;
+}
+.mw-cmp-condition-col.is-better {
+  border-color: color-mix(in srgb, #15803d 45%, #fff);
+  background: color-mix(in srgb, #15803d 6%, rgb(255 255 255 / 0.85));
+}
+.mw-cmp-condition-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 8px;
+  font-family: var(--font-display);
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.mw-cmp-condition-win {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #15803d;
+  color: #fff;
+  font-size: 0.58rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.mw-cmp-condition-notes {
+  margin: 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.72rem;
+  line-height: 1.5;
+  color: var(--foreground);
+}
+.mw-cmp-condition-hint {
+  margin: 0;
+  font-size: 0.72rem;
+  color: var(--muted-foreground);
+}
+
+/* Detailed specs table: green highlight for the better value. */
+.mw-cmp-specs .mw-cmp-table {
+  padding: 16px 18px;
+}
+.mw-cmp-spec-head {
+  font-size: 0.68rem;
+  font-weight: 800;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.mw-cmp-cell--better.mw-cmp-spec-better {
+  color: #15803d;
+  background: color-mix(in srgb, #15803d 8%, #fff);
+  border-radius: 8px;
+  padding: 4px 8px;
+}
+
 @media (max-width: 640px) {
+  .mw-cmp-videos,
+  .mw-cmp-condition-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .mw-cmp-table {
     padding: 12px;
   }

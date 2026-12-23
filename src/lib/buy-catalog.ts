@@ -161,6 +161,14 @@ export type BuyListing = {
   videoAiStatus?: string | null;
   /** True when Master Admin verified the video. */
   videoVerified?: boolean;
+  /** Listed equipment / comfort features (never invented — absent when not shared). */
+  features?: string[];
+  /** Engine description when the record carries it. */
+  engine?: string | null;
+  /** Fuel efficiency (km/l or equivalent) when the record carries it. */
+  mileage?: string | null;
+  /** Safety check summary from the inspection report, when available. */
+  safety?: string | null;
   /** Instant AI valuation range shown to the seller (rupees). */
   valuationLow?: number;
   valuationHigh?: number;
@@ -177,6 +185,11 @@ const CATEGORY_IMAGES: Record<NonCarCategoryId, string> = {
   buses: busCategoryImage,
   tractors: tractorCategoryImage,
   taxi: taxiCategoryImage,
+};
+
+const safetySummary = (inspection: { items: { category: string; result: string }[] } | null) => {
+  const item = inspection?.items.find((entry) => entry.category === "Safety");
+  return item ? `Inspection: ${item.result}` : null;
 };
 
 const CAR_LISTINGS: BuyListing[] = [
@@ -205,6 +218,8 @@ const CAR_LISTINGS: BuyListing[] = [
     description: v.description,
     photoNote: "Neutral body-type placeholder photo. Real vehicle photos are shared by the team.",
     photoAlt: `${v.bodyType} demo placeholder photo`,
+    features: v.features,
+    safety: safetySummary(v.inspection),
   })),
   // Seeded test-data cars (Harrier, Tiago, Punch, Sierra, Swift, Zen, Esteem,
   // Santro …) so every required model has a listing to browse.
