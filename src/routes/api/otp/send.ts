@@ -10,14 +10,20 @@ import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 
 import { apiError, json, methodNotAllowed, preflight, readJson } from "@/lib/api/http";
-import { issueCustomerOtp } from "@/lib/server/otp";
+import { issueCustomerOtp, otpProviderEnvPresent } from "@/lib/server/otp";
 
 const schema = z.object({ mobile: z.string().trim().min(8).max(20) });
+
+const isDev = Boolean(import.meta.env?.DEV) || process.env["NODE_ENV"] !== "production";
 
 export const Route = createFileRoute("/api/otp/send")({
   server: {
     handlers: {
       OPTIONS: () => preflight(),
+      GET: () => {
+        if (!isDev) return methodNotAllowed(["POST", "OPTIONS"]);
+        return json({ data: { debug: otpProviderEnvPresent() } });
+      },
       POST: async ({ request }) => {
         const body = await readJson(request);
         if (!body.ok) return body.response;
@@ -31,7 +37,10 @@ export const Route = createFileRoute("/api/otp/send")({
           const headers: Record<string, string> = {};
           if (result.retryAfterSeconds) headers["retry-after"] = String(result.retryAfterSeconds);
           return json(
-            { error: { code: result.status === 429 ? "conflict" : "server_error", message: result.error } },
+            {
+              error: { code: result.status === 429 ? "conflict" : "server_error", message: result.error },
+              ...(isDev ? { debug: otpProviderEnvPresent() } : {}),
+            },
             result.status,
           );
         }
@@ -40,10 +49,10 @@ export const Route = createFileRoute("/api/otp/send")({
             sent: true,
             expiresInSeconds: result.expiresInSeconds,
             message: "A verification code is on its way by SMS.",
+            ...(isDev ? { debug: otpProviderEnvPresent() } : {}),
           },
         });
       },
-      GET: () => methodNotAllowed(["POST", "OPTIONS"]),
     },
   },
 });

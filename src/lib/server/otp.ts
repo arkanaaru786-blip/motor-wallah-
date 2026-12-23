@@ -22,6 +22,15 @@ import {
   sha256Hex,
 } from "@/lib/server/store";
 
+let workerEnv: Record<string, unknown> | null = null;
+try {
+  const specifier = "cloudflare:workers";
+  const mod = (await import(/* @vite-ignore */ specifier)) as { env?: Record<string, unknown> };
+  if (mod.env && typeof mod.env === "object") workerEnv = mod.env;
+} catch {
+  workerEnv = null;
+}
+
 export const CUSTOMER_OTP_LENGTH = 6;
 export const CUSTOMER_OTP_TTL_SECONDS = 5 * 60;
 export const WORKSHOP_OTP_LENGTH = 4;
@@ -48,8 +57,31 @@ const normaliseMobile = (raw: string) => {
 
 const mobileOk = (mobile: string) => /^[6-9]\d{9}$/.test(mobile);
 
+function readOtpEnv(name: string): string {
+  const workerValue = workerEnv?.[name];
+  if (typeof workerValue === "string" && workerValue.trim()) return workerValue.trim();
+
+  const globalEnv = (globalThis as { __env__?: Record<string, unknown> }).__env__;
+  const globalValue = globalEnv?.[name];
+  if (typeof globalValue === "string" && globalValue.trim()) return globalValue.trim();
+
+  // process.env plus the lazily loaded .env.local, used by Node/dev runs.
+  return serverEnv(name);
+}
+
 export function otpProviderConfigured(): boolean {
-  return Boolean(serverEnv("OTP_PROVIDER_URL") && serverEnv("OTP_PROVIDER_KEY"));
+  return Boolean(readOtpEnv("OTP_PROVIDER_URL") && readOtpEnv("OTP_PROVIDER_KEY"));
+}
+
+export function otpProviderEnvPresent() {
+  const urlPresent = Boolean(readOtpEnv("OTP_PROVIDER_URL"));
+  const keyPresent = Boolean(readOtpEnv("OTP_PROVIDER_KEY"));
+  return {
+    OTP_PROVIDER_URL: urlPresent,
+    OTP_PROVIDER_KEY: keyPresent,
+    otpProviderUrlPresent: urlPresent,
+    otpProviderKeyPresent: keyPresent,
+  };
 }
 
 /**
@@ -57,8 +89,9 @@ export function otpProviderConfigured(): boolean {
  * printed, logged or put in the response — only a success flag comes back.
  */
 async function sendThroughProvider(mobile: string, code: string): Promise<{ ok: boolean; error?: string }> {
-  const url = serverEnv("OTP_PROVIDER_URL");
-  const key = serverEnv("OTP_PROVIDER_KEY");
+  const url = readOtpEnv("OTP_PROVIDER_URL");
+  const key = readOtpEnv("OTP_PROVIDER_KEY");
+  const hasProviderEnv = Boolean(url && key);
   if (!url || !key) {
     return { ok: false, error: "OTP service not configured." };
   }
@@ -75,6 +108,17 @@ async function sendThroughProvider(mobile: string, code: string): Promise<{ ok: 
         message: `${code} is your Motor Wallah verification code. It expires in 5 minutes. Never share it.`,
       }),
     });
+    const responseText = await response.text().catch(() => "");
+    let providerError = responseText;
+    try {
+      const parsed = JSON.parse(responseText) as { message?: string; error?: string; return_message?: string };
+      providerError = parsed.message ?? parsed.error ?? parsed.return_message ?? responseText;
+    } catch {
+      // The provider may return plain text; keep it as the logged message.
+    }
+    if (hasProviderEnv) {
+      console.log("Fast2SMS response:", response.status, providerError);
+    }
     if (!response.ok) {
       return { ok: false, error: "The SMS provider rejected the message. Try again shortly." };
     }
