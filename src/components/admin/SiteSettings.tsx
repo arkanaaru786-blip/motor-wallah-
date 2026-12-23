@@ -22,6 +22,7 @@ import {
   saveFinanceBankSettings,
   type FinanceBankSettings,
 } from "@/lib/finance-settings";
+import { loadWorkshopSettings, saveWorkshopSettings } from "@/lib/workshop-settings";
 
 /**
  * Site Settings.
@@ -100,6 +101,17 @@ export function SiteSettingsPanel({ session }: { session: AdminSession }) {
   const [bankFlash, setBankFlash] = useState<string | null>(null);
   const [bankError, setBankError] = useState<string | null>(null);
 
+  // Workshop pickup policy (deadline, grace period, late pickup penalty).
+  const [pickupDraft, setPickupDraft] = useState({
+    pickupHours: "48",
+    graceHours: "24",
+    penaltyPerDay: "200",
+  });
+  const [pickupLoaded, setPickupLoaded] = useState(false);
+  const [pickupSaving, setPickupSaving] = useState(false);
+  const [pickupFlash, setPickupFlash] = useState<string | null>(null);
+  const [pickupError, setPickupError] = useState<string | null>(null);
+
   const [staff, setStaff] = useState<StaffState | null>(null);
   const [staffChecked, setStaffChecked] = useState(false);
   const [email, setEmail] = useState("");
@@ -127,6 +139,23 @@ export function SiteSettingsPanel({ session }: { session: AdminSession }) {
       if (!alive) return;
       setBankDraft(saved);
       setBankLoaded(true);
+    })();
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
+    void (async () => {
+      const saved = await loadWorkshopSettings();
+      if (!alive) return;
+      setPickupDraft({
+        pickupHours: String(saved.pickupHours),
+        graceHours: String(saved.graceHours),
+        penaltyPerDay: String(saved.penaltyPerDay),
+      });
+      setPickupLoaded(true);
     })();
     return () => {
       alive = false;
@@ -210,6 +239,38 @@ export function SiteSettingsPanel({ session }: { session: AdminSession }) {
     }
     setBankFlash(
       "Saved. Finance leads will now forward to this bank by email, WhatsApp or the bank API.",
+    );
+  }
+
+  async function handlePickupSave() {
+    setPickupFlash(null);
+    setPickupError(null);
+    const pickupHours = Number(pickupDraft.pickupHours);
+    const graceHours = Number(pickupDraft.graceHours);
+    const penaltyPerDay = Number(pickupDraft.penaltyPerDay);
+    if (!Number.isFinite(pickupHours) || pickupHours < 1 || pickupHours > 720) {
+      setPickupError("Pickup deadline must be a whole number of hours between 1 and 720.");
+      return;
+    }
+    if (!Number.isFinite(graceHours) || graceHours < 0 || graceHours > 720) {
+      setPickupError("Grace period must be between 0 and 720 hours.");
+      return;
+    }
+    if (!Number.isFinite(penaltyPerDay) || penaltyPerDay < 0) {
+      setPickupError("Penalty per day must be zero or more rupees.");
+      return;
+    }
+    setPickupSaving(true);
+    const result = await saveWorkshopSettings({ pickupHours, graceHours, penaltyPerDay });
+    setPickupSaving(false);
+    if (!result.ok) {
+      setPickupError(result.error ?? "Could not save the workshop pickup policy.");
+      return;
+    }
+    setPickupFlash(
+      `Saved. Pickup deadline ${Math.round(pickupHours)} hours, grace ${Math.round(
+        graceHours,
+      )} hours, penalty ₹${Math.round(penaltyPerDay)} per day.`,
     );
   }
 
@@ -555,6 +616,112 @@ export function SiteSettingsPanel({ session }: { session: AdminSession }) {
             >
               {bankSaving ? <Loader2 size={15} /> : <Save size={15} />}
               {bankSaving ? "Saving…" : "Save bank settings"}
+            </button>
+            {!signedIn ? (
+              <span className="mw-admin-hint">
+                Sign in with a staff account below to save these settings.
+              </span>
+            ) : null}
+          </div>
+        </div>
+      </section>
+
+      <section
+        className="mw-admin-panel"
+        aria-labelledby="settings-workshop-title"
+        data-testid="settings-workshop-policy"
+      >
+        <header className="mw-admin-panel-head">
+          <div>
+            <p className="mw-admin-eyebrow">Workshop pickup policy</p>
+            <h2 id="settings-workshop-title">
+              <ShieldCheck size={16} /> Pickup deadline, grace period &amp; late penalty
+            </h2>
+          </div>
+          <span className="mw-admin-chip">{pickupLoaded ? "Loaded" : "Loading…"}</span>
+        </header>
+
+        {pickupFlash ? (
+          <p className="mw-admin-flash" role="status" data-testid="settings-workshop-flash">
+            <CheckCircle2 size={15} /> {pickupFlash}
+          </p>
+        ) : null}
+        {pickupError ? (
+          <p className="mw-admin-error" role="alert" data-testid="settings-workshop-error">
+            {pickupError}
+          </p>
+        ) : null}
+
+        <p className="mw-admin-hint">
+          When a workshop marks Work Completed, the customer gets the pickup deadline below. A
+          grace period of 1 extra day has no penalty. After the grace period, the daily penalty is
+          added to the final bill at pickup. Admin can waive any penalty in Payouts → Pickup
+          Penalties.
+        </p>
+
+        <div className="mw-admin-form">
+          <div className="mw-admin-formgrid">
+            <label className="mw-admin-field">
+              <span>Pickup deadline (hours)</span>
+              <input
+                className="mw-admin-input"
+                inputMode="numeric"
+                value={pickupDraft.pickupHours}
+                onChange={(event) =>
+                  setPickupDraft((current) => ({ ...current, pickupHours: event.target.value }))
+                }
+                placeholder="48"
+                data-testid="settings-workshop-pickup-hours"
+              />
+              <small className="mw-admin-hint">Default 48 hours after Work Completed.</small>
+            </label>
+
+            <label className="mw-admin-field">
+              <span>Grace period (hours)</span>
+              <input
+                className="mw-admin-input"
+                inputMode="numeric"
+                value={pickupDraft.graceHours}
+                onChange={(event) =>
+                  setPickupDraft((current) => ({ ...current, graceHours: event.target.value }))
+                }
+                placeholder="24"
+                data-testid="settings-workshop-grace-hours"
+              />
+              <small className="mw-admin-hint">
+                Extra penalty-free time. Default 24 hours (1 day), so penalty starts after 72
+                hours total.
+              </small>
+            </label>
+
+            <label className="mw-admin-field">
+              <span>Penalty per day (₹)</span>
+              <input
+                className="mw-admin-input"
+                inputMode="numeric"
+                value={pickupDraft.penaltyPerDay}
+                onChange={(event) =>
+                  setPickupDraft((current) => ({ ...current, penaltyPerDay: event.target.value }))
+                }
+                placeholder="200"
+                data-testid="settings-workshop-penalty-per-day"
+              />
+              <small className="mw-admin-hint">
+                Added to the final bill for each day the vehicle stays after the grace period.
+              </small>
+            </label>
+          </div>
+
+          <div className="mw-admin-inline">
+            <button
+              type="button"
+              className="mw-admin-primary"
+              onClick={() => void handlePickupSave()}
+              disabled={pickupSaving || !signedIn || !pickupLoaded}
+              data-testid="settings-workshop-save"
+            >
+              {pickupSaving ? <Loader2 size={15} /> : <Save size={15} />}
+              {pickupSaving ? "Saving…" : "Save pickup policy"}
             </button>
             {!signedIn ? (
               <span className="mw-admin-hint">

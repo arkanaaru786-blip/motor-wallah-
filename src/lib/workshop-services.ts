@@ -299,6 +299,8 @@ export type WorkshopProfile = {
   approvalStatus: ApprovalStatus;
   areaSqft: number;
   parkingCapacity: number;
+  /** Duty ON (default) receives new enquiries; OFF stops them. */
+  dutyOn?: boolean | undefined;
   /** Page 2: one vehicle category chosen on the onboarding form. */
   vehicleCategory?: string | undefined;
   /** Page 3: trades chosen for the vehicle (multi-select). */
@@ -359,6 +361,8 @@ export function listWorkshopProfiles(): WorkshopProfile[] {
       rejectionReason: typeof row.rejectionReason === "string" ? row.rejectionReason : "",
       areaSqft: typeof row.areaSqft === "number" ? row.areaSqft : 0,
       parkingCapacity: typeof row.parkingCapacity === "number" ? row.parkingCapacity : 0,
+      // Duty is ON by default for every workshop, including older records.
+      dutyOn: row.dutyOn !== false,
       skills: Array.isArray(row.skills) ? row.skills : [],
       vehicleCategories: Array.isArray(row.vehicleCategories) ? row.vehicleCategories : [],
       serviceTypes: Array.isArray(row.serviceTypes) ? row.serviceTypes : [],
@@ -433,6 +437,7 @@ export function saveWorkshopProfile(input: WorkshopProfile): { ok: true } | { ok
     city: input.city.trim().slice(0, 80),
     areaSqft,
     parkingCapacity,
+    dutyOn: existing ? existing.dutyOn !== false : input.dutyOn !== false,
     // A brand-new registration starts pending; an existing approval is preserved.
     approvalStatus: existing ? existing.approvalStatus : (input.approvalStatus ?? "pending"),
     verificationStatus: existing ? existing.verificationStatus : (input.verificationStatus ?? "pending"),
@@ -450,6 +455,29 @@ export function saveWorkshopProfile(input: WorkshopProfile): { ok: true } | { ok
   }
   return { ok: true };
 }
+
+/** Duty ON/OFF toggle for the workshop portal. Saved on the workshop record. */
+export function setWorkshopDuty(
+  partnerId: string,
+  dutyOn: boolean,
+): { ok: true } | { ok: false; error: string } {
+  const rows = listWorkshopProfiles();
+  const profile = rows.find((row) => row.partnerId === partnerId);
+  if (!profile) return { ok: false, error: "That workshop profile does not exist." };
+  const next = rows.map((row) =>
+    row.partnerId === partnerId
+      ? { ...row, dutyOn: Boolean(dutyOn), updatedAt: new Date().toISOString() }
+      : row,
+  );
+  if (!replicaWrite(PROFILES_KEY, next)) {
+    return { ok: false, error: "Storage is blocked, so the duty status was not saved." };
+  }
+  return { ok: true };
+}
+
+/** True when the workshop can receive new enquiries (duty defaults ON). */
+export const isWorkshopDutyOn = (profile: WorkshopProfile | null): boolean =>
+  !profile || profile.dutyOn !== false;
 
 export function setVerificationStatus(
   partnerId: string,

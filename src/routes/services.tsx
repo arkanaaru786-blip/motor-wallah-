@@ -619,18 +619,14 @@ function Page() {
     });
     clearFormStart("services_form");
 
-    const routedWorkshop = created.enquiry.routing?.currentPartnerId
-      ? created.enquiry.routing.currentWorkshopName
-      : null;
-    const routingNote = routedWorkshop
-      ? `Lead routed to ${routedWorkshop}.`
-      : city
-        ? cityMatchedWorkshops.length === 0 && nearbyOptIn
-          ? "No workshop available nearby."
-          : cityMatchedWorkshops.length === 0
-            ? `No workshop available in ${city} yet.`
-            : undefined
-        : undefined;
+    const routing = created.enquiry.routing;
+    const matchCount = routing?.offeredTo.length ?? 0;
+    const routingNote =
+      routing?.exhausted || matchCount === 0
+        ? (created.enquiry.matchNote ?? "No workshop available. Try again or change city.")
+        : `${matchCount} matching workshop${matchCount === 1 ? "" : "s"} near you received this enquiry at the same time. First workshop to accept within 15 minutes gets the job.${
+            created.enquiry.matchNote ? ` ${created.enquiry.matchNote}` : ""
+          }`;
 
     setSubmission({
       categoryLabel: activeCategory.label,

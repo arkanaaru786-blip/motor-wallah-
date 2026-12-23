@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  Bell,
   CheckCircle2,
   ClipboardList,
   Clock,
@@ -35,11 +36,13 @@ import {
 } from "@/lib/partner-data";
 import type { PartnerSession } from "@/lib/partner-session";
 import {
+  isEnquiryOfferedTo,
   sweepLeadRouting,
   WORKSHOP_STATUS_LABEL,
+  workshopCapacityState,
   workshopEnquiries,
 } from "@/lib/workshop-enquiries";
-import { workshopProfile } from "@/lib/workshop-services";
+import { setWorkshopDuty, workshopProfile } from "@/lib/workshop-services";
 
 const JOB_CHIP: Record<JobStatus, string> = {
   Pending: "is-pending",
@@ -72,6 +75,8 @@ export function WorkshopPortal({ session }: { session: PartnerSession }) {
   const [query, setQuery] = useState("");
   const [flash, setFlash] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [dutyVersion, setDutyVersion] = useState(0);
+  const seenOffers = useRef<Set<string> | null>(null);
 
   // Keep the overview fresh so new routed requests and expired timers show up.
   useEffect(() => {
@@ -79,6 +84,17 @@ export function WorkshopPortal({ session }: { session: PartnerSession }) {
       if (sweepLeadRouting()) setEnquiryVersion((value) => value + 1);
     }, 5000);
     return () => window.clearInterval(timer);
+  }, []);
+
+  // Ask once for browser notification permission (Part 4).
+  useEffect(() => {
+    try {
+      if (typeof Notification !== "undefined" && Notification.permission === "default") {
+        void Notification.requestPermission();
+      }
+    } catch {
+      // Notification API can be blocked in some embeds; the sound still plays.
+    }
   }, []);
 
   useEffect(() => {
@@ -100,10 +116,87 @@ export function WorkshopPortal({ session }: { session: PartnerSession }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [session.partnerId, enquiryVersion],
   );
-  const newEnquiries = enquiries.filter((enquiry) => enquiry.status === "New").length;
+  const profile = useMemo(
+    () => workshopProfile(session.partnerId),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [session.partnerId, dutyVersion, seeded],
+  );
+  const dutyOn = profile?.dutyOn !== false;
+  const offeredEnquiries = enquiries.filter((enquiry) =>
+    isEnquiryOfferedTo(enquiry, session.partnerId),
+  );
+  const newEnquiries = offeredEnquiries.length;
+  const capacity = useMemo(
+    () => workshopCapacityState(session.partnerId),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [session.partnerId, enquiryVersion, version],
+  );
   const tabs = TABS.map((item) =>
     item.id === "enquiries" ? { ...item, count: newEnquiries } : item,
   );
+
+  // Loud sound + browser notification when a new enquiry arrives (Part 4).
+  useEffect(() => {
+    const offeredIds = new Set(offeredEnquiries.map((enquiry) => enquiry.id));
+    if (seenOffers.current === null) {
+      seenOffers.current = offeredIds;
+      return;
+    }
+    const fresh = offeredEnquiries.filter((enquiry) => !seenOffers.current?.has(enquiry.id));
+    seenOffers.current = offeredIds;
+    if (fresh.length === 0) return;
+    try {
+      const AudioCtor =
+        window.AudioContext ??
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (AudioCtor) {
+        const ctx = new AudioCtor();
+        const now = ctx.currentTime;
+        for (let i = 0; i < 4; i += 1) {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = "square";
+          osc.frequency.value = i % 2 === 0 ? 880 : 1320;
+          gain.gain.setValueAtTime(0.0001, now + i * 0.22);
+          gain.gain.exponentialRampToValueAtTime(0.35, now + i * 0.22 + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.22 + 0.18);
+          osc.connect(gain).connect(ctx.destination);
+          osc.start(now + i * 0.22);
+          osc.stop(now + i * 0.22 + 0.2);
+        }
+        window.setTimeout(() => void ctx.close().catch(() => undefined), 1600);
+      }
+    } catch {
+      // Audio blocked until the user interacts — ignore.
+    }
+    try {
+      if (typeof Notification !== "undefined" && Notification.permission === "granted") {
+        new Notification("New Enquiry", {
+          body: `${fresh.length} new workshop enquiry waiting. Accept before another workshop takes it.`,
+          tag: `mw-enquiry-${fresh[0]?.id ?? "new"}`,
+        });
+      }
+    } catch {
+      // Notification can fail silently in preview frames.
+    }
+  }, [enquiries, offeredEnquiries]);
+
+  const toggleDuty = () => {
+    const next = !dutyOn;
+    const result = setWorkshopDuty(session.partnerId, next);
+    if (!result.ok) {
+      setError(result.error ?? "Duty status could not be saved.");
+      return;
+    }
+    setDutyVersion((value) => value + 1);
+    setEnquiryVersion((value) => value + 1);
+    setError(null);
+    setFlash(
+      next
+        ? "Duty ON. You will receive matching enquiries again."
+        : "Duty OFF. New enquiries will not be sent to your workshop.",
+    );
+  };
 
   const selected = jobs.find((job) => job.id === selectedId) ?? null;
   const open = jobs.filter((job) => job.status !== "Delivered");
@@ -151,6 +244,43 @@ export function WorkshopPortal({ session }: { session: PartnerSession }) {
 
   return (
     <PartnerShell session={session} tabs={tabs} active={tab} onTab={setTab}>
+      <section
+        className={`mw-duty-bar ${dutyOn ? "is-on" : "is-off"}`}
+        data-testid="workshop-duty-bar"
+      >
+        <div>
+          <button
+            type="button"
+            className={`mw-duty-toggle ${dutyOn ? "is-on" : "is-off"}`}
+            role="switch"
+            aria-checked={dutyOn}
+            onClick={toggleDuty}
+            data-testid="workshop-duty-toggle"
+          >
+            <span className="mw-duty-toggle-knob" aria-hidden="true" />
+            <strong>{dutyOn ? "Duty ON" : "Duty OFF"}</strong>
+          </button>
+          <span className="mw-duty-capacity" data-testid="workshop-capacity">
+            Active enquiries: {capacity.active} / {capacity.capacity}
+          </span>
+          {newEnquiries > 0 ? (
+            <span className="mw-new-badge" data-testid="workshop-new-badge">
+              <Bell size={13} /> New Enquiry · {newEnquiries}
+            </span>
+          ) : null}
+        </div>
+        {!dutyOn ? (
+          <p className="mw-duty-off-banner" role="status" data-testid="workshop-duty-off-banner">
+            You are currently OFF duty. Turn ON to receive enquiries.
+          </p>
+        ) : null}
+        {dutyOn && capacity.full ? (
+          <p className="mw-duty-full-note" role="status" data-testid="workshop-capacity-full">
+            Capacity full ({capacity.active} / {capacity.capacity}). Mark an active job Work Completed
+            to receive the next enquiry.
+          </p>
+        ) : null}
+      </section>
       {flash ? (
         <p className="mw-dealer-flash" role="status" data-testid="workshop-flash">
           <CheckCircle2 size={15} /> {flash}
@@ -165,7 +295,6 @@ export function WorkshopPortal({ session }: { session: PartnerSession }) {
       {tab === "overview" ? (
         <>
           {(() => {
-            const profile = workshopProfile(session.partnerId);
             const status = profile?.approvalStatus ?? "pending";
             if (status === "pending") {
               return (
@@ -195,8 +324,9 @@ export function WorkshopPortal({ session }: { session: PartnerSession }) {
                     <Inbox size={15} /> New requests
                   </h2>
                   <p>
-                    {newEnquiries} new request{newEnquiries === 1 ? "" : "s"} matched to your
-                    workshop. Accept within 15 minutes, or the request moves to the next workshop.
+                    {newEnquiries} new request{newEnquiries === 1 ? "" : "s"} sent to your
+                    workshop and other matching workshops. First workshop to accept wins within 15
+                    minutes.
                   </p>
                 </div>
                 <button

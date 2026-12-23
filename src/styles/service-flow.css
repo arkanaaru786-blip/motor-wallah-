@@ -1518,3 +1518,120 @@
   background: var(--background);
   color: var(--foreground);
 }
+
+/* ---------------- Workshop upgrade: duty, capacity, tracking, pickup */
+.mw-duty-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 18px;
+  padding: 12px 16px;
+  margin-bottom: 14px;
+  border: 1px solid #d7dee8;
+  border-radius: 12px;
+  background: #f7fafc;
+}
+.mw-duty-bar.is-off { border-color: #f3b8b8; background: #fff5f5; }
+.mw-duty-bar > div { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+.mw-duty-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  cursor: pointer;
+  font: inherit;
+  background: #e6f7ee;
+  color: #0f6b3c;
+}
+.mw-duty-toggle.is-off { background: #fde8e8; color: #a81f1f; }
+.mw-duty-toggle-knob {
+  width: 34px;
+  height: 18px;
+  border-radius: 999px;
+  background: #17a35a;
+  position: relative;
+  transition: background 0.15s ease;
+}
+.mw-duty-toggle-knob::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 18px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+  transition: left 0.15s ease;
+}
+.mw-duty-toggle.is-off .mw-duty-toggle-knob { background: #c53030; }
+.mw-duty-toggle.is-off .mw-duty-toggle-knob::after { left: 2px; }
+.mw-duty-capacity { font-size: 0.85rem; font-weight: 600; color: #2b3a4a; }
+.mw-duty-off-banner { margin: 0; font-weight: 700; color: #a81f1f; }
+.mw-duty-full-note { margin: 0; font-weight: 600; color: #8a5a00; }
+.mw-new-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #ff4d4f;
+  color: #fff;
+  font-size: 0.78rem;
+  font-weight: 700;
+  animation: mw-pulse 1.2s ease-in-out infinite;
+}
+@keyframes mw-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(255, 77, 79, 0.55); }
+  50% { box-shadow: 0 0 0 7px rgba(255, 77, 79, 0); }
+}
+.mw-enq-taken-note { font-size: 0.8rem; font-weight: 600; color: #a81f1f; }
+.mw-live-track {
+  margin: 14px 0;
+  padding: 14px 16px;
+  border: 1px solid #c9d7ea;
+  border-radius: 12px;
+  background: #f4f8ff;
+}
+.mw-live-track-head { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; }
+.mw-live-track-head h3 { margin: 3px 0 0; display: flex; align-items: center; gap: 6px; font-size: 1rem; }
+.mw-live-track-status {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #1d4ed8;
+  color: #fff;
+  font-size: 0.78rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.mw-live-track-location { margin: 8px 0; display: flex; align-items: center; gap: 6px; font-size: 0.86rem; }
+.mw-live-track-actions, .mw-trk-live-actions, .mw-trk-enquiry-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.mw-enq-workdone { margin: 12px 0; }
+.mw-trk-live {
+  margin: 12px 0;
+  padding: 12px 14px;
+  border: 1px solid #c9d7ea;
+  border-radius: 12px;
+  background: #f4f8ff;
+}
+.mw-trk-live-head { display: flex; justify-content: space-between; gap: 10px; margin-bottom: 8px; font-size: 0.9rem; }
+.mw-trk-live-head span { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; }
+.mw-trk-call.is-active { background: #1d4ed8; color: #fff; border-color: #1d4ed8; }
+.mw-trk-pickup-notice {
+  display: flex;
+  gap: 10px;
+  margin: 12px 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid #f0c36d;
+  background: #fff9ec;
+}
+.mw-trk-pickup-notice.is-penalty { border-color: #e58a8a; background: #fff1f1; }
+.mw-trk-pickup-notice strong { display: block; margin-bottom: 2px; }
+.mw-trk-pickup-notice p { margin: 0 0 4px; }
+.mw-dealer-chip.is-overdue { background: #fde8e8; color: #a81f1f; }

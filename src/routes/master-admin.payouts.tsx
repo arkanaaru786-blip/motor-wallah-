@@ -3,6 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import {
   BadgeIndianRupee,
   CheckCircle2,
+  Clock,
   HandCoins,
   Landmark,
   Loader2,
@@ -12,6 +13,7 @@ import {
 
 import { AccessDenied } from "@/components/admin/AccessDenied";
 import { FinanceApplicationsPanel } from "@/components/admin/FinanceApplicationsPanel";
+import { WorkshopPenaltiesPanel } from "@/components/admin/WorkshopPenaltiesPanel";
 import { useAdminSession } from "@/lib/admin-auth";
 import { actorFromSession, isSuperAdmin } from "@/lib/admin-rbac";
 import { departmentSummaries, markPayoutPaid, payoutRows, type PayoutRow } from "@/lib/payouts";
@@ -42,6 +44,7 @@ const TABS = [
   { id: "partners", label: "Partner payouts", icon: HandCoins },
   { id: "finance", label: "Finance Commission", icon: Landmark },
   { id: "insurance", label: "Insurance Commission", icon: ShieldCheck },
+  { id: "penalties", label: "Pickup Penalties", icon: Clock },
 ] as const;
 
 type TabId = (typeof TABS)[number]["id"];
@@ -342,6 +345,9 @@ function PayoutsRoute() {
 
       {tab === "finance" ? commissionTab("finance_enquiry") : null}
       {tab === "insurance" ? commissionTab("insurance_enquiry") : null}
+      {tab === "penalties" ? (
+        <WorkshopPenaltiesPanel onError={(m) => setError(m || null)} onFlash={setFlash} />
+      ) : null}
 
       {tab === "partners" ? (
         <>

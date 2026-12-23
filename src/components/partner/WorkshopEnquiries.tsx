@@ -11,6 +11,8 @@ import {
   Loader2,
   LockKeyhole,
   MapPin,
+  MessageCircle,
+  Navigation,
   Package,
   PackageCheck,
   Phone,
@@ -58,6 +60,10 @@ import {
   markLineRepaired,
   markLineReplaced,
   markReadyForDelivery,
+  markWorkCompleted,
+  pickupPenaltyState,
+  setEnquiryTrackingStatus,
+  isEnquiryOfferedTo,
   MW_AUTO_PARTS,
   paymentSplit,
   reRequestExtraPart,
@@ -326,10 +332,11 @@ export function WorkshopEnquiries({
               data-testid={`enquiry-card-${enquiry.id}`}
             >
               {(() => {
-                const offered =
-                  enquiry.status === "New" &&
-                  enquiry.partnerId === null &&
-                  enquiry.routing?.currentPartnerId === session.partnerId;
+                const offered = isEnquiryOfferedTo(enquiry, session.partnerId, now);
+                const takenByOther =
+                  enquiry.partnerId !== null &&
+                  enquiry.partnerId !== session.partnerId &&
+                  Boolean(enquiry.routing?.offeredTo.includes(session.partnerId));
                 const remaining = leadOfferRemainingMs(enquiry, now);
                 return (
                   <div className="mw-enq-card-head">
@@ -396,9 +403,17 @@ export function WorkshopEnquiries({
                 >
                   <Phone size={13} /> Call customer
                 </a>
-                {enquiry.status === "New" &&
-                enquiry.partnerId === null &&
-                enquiry.routing?.currentPartnerId === session.partnerId ? (
+                {enquiry.partnerId !== null &&
+                enquiry.partnerId !== session.partnerId &&
+                Boolean(enquiry.routing?.offeredTo.includes(session.partnerId)) ? (
+                  <span
+                    className="mw-enq-taken-note"
+                    data-testid={`enquiry-taken-${enquiry.id}`}
+                  >
+                    Enquiry already taken by another workshop.
+                  </span>
+                ) : null}
+                {isEnquiryOfferedTo(enquiry, session.partnerId, now) ? (
                   <>
                     <button
                       type="button"
@@ -428,7 +443,7 @@ export function WorkshopEnquiries({
                           return;
                         }
                         setSelectedId(null);
-                        changed("Rejected as busy. The job moved to the next eligible workshop.");
+                        changed("Rejected. This enquiry is removed from your queue.");
                       }}
                       data-testid={`enquiry-reject-busy-${enquiry.id}`}
                     >
@@ -637,6 +652,12 @@ function EnquiryDetail({
         <ExtrasPanel enquiry={enquiry} session={session} run={run} onDone={onDone} />
       ) : null}
 
+      {enquiry.partnerId === session.partnerId &&
+      enquiry.status !== "New" &&
+      enquiry.status !== "Cancelled" &&
+      enquiry.status !== "Rejected" ? (
+        <WorkshopTrackingCard enquiry={enquiry} session={session} run={run} />
+      ) : null}
       <DeliveryPanel enquiry={enquiry} session={session} run={run} onDone={onDone} />
 
       <div className="mw-enq-timeline">
@@ -1717,6 +1738,59 @@ function DeliveryPanel({
         </span>
       </div>
 
+      <div className="mw-enq-workdone" data-testid="enquiry-work-completed-panel">
+        {enquiry.workCompletedAt ? (
+          <p className="mw-enq-ready-notice" data-testid="enquiry-work-completed">
+            <CheckCircle2 size={15} /> Work Completed on{" "}
+            {new Date(enquiry.workCompletedAt).toLocaleString("en-IN", {
+              day: "2-digit",
+              month: "short",
+              hour: "2-digit",
+              minute: "2-digit",
+            })}
+            {enquiry.pickup
+              ? ` · pickup deadline ${new Date(enquiry.pickup.deadlineAt).toLocaleString("en-IN", {
+                  day: "2-digit",
+                  month: "short",
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })} · penalty ₹${enquiry.pickup.penaltyPerDay}/day after grace`
+              : ""}
+            {(() => {
+              const state = pickupPenaltyState(enquiry);
+              return state.active ? ` · ${state.notice ?? ""}` : "";
+            })()}
+          </p>
+        ) : (
+          <div className="mw-enq-delivery-action">
+            <div>
+              <strong>Work completed in the workshop?</strong>
+              <span>
+                Mark Work Completed to free a workshop slot for the next enquiry and start the
+                customer pickup deadline. This does not require the final 20% payment or pickup.
+              </span>
+            </div>
+            <button
+              type="button"
+              className="mw-dealer-btn is-primary"
+              onClick={() => {
+                const result = markWorkCompleted(session.partnerId, enquiry.id);
+                if (!result.ok) {
+                  run(result, "");
+                  return;
+                }
+                onDone(
+                  "Work Completed marked. The customer pickup deadline has started and a workshop slot is now free.",
+                );
+              }}
+              data-testid="enquiry-mark-work-completed"
+            >
+              <CheckCircle2 size={15} /> Work Completed
+            </button>
+          </div>
+        )}
+      </div>
+
       {(() => {
         const bill = finalBill(enquiry);
         return (
@@ -1726,6 +1800,12 @@ function DeliveryPanel({
                 <dt>Parts</dt>
                 <dd data-testid="enquiry-bill-parts">{rupees(bill.summary.parts)}</dd>
               </div>
+              {bill.summary.pickupPenalty > 0 ? (
+                <div>
+                  <dt>Late pickup penalty</dt>
+                  <dd data-testid="enquiry-bill-penalty">{rupees(bill.summary.pickupPenalty)}</dd>
+                </div>
+              ) : null}
               <div>
                 <dt>Labour</dt>
                 <dd data-testid="enquiry-bill-labour">{rupees(bill.summary.labour)}</dd>
@@ -1906,6 +1986,109 @@ function DeliveryPanel({
           )}
         </div>
       ) : null}
+    </div>
+  );
+}
+
+function WorkshopTrackingCard({
+  enquiry,
+  session,
+  run,
+}: {
+  enquiry: WorkshopEnquiry;
+  session: PartnerSession;
+  run: (result: EnquiryResult, message: string) => void;
+}) {
+  const profile = workshopProfile(session.partnerId);
+  const origin = encodeURIComponent(
+    [profile?.name ?? session.business, profile?.addressLine, profile?.city].filter(Boolean).join(", "),
+  );
+  const destination = encodeURIComponent(enquiry.location || enquiry.pincode || enquiry.city || "");
+  const directions = `https://www.google.com/maps/dir/?api=1&origin=${origin}&destination=${destination}`;
+  const status = enquiry.tracking?.status ?? null;
+  const chat = `https://wa.me/91${enquiry.mobile.replace(/\D/g, "").slice(-10)}?text=${encodeURIComponent(
+    `Hello ${enquiry.customerName}, regarding your ${enquiry.serviceType} for ${enquiry.vehicleNumber} (${enquiry.trackingId}).`,
+  )}`;
+  const setStatus = (next: "Customer Coming" | "Workshop Picking Up" | "Vehicle Received") => {
+    const result = setEnquiryTrackingStatus({
+      enquiryId: enquiry.id,
+      status: next,
+      by: "workshop",
+      partnerId: session.partnerId,
+    });
+    run(
+      result,
+      result.ok ? `Live tracking updated: ${next}. The customer sees this at once.` : "",
+    );
+  };
+  return (
+    <div className="mw-live-track" data-testid={`workshop-live-tracking-${enquiry.id}`}>
+      <div className="mw-live-track-head">
+        <div>
+          <span className="mw-enq-section-kicker">Live tracking</span>
+          <h3>
+            <Navigation size={15} /> {enquiry.customerName} · {enquiry.vehicleNumber}
+          </h3>
+        </div>
+        <span className="mw-live-track-status" data-testid="workshop-tracking-status">
+          {status ?? "Not updated yet"}
+        </span>
+      </div>
+      <p className="mw-live-track-location">
+        <MapPin size={14} /> {enquiry.location || 
+          [enquiry.pincode, enquiry.city].filter(Boolean).join(" · ") || "Location not shared"}
+      </p>
+      <div className="mw-live-track-actions">
+        <a
+          href={directions}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="mw-dealer-btn is-small"
+          data-testid="workshop-tracking-directions"
+        >
+          <Navigation size={13} /> Directions (workshop → customer)
+        </a>
+        <button
+          type="button"
+          className={`mw-dealer-btn is-small ${status === "Customer Coming" ? "is-primary" : ""}`}
+          onClick={() => setStatus("Customer Coming")}
+          data-testid="workshop-tracking-customer-coming"
+        >
+          Customer Coming
+        </button>
+        <button
+          type="button"
+          className={`mw-dealer-btn is-small ${status === "Workshop Picking Up" ? "is-primary" : ""}`}
+          onClick={() => setStatus("Workshop Picking Up")}
+          data-testid="workshop-tracking-picking-up"
+        >
+          Workshop Picking Up
+        </button>
+        <button
+          type="button"
+          className={`mw-dealer-btn is-small ${status === "Vehicle Received" ? "is-primary" : ""}`}
+          onClick={() => setStatus("Vehicle Received")}
+          data-testid="workshop-tracking-received"
+        >
+          Vehicle Received
+        </button>
+        <a
+          href={`tel:${enquiry.mobile}`}
+          className="mw-dealer-btn is-small"
+          data-testid="workshop-tracking-call"
+        >
+          <Phone size={13} /> Call
+        </a>
+        <a
+          href={chat}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="mw-dealer-btn is-small"
+          data-testid="workshop-tracking-chat"
+        >
+          <MessageCircle size={13} /> Chat
+        </a>
+      </div>
     </div>
   );
 }

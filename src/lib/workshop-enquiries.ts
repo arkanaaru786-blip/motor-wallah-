@@ -15,12 +15,13 @@
 import { replicaRead, replicaWrite } from "@/lib/cloud-store";
 import { ensureWorkshopPartsOrder, partsOrderForEnquiry } from "@/lib/partner-data";
 import { newTrackingId } from "@/lib/service-tracking";
-import { eligibleWorkshopsForJob } from "@/lib/workshop-services";
 import {
-  MAX_NEARBY_KM,
-  distanceFromPrefs,
-  sameCity,
-} from "@/lib/location-prefs";
+  eligibleWorkshopsForJob,
+  isWorkshopDutyOn,
+  workshopProfile,
+} from "@/lib/workshop-services";
+import { MAX_NEARBY_KM, distanceFromPrefs, sameCity } from "@/lib/location-prefs";
+import { getWorkshopSettings } from "@/lib/workshop-settings";
 import type { PaymentLink } from "@/lib/razorpay-checkout";
 
 const KEY = "mw_workshop_enquiries_v1";
@@ -299,9 +300,43 @@ export type LeadRouting = {
   currentWorkshopName: string | null;
   offeredAt: string | null;
   expiresAt: string | null;
+  /** Every workshop that received this enquiry in the 15-minute window. */
   offeredTo: string[];
   declinedBy: string[];
   exhausted: boolean;
+  /** Nearby radius used for the broadcast (5 km first, then 10 km). */
+  radiusKm?: number | null;
+  radiusNote?: string | null;
+};
+
+export type TrackingStatus = "Customer Coming" | "Workshop Picking Up" | "Vehicle Received";
+
+export const TRACKING_STATUSES: TrackingStatus[] = [
+  "Customer Coming",
+  "Workshop Picking Up",
+  "Vehicle Received",
+];
+
+export type EnquiryTracking = {
+  status: TrackingStatus | null;
+  updatedAt: string | null;
+  updatedBy: "customer" | "workshop" | null;
+};
+
+export type PickupState = {
+  workCompletedAt: string;
+  /** Pickup deadline (default 48 hours after Work Completed). */
+  deadlineAt: string;
+  /** Deadline plus the penalty-free grace period (default 72 hours total). */
+  graceEndsAt: string;
+  pickupHours: number;
+  graceHours: number;
+  penaltyPerDay: number;
+  pickedUpAt: string | null;
+  penaltyDays: number;
+  penaltyCharged: number;
+  penaltyWaived: boolean;
+  penaltyWaivedAt: string | null;
 };
 
 export type EnquiryDelivery = {
@@ -452,8 +487,17 @@ export type WorkshopEnquiry = {
   /** Estimated total shown to the customer at booking (₹). */
   quotedTotal?: number | null;
   status: EnquiryStatus;
-  /** Auto-routing state: which workshop holds the 15-minute offer. */
+  /** Auto-routing state: the 15-minute first-accept-wins broadcast window. */
   routing: LeadRouting | null;
+  /** Live tracking status after a workshop accepts (Part 6). */
+  tracking?: EnquiryTracking | undefined;
+  /** Set when the workshop marks the work completed; frees capacity. */
+  workCompletedAt?: string | null | undefined;
+  /** Pickup deadline and late pickup penalty (Part 8). */
+  pickup?: PickupState | null | undefined;
+  /** Radius used when matching workshops (5 or 10 km) and any note. */
+  matchRadiusKm?: number | null | undefined;
+  matchNote?: string | null | undefined;
   assignment: EnquiryAssignment | null;
   vehicleReceivedAt: string | null;
   handover: EnquiryHandover;
@@ -534,6 +578,8 @@ function normaliseRouting(raw: unknown): LeadRouting | null {
     offeredTo: Array.from(new Set(strings(item.offeredTo))),
     declinedBy: Array.from(new Set(strings(item.declinedBy))),
     exhausted: Boolean(item.exhausted),
+    radiusKm: typeof item.radiusKm === "number" ? item.radiusKm : null,
+    radiusNote: typeof item.radiusNote === "string" ? item.radiusNote : null,
   };
 }
 
@@ -553,6 +599,22 @@ function normaliseEnquiry(row: WorkshopEnquiry): WorkshopEnquiry {
     extraParts: Array.isArray(row.extraParts) ? row.extraParts : [],
     discountRequest: row.discountRequest ?? null,
     routing: normaliseRouting(row.routing),
+    tracking:
+      row.tracking && typeof row.tracking === "object"
+        ? {
+            status:
+              row.tracking.status && TRACKING_STATUSES.includes(row.tracking.status)
+                ? row.tracking.status
+                : null,
+            updatedAt: row.tracking.updatedAt ?? null,
+            updatedBy: row.tracking.updatedBy ?? null,
+          }
+        : { status: null, updatedAt: null, updatedBy: null },
+    workCompletedAt: typeof row.workCompletedAt === "string" ? row.workCompletedAt : null,
+    pickup:
+      row.pickup && typeof row.pickup === "object" ? (row.pickup as PickupState) : null,
+    matchRadiusKm: typeof row.matchRadiusKm === "number" ? row.matchRadiusKm : null,
+    matchNote: typeof row.matchNote === "string" ? row.matchNote : null,
     // Jobs paid before the 80/20 split: treat the old full amount as the advance.
     payment:
       row.payment?.status === "Paid" && (row.payment.advanceAmount ?? null) === null
@@ -593,9 +655,12 @@ export const workshopEnquiries = (partnerId: string): WorkshopEnquiry[] => {
   sweepLeadRouting();
   return readAll()
     .filter((row) => {
-      if (row.partnerId !== null) return row.partnerId === partnerId;
-      if (row.status !== "New") return true;
-      return row.routing ? row.routing.currentPartnerId === partnerId : true;
+      // Own jobs, plus every enquiry broadcast to this workshop (including ones
+      // another workshop accepted first, so the card can say it is taken).
+      if (row.partnerId === partnerId) return true;
+      if (row.routing?.offeredTo.includes(partnerId)) return true;
+      if (row.partnerId === null && row.status === "New" && !row.routing) return true;
+      return false;
     })
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 };
@@ -669,6 +734,132 @@ function locationScopedWorkshops(
     .map((entry) => entry.profile);
 }
 
+/** Capacity limit (Part 3): parking capacity = max active enquiries. */
+export function workshopCapacity(partnerId: string): number {
+  const profile = workshopProfile(partnerId);
+  const capacity = Math.round(Number(profile?.parkingCapacity ?? 0));
+  return capacity > 0 ? capacity : 1;
+}
+
+/** Active jobs count until the workshop marks the work completed. */
+export function activeEnquiryCount(rows: WorkshopEnquiry[], partnerId: string): number {
+  return rows.filter(
+    (row) =>
+      row.partnerId === partnerId &&
+      !row.workCompletedAt &&
+      row.status !== "Delivered" &&
+      row.status !== "Completed" &&
+      row.status !== "Cancelled" &&
+      row.status !== "Rejected",
+  ).length;
+}
+
+export function workshopCapacityState(partnerId: string): {
+  active: number;
+  capacity: number;
+  full: boolean;
+} {
+  const active = activeEnquiryCount(readAll(), partnerId);
+  const capacity = workshopCapacity(partnerId);
+  return { active, capacity, full: active >= capacity };
+}
+
+/** Approximate road distance in km from customer pincode/city to a workshop. */
+function workshopDistanceKm(
+  job: { city?: string | null | undefined; pincode?: string | null | undefined },
+  profile: { city: string; pincode: string },
+): number | null {
+  const jobPin = (job.pincode ?? "").replace(/\D/g, "");
+  const shopPin = (profile.pincode ?? "").replace(/\D/g, "");
+  if (jobPin.length >= 6 && shopPin.length >= 6) {
+    if (jobPin === shopPin) return 2;
+    if (jobPin.slice(0, 4) === shopPin.slice(0, 4)) return 4;
+    if (jobPin.slice(0, 3) === shopPin.slice(0, 3)) return 8;
+    // Same state / region but different district → beyond the 10 km radius.
+    if (jobPin.slice(0, 2) === shopPin.slice(0, 2)) return 12;
+    return 60;
+  }
+  if (sameCity(job.city, profile.city)) return 5;
+  const distance = distanceFromPrefs(profile, {
+    city: job.city ?? "",
+    pincode: jobPin,
+  });
+  return distance === null ? null : Math.abs(distance);
+}
+
+/**
+ * Rapido-style broadcast: every workshop matching vehicle category + trade +
+ * city radius + duty ON + free capacity receives the enquiry at the same time.
+ * Within 5 km first; if none, expand to 10 km with a note; otherwise none.
+ */
+function broadcastTargets(
+  job: RoutingJob,
+  rows: WorkshopEnquiry[],
+  excluded: Set<string>,
+  preferPartnerId?: string | null,
+): { targets: ReturnType<typeof eligibleWorkshopsForJob>; radiusKm: number | null; radiusNote: string | null } {
+  const eligible = eligibleWorkshopsForJob({
+    serviceType: job.serviceType,
+    category: job.category,
+    department: job.department ?? null,
+    fuel: job.fuel ?? null,
+  })
+    .filter((profile) => isWorkshopDutyOn(profile))
+    .filter((profile) => !excluded.has(profile.partnerId))
+    .filter(
+      (profile) => activeEnquiryCount(rows, profile.partnerId) < workshopCapacity(profile.partnerId),
+    );
+
+  const preferred = preferPartnerId
+    ? (eligible.find((profile) => profile.partnerId === preferPartnerId) ?? null)
+    : null;
+  const jobCity = (job.city ?? "").trim();
+  let chosen = eligible;
+  let radiusKm: number | null = null;
+  let radiusNote: string | null = null;
+
+  if (jobCity) {
+    const withDistance = eligible.map((profile) => ({
+      profile,
+      distance: workshopDistanceKm(job, profile),
+    }));
+    const sortNear = (
+      a: { profile: { level: number }; distance: number | null },
+      b: { profile: { level: number }; distance: number | null },
+    ) => (a.distance ?? 999) - (b.distance ?? 999) || b.profile.level - a.profile.level;
+    const within5 = withDistance
+      .filter((entry) => entry.distance !== null && entry.distance <= 5)
+      .sort(sortNear);
+    if (within5.length > 0) {
+      chosen = within5.map((entry) => entry.profile);
+      radiusKm = 5;
+    } else {
+      const within10 = withDistance
+        .filter((entry) => entry.distance !== null && entry.distance <= 10)
+        .sort(sortNear);
+      if (within10.length > 0) {
+        chosen = within10.map((entry) => entry.profile);
+        radiusKm = 10;
+        radiusNote = "No workshop within 5 km — expanded search to 10 km.";
+      } else {
+        chosen = [];
+        radiusKm = null;
+        radiusNote = "No workshop available nearby.";
+      }
+    }
+  }
+
+  if (preferred && !chosen.some((profile) => profile.partnerId === preferred.partnerId)) {
+    chosen = [preferred, ...chosen];
+    radiusKm = radiusKm ?? 5;
+    radiusNote = null;
+  } else if (preferred) {
+    chosen = [preferred, ...chosen.filter((p) => p.partnerId !== preferred.partnerId)];
+  }
+
+  return { targets: chosen, radiusKm, radiusNote };
+}
+
 function routeLead(
   job: RoutingJob,
   now: number,
@@ -676,37 +867,26 @@ function routeLead(
   declinePartnerId?: string | null,
   preferPartnerId?: string | null,
 ): LeadRouting {
-  const allEligible = eligibleWorkshopsForJob({
-    serviceType: job.serviceType,
-    category: job.category,
-    department: job.department ?? null,
-    fuel: job.fuel ?? null,
-  });
-  // A workshop explicitly booked from its profile page stays first, whatever
-  // the customer's city is — that is a manual choice.
-  const bookedPreferred = preferPartnerId
-    ? (allEligible.find((profile) => profile.partnerId === preferPartnerId) ?? null)
-    : null;
-  const eligible = bookedPreferred
-    ? allEligible.filter((profile) => profile.partnerId === bookedPreferred.partnerId)
-    : locationScopedWorkshops(allEligible, job);
+  const rows = readAll();
   const declined = new Set(previous?.declinedBy ?? []);
   if (declinePartnerId) declined.add(declinePartnerId);
-  const preferred = bookedPreferred;
-  const next =
-    (preferred && !declined.has(preferred.partnerId) ? preferred : null) ??
-    eligible.find((profile) => !declined.has(profile.partnerId)) ??
-    null;
-  const offeredTo = [...(previous?.offeredTo ?? [])];
-  if (next && !offeredTo.includes(next.partnerId)) offeredTo.push(next.partnerId);
+  const { targets, radiusKm, radiusNote } = broadcastTargets(
+    job,
+    rows,
+    declined,
+    preferPartnerId,
+  );
+  const offeredTo = targets.map((profile) => profile.partnerId);
   return {
-    currentPartnerId: next?.partnerId ?? null,
-    currentWorkshopName: next?.name ?? null,
-    offeredAt: next ? new Date(now).toISOString() : null,
-    expiresAt: next ? new Date(now + LEAD_OFFER_MS).toISOString() : null,
+    currentPartnerId: null,
+    currentWorkshopName: null,
+    offeredAt: new Date(now).toISOString(),
+    expiresAt: new Date(now + LEAD_OFFER_MS).toISOString(),
     offeredTo,
     declinedBy: [...declined],
-    exhausted: next === null,
+    exhausted: offeredTo.length === 0,
+    radiusKm,
+    radiusNote,
   };
 }
 
@@ -732,23 +912,39 @@ export function sweepLeadRouting(now = Date.now()): boolean {
     const routing = row.routing;
     if (!routing) {
       changed = true;
-      return { ...row, routing: routeLead(routingJob, now, null) };
+      const nextRouting = routeLead(routingJob, now, null);
+      return {
+        ...row,
+        routing: nextRouting,
+        matchRadiusKm: nextRouting.radiusKm ?? null,
+        matchNote: nextRouting.radiusNote ?? null,
+      };
     }
+    // Legacy sequential offer → convert to the broadcast window at once.
     if (routing.currentPartnerId) {
-      const expired = Boolean(routing.expiresAt && Date.parse(routing.expiresAt) <= now);
-      const stillEligible = locationScopedWorkshops(
-        eligibleWorkshopsForJob(routingJob),
-        routingJob,
-      ).some((profile) => profile.partnerId === routing.currentPartnerId);
-      if (expired || !stillEligible) {
-        changed = true;
-        return { ...row, routing: routeLead(routingJob, now, routing, routing.currentPartnerId) };
-      }
-      return row;
-    }
-    if (!routing.exhausted) {
       changed = true;
-      return { ...row, routing: routeLead(routingJob, now, routing) };
+      const nextRouting = routeLead(routingJob, now, routing, routing.currentPartnerId);
+      return {
+        ...row,
+        routing: nextRouting,
+        matchRadiusKm: nextRouting.radiusKm ?? null,
+        matchNote: nextRouting.radiusNote ?? null,
+      };
+    }
+    // 15-minute "first accept wins" window: no sequential fallback.
+    if (!routing.exhausted && routing.expiresAt && Date.parse(routing.expiresAt) <= now) {
+      changed = true;
+      return {
+        ...row,
+        routing: {
+          ...routing,
+          exhausted: true,
+          currentPartnerId: null,
+          currentWorkshopName: null,
+          offeredAt: null,
+          expiresAt: null,
+        },
+      };
     }
     return row;
   });
@@ -774,7 +970,22 @@ export function formatOfferCountdown(ms: number): string {
   return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
 }
 
-/** A workshop may accept only the offer it currently holds, before expiry. */
+/** True while this workshop holds an open offer in the 15-minute window. */
+export function isEnquiryOfferedTo(
+  enquiry: Pick<WorkshopEnquiry, "status" | "partnerId" | "routing">,
+  partnerId: string,
+  nowMs = Date.now(),
+): boolean {
+  if (enquiry.status !== "New" || enquiry.partnerId !== null) return false;
+  const routing = enquiry.routing;
+  if (!routing || routing.exhausted) return false;
+  if (!routing.offeredTo.includes(partnerId)) return false;
+  if (routing.declinedBy.includes(partnerId)) return false;
+  if (routing.expiresAt && Date.parse(routing.expiresAt) <= nowMs) return false;
+  return true;
+}
+
+/** A workshop may accept only an open broadcast offer, before expiry. */
 function offerError(
   enquiry: WorkshopEnquiry,
   partnerId: string,
@@ -783,18 +994,32 @@ function offerError(
   if (enquiry.partnerId !== null) {
     return enquiry.partnerId === partnerId
       ? null
-      : "Another workshop has already accepted this enquiry.";
+      : "Enquiry already taken by another workshop.";
   }
+  if (enquiry.status !== "New") return "This enquiry is no longer open.";
   const routing = enquiry.routing;
   if (!routing) return "This job is not offered to this workshop.";
-  if (routing.currentPartnerId !== partnerId) {
-    return routing.exhausted
-      ? "No workshop slot is open for this job."
-      : "This job is not offered to this workshop.";
-  }
   if (routing.expiresAt && Date.parse(routing.expiresAt) <= nowMs) {
     sweepLeadRouting(nowMs);
-    return "The 15-minute accept window has expired. The job moved to the next workshop.";
+    return "The 15-minute accept window has expired. No workshop accepted this job.";
+  }
+  if (routing.declinedBy.includes(partnerId)) return "You rejected this enquiry.";
+  if (!routing.offeredTo.includes(partnerId)) {
+    return routing.exhausted
+      ? "No workshop available nearby. Try again or change city."
+      : "This job is not offered to this workshop.";
+  }
+  if (routing.exhausted) {
+    return "No workshop available nearby. Try again or change city.";
+  }
+  const profile = workshopProfile(partnerId);
+  if (profile && !isWorkshopDutyOn(profile)) {
+    return "You are currently OFF duty. Turn ON to receive enquiries.";
+  }
+  const capacity = workshopCapacity(partnerId);
+  const active = activeEnquiryCount(readAll(), partnerId);
+  if (active >= capacity) {
+    return `Capacity full (${active} / ${capacity} active enquiries). Mark a job Work Completed to receive new enquiries.`;
   }
   return null;
 }
@@ -921,6 +1146,8 @@ export function createWorkshopEnquiry(input: NewEnquiryInput): CreateEnquiryResu
     null,
     input.partnerId ?? null,
   );
+  enquiry.matchRadiusKm = enquiry.routing.radiusKm ?? null;
+  enquiry.matchNote = enquiry.routing.radiusNote ?? null;
 
   if (!replicaWrite(KEY, [enquiry, ...rows])) {
     return { ok: false, error: "The enquiry could not be saved. Please try again." };
@@ -1028,7 +1255,7 @@ export function acceptRoutedJob({
   if (enquiry.status !== "New") {
     return enquiry.partnerId === partnerId
       ? { ok: true }
-      : { ok: false, error: "Another workshop has already accepted this enquiry." };
+      : { ok: false, error: "Enquiry already taken by another workshop." };
   }
   const problem = offerError(enquiry, partnerId, Date.now());
   if (problem) return { ok: false, error: problem };
@@ -1074,14 +1301,284 @@ export function rejectRoutedEnquiry(partnerId: string, enquiryId: string): Enqui
   if (enquiry.status !== "New" || enquiry.partnerId !== null) {
     return { ok: false, error: "This job is no longer waiting for your reply." };
   }
-  if (!enquiry.routing || enquiry.routing.currentPartnerId !== partnerId) {
+  const routing = enquiry.routing;
+  if (!routing || !routing.offeredTo.includes(partnerId)) {
     return { ok: false, error: "This job is not offered to this workshop." };
   }
-  const now = Date.now();
+  const now = new Date().toISOString();
+  const offeredTo = routing.offeredTo.filter((id) => id !== partnerId);
+  const declinedBy = Array.from(new Set([...routing.declinedBy, partnerId]));
   return replaceEnquiry(rows, {
     ...enquiry,
-    routing: routeLead(enquiry, now, enquiry.routing, partnerId),
-    updatedAt: new Date(now).toISOString(),
+    routing: {
+      ...routing,
+      offeredTo,
+      declinedBy,
+      exhausted: routing.exhausted || offeredTo.length === 0,
+    },
+    updatedAt: now,
+  });
+}
+
+/* ------------------------------------- parts 3, 6, 7, 8 — new actions */
+
+/** Workshop marks the work completed. Frees capacity and starts the pickup deadline. */
+export function markWorkCompleted(partnerId: string, enquiryId: string): EnquiryResult {
+  const rows = readAll();
+  const enquiry = rows.find((row) => row.id === enquiryId);
+  if (!enquiry || enquiry.partnerId !== partnerId) {
+    return { ok: false, error: "That enquiry is not assigned to this workshop." };
+  }
+  if (enquiry.workCompletedAt) {
+    return { ok: false, error: "The work is already marked as completed." };
+  }
+  if (
+    enquiry.payment.status !== "Paid" &&
+    enquiry.status !== "Ready for Delivery" &&
+    enquiry.status !== "Delivered" &&
+    enquiry.status !== "Completed"
+  ) {
+    return {
+      ok: false,
+      error: "Mark the work completed only after the 80% advance is paid and the vehicle is received.",
+    };
+  }
+  const settings = getWorkshopSettings();
+  const now = new Date();
+  const at = now.toISOString();
+  const deadlineAt = new Date(now.getTime() + settings.pickupHours * 3_600_000).toISOString();
+  const graceEndsAt = new Date(
+    now.getTime() + (settings.pickupHours + settings.graceHours) * 3_600_000,
+  ).toISOString();
+  const pickup: PickupState = {
+    workCompletedAt: at,
+    deadlineAt,
+    graceEndsAt,
+    pickupHours: settings.pickupHours,
+    graceHours: settings.graceHours,
+    penaltyPerDay: settings.penaltyPerDay,
+    pickedUpAt: null,
+    penaltyDays: 0,
+    penaltyCharged: 0,
+    penaltyWaived: false,
+    penaltyWaivedAt: null,
+  };
+  return replaceEnquiry(rows, {
+    ...enquiry,
+    workCompletedAt: at,
+    pickup,
+    updatedAt: at,
+  });
+}
+
+export type PickupPenaltyState = {
+  active: boolean;
+  phase: "ready" | "grace" | "penalty" | null;
+  notice: string | null;
+  penaltyDays: number;
+  penaltyAmount: number;
+  waived: boolean;
+  deadlineAt: string | null;
+  graceEndsAt: string | null;
+  penaltyPerDay: number;
+};
+
+/** Live state of the pickup deadline and late pickup penalty (Part 8). */
+export function pickupPenaltyState(
+  enquiry: Pick<WorkshopEnquiry, "pickup">,
+  now = Date.now(),
+): PickupPenaltyState {
+  const pickup = enquiry.pickup;
+  if (!pickup) {
+    return {
+      active: false,
+      phase: null,
+      notice: null,
+      penaltyDays: 0,
+      penaltyAmount: 0,
+      waived: false,
+      deadlineAt: null,
+      graceEndsAt: null,
+      penaltyPerDay: 0,
+    };
+  }
+  const waived = Boolean(pickup.penaltyWaived);
+  const graceEnds = Date.parse(pickup.graceEndsAt);
+  if (pickup.pickedUpAt) {
+    return {
+      active: false,
+      phase: null,
+      notice: null,
+      penaltyDays: pickup.penaltyDays,
+      penaltyAmount: waived ? 0 : Math.max(0, Math.round(pickup.penaltyCharged)),
+      waived,
+      deadlineAt: pickup.deadlineAt,
+      graceEndsAt: pickup.graceEndsAt,
+      penaltyPerDay: pickup.penaltyPerDay,
+    };
+  }
+  const graceActive = Number.isFinite(graceEnds) && now > graceEnds;
+  if (graceActive) {
+    const penaltyDays = Math.max(1, Math.ceil((now - graceEnds) / 86_400_000));
+    return {
+      active: true,
+      phase: "penalty",
+      notice: `Your vehicle is pending pickup. If not collected today, a penalty of ₹${pickup.penaltyPerDay} per day will apply.`,
+      penaltyDays,
+      penaltyAmount: waived ? 0 : penaltyDays * pickup.penaltyPerDay,
+      waived,
+      deadlineAt: pickup.deadlineAt,
+      graceEndsAt: pickup.graceEndsAt,
+      penaltyPerDay: pickup.penaltyPerDay,
+    };
+  }
+  const deadlinePassed = Number.isFinite(Date.parse(pickup.deadlineAt)) && now > Date.parse(pickup.deadlineAt);
+  return {
+    active: true,
+    phase: deadlinePassed ? "grace" : "ready",
+    notice: `Your vehicle is ready. Please pick up within ${pickup.pickupHours} hours.`,
+    penaltyDays: 0,
+    penaltyAmount: 0,
+    waived,
+    deadlineAt: pickup.deadlineAt,
+    graceEndsAt: pickup.graceEndsAt,
+    penaltyPerDay: pickup.penaltyPerDay,
+  };
+}
+
+/** Award points / waive the late pickup penalty. */
+export function waivePickupPenalty(enquiryId: string): EnquiryResult {
+  const rows = readAll();
+  const enquiry = rows.find((row) => row.id === enquiryId);
+  if (!enquiry) return { ok: false, error: "That enquiry could not be found." };
+  if (!enquiry.pickup) return { ok: false, error: "This job has no pickup deadline yet." };
+  const now = new Date().toISOString();
+  return replaceEnquiry(rows, {
+    ...enquiry,
+    pickup: { ...enquiry.pickup, penaltyWaived: true, penaltyWaivedAt: now },
+    updatedAt: now,
+  });
+}
+
+/** Update the live tracking status (Customer Coming / Workshop Picking Up / Vehicle Received). */
+export function setEnquiryTrackingStatus(input: {
+  enquiryId: string;
+  status: TrackingStatus;
+  by: "customer" | "workshop";
+  partnerId?: string;
+  mobile?: string;
+}): EnquiryResult {
+  if (!TRACKING_STATUSES.includes(input.status)) {
+    return { ok: false, error: "Choose a valid tracking status." };
+  }
+  const rows = readAll();
+  const enquiry = rows.find((row) => row.id === input.enquiryId);
+  if (!enquiry) return { ok: false, error: "That enquiry could not be found." };
+  if (!enquiry.partnerId) {
+    return { ok: false, error: "The workshop has not accepted this enquiry yet." };
+  }
+  if (input.by === "workshop" && enquiry.partnerId !== input.partnerId) {
+    return { ok: false, error: "That enquiry is not assigned to this workshop." };
+  }
+  if (
+    input.by === "customer" &&
+    enquiry.mobile.replace(/\s+/g, "") !== (input.mobile ?? "").replace(/\s+/g, "")
+  ) {
+    return { ok: false, error: "This booking could not be found." };
+  }
+  const now = new Date().toISOString();
+  return replaceEnquiry(rows, {
+    ...enquiry,
+    tracking: { status: input.status, updatedAt: now, updatedBy: input.by },
+    vehicleReceivedAt:
+      input.status === "Vehicle Received" ? (enquiry.vehicleReceivedAt ?? now) : enquiry.vehicleReceivedAt,
+    updatedAt: now,
+  });
+}
+
+function customerEnquiryRows(enquiryId: string, mobile: string) {
+  const rows = readAll();
+  const enquiry = rows.find(
+    (row) =>
+      row.id === enquiryId &&
+      row.mobile.replace(/\s+/g, "") === mobile.replace(/\s+/g, ""),
+  );
+  if (!enquiry) return { rows, enquiry: null as WorkshopEnquiry | null };
+  return { rows, enquiry };
+}
+
+/** Customer cancels the enquiry (allowed while not yet in progress). */
+export function cancelEnquiryByCustomer(enquiryId: string, mobile: string): EnquiryResult {
+  const { rows, enquiry } = customerEnquiryRows(enquiryId, mobile);
+  if (!enquiry) return { ok: false, error: "This booking could not be found." };
+  if (enquiry.status !== "New" && enquiry.status !== "Accepted") {
+    return {
+      ok: false,
+      error: "This job is already in progress and cannot be cancelled online. Call the workshop instead.",
+    };
+  }
+  const now = new Date().toISOString();
+  return replaceEnquiry(rows, {
+    ...enquiry,
+    status: "Cancelled",
+    partnerId: enquiry.partnerId,
+    routing: enquiry.routing
+      ? { ...enquiry.routing, exhausted: true, currentPartnerId: null, currentWorkshopName: null }
+      : null,
+    tracking: { status: null, updatedAt: now, updatedBy: null },
+    updatedAt: now,
+    timeline: [...enquiry.timeline, { status: "Cancelled", at: now }],
+  });
+}
+
+/** Customer asks for another set of workshops; previous ones are excluded. */
+export function changeEnquiryWorkshop(enquiryId: string, mobile: string): EnquiryResult {
+  const { rows, enquiry } = customerEnquiryRows(enquiryId, mobile);
+  if (!enquiry) return { ok: false, error: "This booking could not be found." };
+  if (enquiry.status !== "New" && enquiry.status !== "Accepted") {
+    return {
+      ok: false,
+      error: "The job is already in progress. Change workshop is available only before work starts.",
+    };
+  }
+  const now = Date.now();
+  const previous = enquiry.routing;
+  const excluded = new Set<string>([
+    ...(previous?.declinedBy ?? []),
+    ...(previous?.offeredTo ?? []),
+    ...(enquiry.partnerId ? [enquiry.partnerId] : []),
+  ]);
+  const routing = broadcastTargets(
+    enquiry,
+    rows,
+    excluded,
+    null,
+  );
+  const nextRouting: LeadRouting = {
+    currentPartnerId: null,
+    currentWorkshopName: null,
+    offeredAt: new Date(now).toISOString(),
+    expiresAt: new Date(now + LEAD_OFFER_MS).toISOString(),
+    offeredTo: routing.targets.map((profile) => profile.partnerId),
+    declinedBy: Array.from(excluded),
+    exhausted: routing.targets.length === 0,
+    radiusKm: routing.radiusKm,
+    radiusNote: routing.radiusNote,
+  };
+  const at = new Date(now).toISOString();
+  return replaceEnquiry(rows, {
+    ...enquiry,
+    status: "New",
+    partnerId: null,
+    workshopName: null,
+    workshopMobile: null,
+    assignment: null,
+    routing: nextRouting,
+    matchRadiusKm: nextRouting.radiusKm ?? null,
+    matchNote: nextRouting.radiusNote ?? null,
+    tracking: { status: null, updatedAt: null, updatedBy: null },
+    updatedAt: at,
+    timeline: [...enquiry.timeline, { status: "New", at }],
   });
 }
 
@@ -1533,7 +2030,9 @@ export function finalBill(enquiry: WorkshopEnquiry) {
   );
   const newLabour = originalLabour - discount;
   const parts = base.parts;
-  const total = newLabour + parts + extraPartsCost;
+  // Late pickup penalty (Part 8) joins the final bill after the grace period.
+  const pickupPenalty = pickupPenaltyState(enquiry).penaltyAmount;
+  const total = newLabour + parts + extraPartsCost + pickupPenalty;
   // Replaced parts go on the final bill with their New / Used type, and the
   // proof photos stay in the saved job record for future reference.
   const replaced = [
@@ -1563,7 +2062,7 @@ export function finalBill(enquiry: WorkshopEnquiry) {
     extraPartsCost,
     total,
     /** Final bill breakdown for display: Parts, Labour, Discounts, Total. */
-    summary: { parts: parts + extraPartsCost, labour: originalLabour, discount, total },
+    summary: { parts: parts + extraPartsCost, labour: originalLabour, discount, total, pickupPenalty },
     pendingExtraParts: (enquiry.extraParts ?? []).filter((item) => item.status === "Pending").length,
     pendingDiscount: enquiry.discountRequest?.status === "Pending",
     replaced,
@@ -2317,9 +2816,20 @@ export async function verifyFinalOtp(
   if (!checked.ok) return { ok: false, error: checked.error };
 
   const now = new Date().toISOString();
+  // Customer picks up the vehicle: freeze the late pickup penalty on the bill.
+  const pickupNow = pickupPenaltyState(enquiry, Date.parse(now));
+  const pickup = enquiry.pickup
+    ? {
+        ...enquiry.pickup,
+        pickedUpAt: now,
+        penaltyDays: pickupNow.penaltyDays,
+        penaltyCharged: pickupNow.penaltyAmount,
+      }
+    : enquiry.pickup;
   return replaceEnquiry(rows, {
     ...enquiry,
     status: "Delivered",
+    pickup,
     delivery: {
       ...emptyDelivery(),
       ...enquiry.delivery,

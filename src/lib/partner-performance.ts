@@ -51,7 +51,6 @@ function workshopPerformance(partnerId: string): PartnerPerformance {
   const leads = all.filter(
     (row) =>
       row.partnerId === partnerId ||
-      row.routing?.currentPartnerId === partnerId ||
       Boolean(row.routing?.offeredTo?.includes(partnerId)),
   );
   const accepted = own.filter((row) => ACCEPTED_STATUSES.has(row.status));

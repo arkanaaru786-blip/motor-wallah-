@@ -12,6 +12,7 @@ import {
   Loader2,
   MapPin,
   MessageCircle,
+  Navigation,
   PackageCheck,
   Percent,
   Phone,
@@ -38,6 +39,8 @@ import { PHONE_DISPLAY, PHONE_HREF, whatsappLink } from "@/lib/site";
 import {
   approveEnquiryEstimate,
   balanceDue as enquiryBalanceDue,
+  cancelEnquiryByCustomer,
+  changeEnquiryWorkshop,
   CUSTOMER_STATUS_LABEL,
   confirmEnquiryLinkPayment,
   confirmEnquiryPayment,
@@ -48,7 +51,9 @@ import {
   lineTotal,
   OTP_SENT_MARKER,
   paymentSplit,
+  pickupPenaltyState,
   PREPAID_ONLY_NOTICE,
+  setEnquiryTrackingStatus,
   rejectEnquiryEstimate,
   requestLabourDiscount,
   respondExtraPart,
@@ -532,6 +537,38 @@ function CustomerEnquiryCard({
   const assignedPhone =
     enquiry.assignment?.mode === "pickup" ? enquiry.assignment.employeeMobile : null;
   const workshopPhone = enquiry.workshopMobile ?? enquiry.assignment?.employeeMobile ?? null;
+  const pickupState = pickupPenaltyState(enquiry);
+  const canCancelOrChange = enquiry.status === "New" || enquiry.status === "Accepted";
+  const trackingStatus = enquiry.tracking?.status ?? null;
+  const trackingVisible =
+    Boolean(enquiry.partnerId) &&
+    enquiry.status !== "New" &&
+    enquiry.status !== "Cancelled" &&
+    enquiry.status !== "Rejected";
+  const customerOrigin = encodeURIComponent(
+    enquiry.location ||
+      [enquiry.pincode, enquiry.city].filter(Boolean).join(" ") ||
+      "Customer location",
+  );
+  const workshopDestination = encodeURIComponent(
+    [enquiry.workshopName, enquiry.location].filter(Boolean).join(" · "),
+  );
+  const workshopChat = workshopPhone
+    ? `https://wa.me/91${workshopPhone.replace(/\D/g, "").slice(-10)}?text=${encodeURIComponent(
+        `Hello ${enquiry.workshopName ?? "workshop"}, regarding my ${enquiry.serviceType} for ${enquiry.vehicleNumber} (${enquiry.trackingId}).`,
+      )}`
+    : null;
+  const setTracking = (next: "Customer Coming" | "Workshop Picking Up") => {
+    applyResult(
+      setEnquiryTrackingStatus({
+        enquiryId: enquiry.id,
+        status: next,
+        by: "customer",
+        mobile: enquiry.mobile,
+      }),
+      `Live tracking updated: ${next}.`,
+    );
+  };
 
   const applyResult = (result: { ok: true } | { ok: false; error: string }, message: string) => {
     if (!result.ok) {
@@ -711,7 +748,15 @@ function CustomerEnquiryCard({
 
       <p className="mw-trk-workshop-copy">
         {enquiry.status === "New"
-          ? "Your enquiry is waiting for a workshop to accept it. Keep this Tracking ID handy."
+          ? enquiry.routing?.exhausted
+            ? "No workshop available. Try again or change city."
+            : enquiry.routing && enquiry.routing.offeredTo.length > 0
+              ? `Enquiry sent to ${enquiry.routing.offeredTo.length} matching workshop${
+                  enquiry.routing.offeredTo.length === 1 ? "" : "s"
+                } nearby. First workshop to accept within 15 minutes gets the job.${
+                  enquiry.matchNote ? ` ${enquiry.matchNote}` : ""
+                }`
+              : "Your enquiry is waiting for a workshop to accept it. Keep this Tracking ID handy."
           : enquiry.status === "Accepted"
             ? enquiry.assignment?.mode === "pickup"
               ? `${enquiry.workshopName ?? "The workshop"} accepted the job and assigned a pickup.`
@@ -736,6 +781,119 @@ function CustomerEnquiryCard({
                               ? "The workshop has completed this job."
                               : "This enquiry was cancelled."}
       </p>
+
+      {pickupState.active && pickupState.notice ? (
+        <div
+          className={`mw-trk-pickup-notice is-${pickupState.phase ?? "ready"}`}
+          role="status"
+          data-testid="track-pickup-notice"
+          data-phase={pickupState.phase ?? "ready"}
+        >
+          <BellRing size={18} />
+          <div>
+            <strong>
+              {pickupState.phase === "penalty" ? "Late pickup penalty" : "Vehicle ready for pickup"}
+            </strong>
+            <p data-testid="track-pickup-notice-text">{pickupState.notice}</p>
+            {pickupState.phase === "penalty" ? (
+              <small data-testid="track-pickup-penalty">
+                Penalty now: {rupees(pickupState.penaltyAmount)} ({pickupState.penaltyDays} day
+                {pickupState.penaltyDays === 1 ? "" : "s"} × {rupees(pickupState.penaltyPerDay)})
+                {pickupState.waived ? " · waived by Admin" : " · added to your final bill"}
+              </small>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+
+      {trackingVisible ? (
+        <div className="mw-trk-live" data-testid="track-live-tracking">
+          <div className="mw-trk-live-head">
+            <span>
+              <Navigation size={15} /> Live Tracking
+            </span>
+            <strong data-testid="track-tracking-status">
+              {trackingStatus ?? "Workshop accepted your job"}
+            </strong>
+          </div>
+          <div className="mw-trk-live-actions">
+            <a
+              href={`https://www.google.com/maps/dir/?api=1&origin=${customerOrigin}&destination=${workshopDestination}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mw-trk-call"
+              data-testid="track-tracking-directions"
+            >
+              <Navigation size={14} /> Directions (customer → workshop)
+            </a>
+            <button
+              type="button"
+              className={`mw-trk-call ${trackingStatus === "Customer Coming" ? "is-active" : ""}`}
+              onClick={() => setTracking("Customer Coming")}
+              data-testid="track-customer-coming"
+            >
+              Customer Coming
+            </button>
+            <button
+              type="button"
+              className={`mw-trk-call ${trackingStatus === "Workshop Picking Up" ? "is-active" : ""}`}
+              onClick={() => setTracking("Workshop Picking Up")}
+              data-testid="track-workshop-picking-up"
+            >
+              Workshop Picking Up
+            </button>
+            {workshopPhone ? (
+              <a href={`tel:${workshopPhone}`} className="mw-trk-call" data-testid="track-live-call">
+                <Phone size={14} /> Call
+              </a>
+            ) : null}
+            {workshopChat ? (
+              <a
+                href={workshopChat}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mw-trk-call"
+                data-testid="track-live-chat"
+              >
+                <MessageCircle size={14} /> Chat
+              </a>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+
+      {canCancelOrChange ? (
+        <div className="mw-trk-enquiry-actions" data-testid="track-enquiry-actions">
+          <button
+            type="button"
+            className="mw-trk-reject-btn"
+            onClick={() =>
+              applyResult(
+                cancelEnquiryByCustomer(enquiry.id, enquiry.mobile),
+                "Enquiry cancelled. No workshop will be assigned.",
+              )
+            }
+            data-testid="track-cancel-enquiry"
+          >
+            <XCircle size={14} /> Cancel Enquiry
+          </button>
+          <button
+            type="button"
+            className="mw-trk-call"
+            onClick={() =>
+              applyResult(
+                changeEnquiryWorkshop(enquiry.id, enquiry.mobile),
+                enquiry.status === "Accepted"
+                  ? "Workshop changed. Your enquiry was re-sent to other matching workshops."
+                  : "Enquiry re-sent to the next set of matching workshops.",
+              )
+            }
+            data-testid="track-change-workshop"
+          >
+            Change Workshop
+          </button>
+        </div>
+      ) : null}
 
       <div className="mw-trk-workshop-grid">
         <div>
@@ -1106,6 +1264,12 @@ function CustomerEnquiryCard({
                 <dt>Discounts</dt>
                 <dd data-testid="track-bill-discount">− {rupees(bill.summary.discount)}</dd>
               </div>
+              {bill.summary.pickupPenalty > 0 ? (
+                <div>
+                  <dt>Late pickup penalty</dt>
+                  <dd data-testid="track-bill-penalty">{rupees(bill.summary.pickupPenalty)}</dd>
+                </div>
+              ) : null}
               <div className="is-total">
                 <dt>Total</dt>
                 <dd data-testid="track-bill-total">{rupees(bill.summary.total)}</dd>
