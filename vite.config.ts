@@ -53,7 +53,6 @@ export default defineConfig({
             if (existsSync(shell)) {
               copyFileSync(shell, indexHtml);
             }
-            writeFileSync(join(distDir, "_redirects"), "/*  /index.html  200\n");
           },
         },
       },

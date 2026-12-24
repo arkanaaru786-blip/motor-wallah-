@@ -100,26 +100,38 @@ async function sendThroughProvider(mobile: string, code: string): Promise<{ ok: 
       method: "POST",
       headers: {
         "content-type": "application/json",
-        authorization: `Bearer ${key}`,
+        authorization: key,
       },
       body: JSON.stringify({
-        to: `91${mobile}`,
-        channel: "sms",
+        route: "q",
         message: `${code} is your Motor Wallah verification code. It expires in 5 minutes. Never share it.`,
+        numbers: mobile,
+        flash: 0,
       }),
     });
     const responseText = await response.text().catch(() => "");
-    let providerError = responseText;
+    let providerError: string = responseText;
+    let providerStatusCode: number | undefined;
+    let providerReturn: boolean | undefined;
     try {
-      const parsed = JSON.parse(responseText) as { message?: string; error?: string; return_message?: string };
-      providerError = parsed.message ?? parsed.error ?? parsed.return_message ?? responseText;
+      const parsed = JSON.parse(responseText) as {
+        status_code?: number;
+        message?: string | string[];
+        error?: string;
+        return_message?: string;
+        return?: boolean;
+      };
+      providerStatusCode = parsed.status_code;
+      providerReturn = parsed.return;
+      const msg = Array.isArray(parsed.message) ? parsed.message.join(" ") : parsed.message;
+      providerError = msg ?? parsed.error ?? parsed.return_message ?? responseText;
     } catch {
       // The provider may return plain text; keep it as the logged message.
     }
     if (hasProviderEnv) {
-      console.log("Fast2SMS response:", response.status, providerError);
+      console.log("Fast2SMS response:", providerStatusCode ?? response.status, providerError);
     }
-    if (!response.ok) {
+    if (!response.ok || providerReturn === false || (providerStatusCode !== undefined && providerStatusCode !== 200)) {
       return { ok: false, error: "The SMS provider rejected the message. Try again shortly." };
     }
     return { ok: true };
