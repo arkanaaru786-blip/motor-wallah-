@@ -2841,7 +2841,7 @@ a.mw-info-contact-link:hover {
 }
 
 .mw-adleads-table {
-  min-width: 980px;
+  min-width: 100%;
 }
 .mw-adleads-table .mw-adleads-requirement {
   max-width: 260px;

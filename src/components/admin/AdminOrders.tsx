@@ -238,32 +238,32 @@ export function AdminOrdersPanel({ session }: { session: AdminSession }) {
               <tbody>
                 {visible.map((order) => (
                   <tr key={order.id} data-testid={`order-row-${order.id}`}>
-                    <td>
+                    <td data-label="Order">
                       <strong>{order.orderRef}</strong>
                       <div className="is-muted">
                         {order.itemType === "decor" ? "Decor" : "Auto parts"} ·{" "}
                         {orderDate(order.createdAt)}
                       </div>
                     </td>
-                    <td>
+                    <td data-label="Customer">
                       <strong>{order.customerName}</strong>
                       <div className="is-muted">
                         {order.mobile || "—"}
                         {order.city ? ` · ${order.city}` : ""}
                       </div>
                     </td>
-                    <td className="mw-adleads-requirement">{orderItemSummary(order)}</td>
-                    <td>
+                    <td data-label="Items" className="mw-adleads-requirement">{orderItemSummary(order)}</td>
+                    <td data-label="Total">
                       <strong>{orderTotal(order)}</strong>
                     </td>
-                    <td>
+                    <td data-label="Payment">
                       <span
                         className={`mw-dealer-chip ${order.paymentStatus === "paid" ? "is-active" : "is-pending"}`}
                       >
                         {orderStatusLabel(order.paymentStatus)}
                       </span>
                     </td>
-                    <td>
+                    <td data-label="Fulfilment">
                       <select
                         className="mw-admin-input mw-adleads-status"
                         value={

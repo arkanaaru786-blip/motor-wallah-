@@ -31,22 +31,60 @@ create table if not exists public.lead_commissions (
 alter table public.payouts enable row level security;
 alter table public.lead_commissions enable row level security;
 
--- Staff manage every payout.
+-- Role helper: only admin/super_admin staff may change payout state.
+create or replace function public.is_staff_admin()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1
+    from public.staff
+    where user_id = auth.uid()
+      and lower(role) in ('admin', 'super_admin')
+  );
+$$;
+
+grant execute on function public.is_staff_admin() to authenticated;
+
+-- All staff read every payout.
 drop policy if exists payouts_staff_only on public.payouts;
 drop policy if exists "payouts staff all" on public.payouts;
-create policy "payouts staff all"
-  on public.payouts for all
+drop policy if exists "payouts staff read" on public.payouts;
+create policy "payouts staff read"
+  on public.payouts for select
   to authenticated
-  using (public.is_staff())
-  with check (public.is_staff());
+  using (public.is_staff());
+
+-- Only admin/super_admin manage payout rows, including the paid mark.
+drop policy if exists "payouts admin insert" on public.payouts;
+create policy "payouts admin insert"
+  on public.payouts for insert
+  to authenticated
+  with check (public.is_staff_admin());
+
+drop policy if exists "payouts admin update" on public.payouts;
+create policy "payouts admin update"
+  on public.payouts for update
+  to authenticated
+  using (public.is_staff_admin())
+  with check (public.is_staff_admin());
+
+drop policy if exists "payouts admin delete" on public.payouts;
+create policy "payouts admin delete"
+  on public.payouts for delete
+  to authenticated
+  using (public.is_staff_admin());
 
 -- A paid workshop enquiry may add its Service commission row from the customer
--- or workshop browser. Only Service rows can be inserted this way.
+-- or workshop browser, but it must start as pending.
 drop policy if exists "payouts service insert" on public.payouts;
 create policy "payouts service insert"
   on public.payouts for insert
   to authenticated
-  with check (department = 'Service');
+  with check (department = 'Service' and status = 'pending');
 
 -- Staff read/update lead commissions.
 drop policy if exists "lead commissions staff only" on public.lead_commissions;

@@ -4,7 +4,8 @@ import { Download, FileText, X } from "lucide-react";
 import { SiteHeader } from "@/components/site/SiteHeader";
 import { SiteFooter } from "@/components/site/SiteFooter";
 import { currentAdmin, useAdminSession } from "@/lib/admin-auth";
-import { readLeadQueue, type Lead } from "@/lib/leads";
+import { restoreStaffSession } from "@/lib/staff-auth";
+import { readLeadQueue, syncLeadQueueFromCloud, type Lead } from "@/lib/leads";
 import { isImage, type UploadedFile } from "@/lib/uploads";
 import { formatINR } from "@/lib/valuation";
 
@@ -13,9 +14,13 @@ const DESCRIPTION =
   "Internal Motor Wallah evaluation view: customer details, vehicle details, photos and documents for each sell enquiry.";
 
 export const Route = createFileRoute("/internal/evaluations")({
-  beforeLoad: () => {
+  beforeLoad: async () => {
     if (typeof window === "undefined") return;
     if (!currentAdmin()) throw redirect({ to: "/master-admin/login" });
+    // A local panel session is not enough: the Supabase staff session must
+    // exist and public.is_staff() must return true for this user.
+    const staff = await restoreStaffSession();
+    if (!staff?.isStaff) throw redirect({ to: "/master-admin/login" });
   },
   head: () => ({
     meta: [
@@ -73,7 +78,21 @@ function EvaluationContent() {
   const [open, setOpen] = useState<UploadedFile | null>(null);
 
   useEffect(() => {
-    setLeads(readLeadQueue().filter((l) => l.type === "sell_car" && l.fields).reverse());
+    let cancelled = false;
+    const load = async () => {
+      // Pull staff-readable leads from Supabase first (RLS: is_staff()).
+      try {
+        await syncLeadQueueFromCloud();
+      } catch {
+        /* fall back to the local cache below */
+      }
+      if (cancelled) return;
+      setLeads(readLeadQueue().filter((l) => l.type === "sell_car" && l.fields).reverse());
+    };
+    void load();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   return (

@@ -41,18 +41,36 @@ create policy "stories staff read"
   to authenticated
   using (public.is_staff());
 
+-- Role helper: only admin/super_admin staff may moderate stories.
+create or replace function public.is_staff_admin()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1
+    from public.staff
+    where user_id = auth.uid()
+      and lower(role) in ('admin', 'super_admin')
+  );
+$$;
+
+grant execute on function public.is_staff_admin() to authenticated;
+
 drop policy if exists "stories staff update" on public.stories;
 create policy "stories staff update"
   on public.stories for update
   to authenticated
-  using (public.is_staff())
-  with check (public.is_staff());
+  using (public.is_staff_admin())
+  with check (public.is_staff_admin());
 
 drop policy if exists "stories staff delete" on public.stories;
 create policy "stories staff delete"
   on public.stories for delete
   to authenticated
-  using (public.is_staff());
+  using (public.is_staff_admin());
 
 grant select, insert on public.stories to anon, authenticated;
 grant update, delete on public.stories to authenticated;

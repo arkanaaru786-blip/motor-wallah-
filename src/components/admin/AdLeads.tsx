@@ -287,22 +287,22 @@ export function AdLeadsPanel({ session }: { session: AdminSession }) {
                   const advertiserEmail = advertiserEmailHref(lead);
                   return (
                     <tr key={lead.id} data-testid={`ad-lead-row-${lead.id}`}>
-                      <td className="is-muted">{shortAdLeadTime(lead.createdAt)}</td>
-                      <td>
+                      <td data-label="Received" className="is-muted">{shortAdLeadTime(lead.createdAt)}</td>
+                      <td data-label="Customer">
                         <strong>{lead.name}</strong>
                         <div className="is-muted">
                           <a href={telHref(lead.mobile)}>{lead.mobile}</a>
                         </div>
                       </td>
-                      <td className="mw-adleads-requirement">{lead.requirement || "—"}</td>
-                      <td>
+                      <td data-label="Requirement" className="mw-adleads-requirement">{lead.requirement || "—"}</td>
+                      <td data-label="Advertisement">
                         <strong>{lead.bannerTitle || sectionLabel(lead.bannerSection)}</strong>
                         <div className="is-muted">
                           {lead.advertiserName || "No advertiser set"}
                           {lead.advertiserEmail ? ` · ${lead.advertiserEmail}` : ""}
                         </div>
                       </td>
-                      <td>
+                      <td data-label="Status">
                         <span className={`mw-dealer-chip ${CHIP[lead.status]}`}>{lead.status}</span>
                         <select
                           className="mw-admin-input mw-adleads-status"
@@ -321,7 +321,7 @@ export function AdLeadsPanel({ session }: { session: AdminSession }) {
                           ))}
                         </select>
                       </td>
-                      <td>
+                      <td data-label="Actions">
                         <div className="mw-dealer-actions">
                           {advertiserWhatsApp ? (
                             <a

@@ -258,16 +258,16 @@ function PayoutsRoute() {
                     const key = `${lead.type}|${lead.createdAt}|${lead.mobile ?? ""}`;
                     return (
                       <tr key={key} data-testid={`commission-row-${key}`}>
-                        <td className="is-muted">{shortWhen(lead.createdAt)}</td>
-                        <td>
+                        <td data-label="Received" className="is-muted">{shortWhen(lead.createdAt)}</td>
+                        <td data-label="Customer">
                           <strong>{lead.name || "Customer"}</strong>
                           <div className="is-muted">{lead.mobile || "No mobile"}</div>
                         </td>
-                        <td>{lead.vehicleName || "—"}</td>
-                        <td className="is-num">
+                        <td data-label="Vehicle / case">{lead.vehicleName || "—"}</td>
+                        <td data-label="Commission" className="is-num">
                           {record ? rupees(record.amount) : <span className="is-muted">—</span>}
                         </td>
-                        <td>
+                        <td data-label="Status">
                           {record ? (
                             <span
                               className={`mw-dealer-chip ${
@@ -280,7 +280,7 @@ function PayoutsRoute() {
                             <span className="is-muted">Not recorded</span>
                           )}
                         </td>
-                        <td>
+                        <td data-label="Actions">
                           <div className="mw-dealer-actions">
                             <button
                               type="button"
@@ -418,15 +418,15 @@ function PayoutsRoute() {
                   <tbody>
                     {rows.slice(0, 200).map((row) => (
                       <tr key={row.id} data-testid={`payout-row-${row.id}`}>
-                        <td>
+                        <td data-label="Department">
                           <strong>{row.department}</strong>
                         </td>
-                        <td>{row.partnerName}</td>
-                        <td>{row.reference}</td>
-                        <td className="is-num">{rupees(row.grossAmount)}</td>
-                        <td className="is-num">{rupees(row.commission)}</td>
-                        <td className="is-num">{rupees(row.payable)}</td>
-                        <td>
+                        <td data-label="Partner">{row.partnerName}</td>
+                        <td data-label="Reference">{row.reference}</td>
+                        <td data-label="Gross" className="is-num">{rupees(row.grossAmount)}</td>
+                        <td data-label="Commission" className="is-num">{rupees(row.commission)}</td>
+                        <td data-label="Payable" className="is-num">{rupees(row.payable)}</td>
+                        <td data-label="Status">
                           <span
                             className={`mw-dealer-chip ${
                               row.status === "paid" ? "is-delivered" : "is-pending"
@@ -435,7 +435,7 @@ function PayoutsRoute() {
                             {row.status}
                           </span>
                         </td>
-                        <td>
+                        <td data-label="Actions">
                           {row.status === "paid" ? (
                             <span className="is-muted">Paid</span>
                           ) : (

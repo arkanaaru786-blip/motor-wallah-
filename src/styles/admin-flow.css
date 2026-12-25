@@ -5086,6 +5086,7 @@
     padding: 0;
     border: 0;
     min-width: 0;
+    overflow-wrap: anywhere;
   }
   .mw-admin .mw-admin-table tbody td::before,
   .mw-admin .mw-dash-table tbody td::before {
@@ -5111,6 +5112,69 @@
   .mw-admin .mw-dash-detail {
     max-width: none;
     min-width: 0;
+  }
+
+  /* Admin dealer-style tables (Orders, Payouts, Ad leads) become stacked
+     cards on mobile too, so no table forces horizontal scrolling. */
+  .mw-admin .mw-dealer-tablewrap {
+    width: 100%;
+    max-width: 100%;
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    overflow: visible;
+  }
+  .mw-admin .mw-dealer-table {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    border-collapse: collapse;
+  }
+  .mw-admin .mw-dealer-table thead {
+    display: none;
+  }
+  .mw-admin .mw-dealer-table tbody {
+    display: block;
+    width: 100%;
+    min-width: 0;
+  }
+  .mw-admin .mw-dealer-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 12px;
+    padding: 13px 14px;
+    margin-bottom: 10px;
+    border: 1px solid var(--adm-line);
+    border-radius: 12px;
+    background: #fff;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  }
+  .mw-admin .mw-dealer-table tbody tr:last-child {
+    margin-bottom: 0;
+  }
+  .mw-admin .mw-dealer-table tbody tr:hover {
+    background: #fff;
+  }
+  .mw-admin .mw-dealer-table tbody td {
+    display: block;
+    padding: 0;
+    border: 0;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .mw-admin .mw-dealer-table tbody td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 2px;
+    font-size: 0.58rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--adm-muted);
+  }
+  .mw-admin .mw-dealer-table tbody td:first-child {
+    grid-column: 1 / -1;
   }
 }
 
