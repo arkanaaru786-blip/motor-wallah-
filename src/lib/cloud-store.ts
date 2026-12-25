@@ -115,6 +115,13 @@ export const CLOUD_COLLECTIONS = [
   // so `mw_workshop_enquiries_v1` is only a read cache.
   "mw_work_types_v1",
   "mw_workshop_disputes_v1",
+  // Workshop customer data: vehicle service history, service reminders,
+  // workshop reviews, exchange hub mirror and workshop profiles.
+  "mw_vehicle_service_history_v1",
+  "mw_service_reminders_v1",
+  "mw_workshop_reviews_v1",
+  "mw_exchange_hub_v1",
+  "mw_workshop_profiles_v1",
 ] as const;
 
 const CLOUD_KEYS = new Set<string>(CLOUD_COLLECTIONS);

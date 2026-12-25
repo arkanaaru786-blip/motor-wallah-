@@ -92,7 +92,10 @@ as $$
   limit 1;
 $$;
 
-grant execute on function public.employee_signin(text) to anon, authenticated;
+-- Only authenticated callers (including anonymous-auth visitor sessions) may
+-- fetch a credential hash. The anon role has no session, so it is revoked.
+revoke execute on function public.employee_signin(text) from public, anon;
+grant execute on function public.employee_signin(text) to authenticated;
 
 -- Stamp the last successful sign-in.
 drop function if exists public.employee_touch_login(text);

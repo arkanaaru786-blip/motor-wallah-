@@ -8,6 +8,7 @@
  * Supabase.
  */
 import { replicaRead, replicaWrite } from "@/lib/cloud-store";
+import { DEMO_CONTENT_ENABLED } from "@/lib/production";
 import { DECOR_CATEGORY_LIST } from "@/lib/decor-store";
 import { PART_CATEGORY_LIST } from "@/lib/parts-store";
 import { listPartnersOfType, type PartnerType } from "@/lib/partners";
@@ -522,6 +523,9 @@ function buildInventory(partnerId: string, type: PartnerType): InventoryItem[] {
 
 /** Create this partner's demo book once. Existing rows are never replaced. */
 export function seedPartnerData(partner: { partnerId: string; type: PartnerType }): void {
+  // Demo data is off in production. Never write sample jobs, orders or stock
+  // into a real partner account unless DEMO_CONTENT_ENABLED is switched on.
+  if (!DEMO_CONTENT_ENABLED) return;
   const jobs = readJobs();
   if (!jobs.some((job) => job.partnerId === partner.partnerId)) {
     if (partner.type === "workshop") {

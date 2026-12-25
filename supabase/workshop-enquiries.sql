@@ -60,24 +60,18 @@ create policy "workshop enquiries customer read"
   to authenticated
   using (customer_id = auth.uid());
 
--- Workshop: read and update enquiries assigned to their shop. A workshop's
--- Supabase user is linked through public.shops.owner_id. Partner portal
--- sessions (ID + password) are not Supabase users, so unclaimed broadcast
--- offers (status = 'New') are also readable so the 15-minute accept flow works
--- across devices. Customer details stay inside the enquiry row.
+-- Workshop: read and update only enquiries assigned to their own shop. A
+-- workshop's Supabase user is linked through public.shops.owner_id. Unclaimed
+-- broadcast offers are NOT readable here; staff read them through is_staff().
 drop policy if exists "workshop enquiries workshop read" on public.workshop_enquiries;
 create policy "workshop enquiries workshop read"
   on public.workshop_enquiries for select
   to authenticated
   using (
     assigned_workshop_id is not null
-    and (
-      assigned_workshop_id in (
-        select s.id::text from public.shops s where s.owner_id = auth.uid()
-      )
-      or exists (select 1 from public.partners p where p.id = workshop_enquiries.assigned_workshop_id)
+    and assigned_workshop_id in (
+      select s.id::text from public.shops s where s.owner_id = auth.uid()
     )
-    or (assigned_workshop_id is null and status = 'New')
   );
 
 drop policy if exists "workshop enquiries workshop update" on public.workshop_enquiries;
@@ -86,15 +80,16 @@ create policy "workshop enquiries workshop update"
   to authenticated
   using (
     assigned_workshop_id is not null
-    and (
-      assigned_workshop_id in (
-        select s.id::text from public.shops s where s.owner_id = auth.uid()
-      )
-      or exists (select 1 from public.partners p where p.id = workshop_enquiries.assigned_workshop_id)
+    and assigned_workshop_id in (
+      select s.id::text from public.shops s where s.owner_id = auth.uid()
     )
-    or (assigned_workshop_id is null and status = 'New')
   )
-  with check (true);
+  with check (
+    assigned_workshop_id is not null
+    and assigned_workshop_id in (
+      select s.id::text from public.shops s where s.owner_id = auth.uid()
+    )
+  );
 
 -- Staff / admin: read and update everything.
 drop policy if exists "workshop enquiries staff read" on public.workshop_enquiries;

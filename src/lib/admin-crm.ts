@@ -1907,6 +1907,10 @@ export async function verifyEmployeeSignIn(
       const { supabaseClient, supabaseConfigured } = await import("@/lib/supabase");
       const client = supabaseClient();
       if (supabaseConfigured && client) {
+        // employee_signin() is granted to authenticated only. Make sure this
+        // browser has its (anonymous) Supabase session before the RPC call.
+        const { startCloudSync } = await import("@/lib/cloud-store");
+        await startCloudSync();
         const { data, error } = await client.rpc("employee_signin", { p_email: email });
         if (error) {
           console.warn("[employees] employee_signin RPC failed:", error.message);

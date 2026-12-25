@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { ArrowRight, KeyRound, Mail, ShieldCheck } from "lucide-react";
 
-import { signInAdmin, useAdminSession } from "@/lib/admin-auth";
+import { isPlaceholderStaffEmail, signInAdmin, useAdminSession } from "@/lib/admin-auth";
 import { sendStaffPasswordReset } from "@/lib/staff-auth";
 
 /**
@@ -21,13 +21,15 @@ export function MasterAdminLoginPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [warning, setWarning] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const forgot = mode === "forgot";
+  const emailLooksPlaceholder = !forgot && isPlaceholderStaffEmail(email);
 
   useEffect(() => {
-    if (ready && session) void navigate({ to: "/master-admin", replace: true });
-  }, [ready, session, navigate]);
+    if (ready && session && !warning) void navigate({ to: "/master-admin", replace: true });
+  }, [ready, session, warning, navigate]);
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -63,6 +65,11 @@ export function MasterAdminLoginPage() {
       const result = await signInAdmin(email, password);
       if (!result.ok) {
         setError(result.error);
+        return;
+      }
+      if (result.warning) {
+        // Show the placeholder-email warning on the login screen first.
+        setWarning(result.warning);
         return;
       }
       await navigate({ to: "/master-admin", replace: true });
@@ -159,6 +166,34 @@ export function MasterAdminLoginPage() {
                   />
                 </div>
               </label>
+            ) : null}
+
+            {emailLooksPlaceholder ? (
+              <div className="mw-admin-setup-hint" role="status" data-testid="admin-placeholder-warning">
+                <ShieldCheck size={16} />
+                <p>
+                  This email looks like a placeholder. If your staff row in public.staff uses
+                  a placeholder email, update it in Supabase Dashboard before signing in.
+                </p>
+              </div>
+            ) : null}
+
+            {warning ? (
+              <div className="mw-admin-setup-hint" role="alert" data-testid="admin-staff-warning">
+                <ShieldCheck size={16} />
+                <p>{warning}</p>
+                <button
+                  type="button"
+                  className="mw-admin-linkbtn"
+                  onClick={() => {
+                    setWarning(null);
+                    void navigate({ to: "/master-admin", replace: true });
+                  }}
+                  data-testid="admin-warning-continue"
+                >
+                  Continue to control room
+                </button>
+              </div>
             ) : null}
 
             {notice ? (

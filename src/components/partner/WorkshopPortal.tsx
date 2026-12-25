@@ -23,6 +23,7 @@ import { WorkshopEmployees } from "@/components/partner/WorkshopEmployees";
 import { WorkshopProfilePanel } from "@/components/partner/WorkshopProfilePanel";
 import { WorkshopReviews } from "@/components/partner/WorkshopReviews";
 import { relativeTime, rupees, shortDate } from "@/lib/dealer-format";
+import { DEMO_CONTENT_ENABLED } from "@/lib/production";
 import {
   addJobNote,
   addJobPart,
@@ -101,7 +102,9 @@ export function WorkshopPortal({ session }: { session: PartnerSession }) {
   }, []);
 
   useEffect(() => {
-    seedPartnerData({ partnerId: session.partnerId, type: session.type });
+    if (DEMO_CONTENT_ENABLED) {
+      seedPartnerData({ partnerId: session.partnerId, type: session.type });
+    }
     setSeeded(true);
     setSelectedId(null);
     setFlash(null);

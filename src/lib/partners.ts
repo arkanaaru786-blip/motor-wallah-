@@ -19,7 +19,7 @@ import {
   verifyPasswordCredential,
   type PasswordCredential,
 } from "@/lib/admin-crypto";
-import { replicaCache, replicaRead, replicaWrite } from "@/lib/cloud-store";
+import { replicaCache, replicaRead, replicaWrite, startCloudSync } from "@/lib/cloud-store";
 import { describeSupabaseError, supabaseClient, supabaseConfigured } from "@/lib/supabase";
 import { staffClient } from "@/lib/staff-auth";
 import {
@@ -305,6 +305,9 @@ async function fetchCredential(
   const client = supabaseClient();
   if (!client) return null;
   try {
+    // partner_credential() is granted to authenticated only. Make sure this
+    // browser has its (anonymous) Supabase session before the RPC call.
+    await startCloudSync();
     const { data, error } = await client.rpc("partner_credential", { p_id: id });
     if (error) {
       console.warn("[partners] partner_credential failed:", describeSupabaseError(error));

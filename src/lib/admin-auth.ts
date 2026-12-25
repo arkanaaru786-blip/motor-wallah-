@@ -267,7 +267,23 @@ export function adminNeedsSetup(): boolean {
   return false;
 }
 
-export type SignInResult = { ok: true; session: AdminSession } | { ok: false; error: string };
+/**
+ * True when an email looks like a leftover placeholder from a template.
+ * A staff row with this email must be updated in Supabase Dashboard.
+ */
+export function isPlaceholderStaffEmail(email: string): boolean {
+  const value = email.trim().toLowerCase();
+  if (!value) return false;
+  return (
+    /@(example\.(com|org|net)|test\.(com|org)|yourdomain\.[a-z]+)$/.test(value) ||
+    /^(aapka-email|your-email|you|yourname|admin|placeholder|changeme|test)@/.test(value) ||
+    /aapka-email/.test(value)
+  );
+}
+
+export type SignInResult =
+  | { ok: true; session: AdminSession; warning?: string }
+  | { ok: false; error: string };
 
 const asRole = (value: unknown): Role | null =>
   typeof value === "string" && ROLES.includes(value as Role) ? (value as Role) : null;
@@ -356,16 +372,26 @@ export async function signInAdmin(emailInput: string, password: string): Promise
 
   // The role comes from the staff row, which is the single source of truth.
   let role: Role = "super_admin";
+  let staffRowEmail = "";
   try {
     const { data } = await client
       .from("staff")
-      .select("role")
+      .select("role, email")
       .eq("user_id", staff.userId)
       .maybeSingle();
     role = asRole((data as { role?: string } | null)?.role) ?? "super_admin";
+    staffRowEmail = typeof (data as { email?: unknown } | null)?.email === "string"
+      ? ((data as { email: string }).email ?? "")
+      : "";
   } catch {
     role = "super_admin";
   }
+
+  // A placeholder email in public.staff means the live row was never updated.
+  const placeholder = isPlaceholderStaffEmail(staffRowEmail) || isPlaceholderStaffEmail(staff.email);
+  const warning = placeholder
+    ? `The staff row for this account still uses a placeholder email (${staffRowEmail || staff.email}). Update it in Supabase Dashboard → Table Editor → public.staff → email.`
+    : undefined;
 
   const session = await staffSession();
   const now = Date.now();
@@ -388,7 +414,7 @@ export async function signInAdmin(emailInput: string, password: string): Promise
   clearFailures(email);
   writeSession(panelSession);
   emit();
-  return { ok: true, session: panelSession };
+  return warning ? { ok: true, session: panelSession, warning } : { ok: true, session: panelSession };
 }
 
 export function signOutAdmin() {

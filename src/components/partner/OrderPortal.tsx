@@ -26,6 +26,7 @@ import { PartnerShell, type PartnerTab } from "@/components/partner/PartnerShell
 import { QuickAddListings } from "@/components/partner/QuickAddListings";
 import { StorefrontOrders } from "@/components/partner/StorefrontOrders";
 import { relativeTime, rupees, shortDate } from "@/lib/dealer-format";
+import { DEMO_CONTENT_ENABLED } from "@/lib/production";
 import { DECOR_CATEGORY_LIST } from "@/lib/decor-store";
 import { PART_CATEGORY_LIST } from "@/lib/parts-store";
 import {
@@ -117,7 +118,9 @@ export function OrderPortal({ session }: { session: PartnerSession }) {
   const [form, setForm] = useState(() => emptyForm(categoryOptions[0]?.label ?? "General"));
 
   useEffect(() => {
-    seedPartnerData({ partnerId: session.partnerId, type: session.type });
+    if (DEMO_CONTENT_ENABLED) {
+      seedPartnerData({ partnerId: session.partnerId, type: session.type });
+    }
     setSeeded(true);
     setSelectedId(null);
     setEditingId(null);
