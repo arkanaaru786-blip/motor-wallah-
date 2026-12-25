@@ -115,13 +115,7 @@ export type Partner = {
   temporaryPassword?: boolean;
 };
 
-import { DEMO_CONTENT_ENABLED } from "@/lib/production";
-
 const KEY = "mw_partners_v1";
-const SEED_FLAG_KEY = "mw_partners_seeded_v1";
-
-/** Password used by the seeded demo partners; shown on each login page. */
-export const DEMO_PARTNER_PASSWORD = "Partner@2026";
 
 const listeners = new Set<() => void>();
 
@@ -359,95 +353,6 @@ export function nextPartnerId(type: PartnerType, partners: Partner[]): string {
   return partnerLoginId(type, String(highest + 1));
 }
 
-/* --------------------------------------------------------------- seeding */
-
-const SEED_PARTNERS: Record<
-  PartnerType,
-  { name: string; business: string; email: string; mobile: string; city: string }
-> = {
-  workshop: {
-    name: "Rakesh Gaikwad",
-    business: "Motor Wallah Service Hub",
-    email: "workshop@partner.motorwallah.in",
-    mobile: "9820012001",
-    city: "Pune",
-  },
-  parts: {
-    name: "Nitin Shah",
-    business: "Genuine Auto Spares",
-    email: "parts@partner.motorwallah.in",
-    mobile: "9820013001",
-    city: "Mumbai",
-  },
-  decor: {
-    name: "Priya Nair",
-    business: "StyleMyRide Decor Studio",
-    email: "decor@partner.motorwallah.in",
-    mobile: "9820014001",
-    city: "Bengaluru",
-  },
-};
-
-function readSeedFlags(): Record<string, boolean> {
-  const raw = replicaRead<unknown>(SEED_FLAG_KEY, {});
-  if (!raw || typeof raw !== "object") return {};
-  return raw as Record<string, boolean>;
-}
-
-let seeding: Promise<void> | null = null;
-
-/**
- * Create one working demo login per partner type, once per browser. Accounts
- * created by the admin panel are never touched; a type that already has any
- * account is left alone.
- */
-export function ensurePartners(): Promise<void> {
-  // Launch: no seeded partner logins. The admin creates partner accounts.
-  if (!DEMO_CONTENT_ENABLED) return Promise.resolve();
-  if (typeof window === "undefined" || !cryptoAvailable()) return Promise.resolve();
-  if (seeding) return seeding;
-
-  seeding = (async () => {
-    const partners = readAll();
-    const flags = readSeedFlags();
-    const created: Partner[] = [];
-
-    for (const def of PARTNER_TYPES) {
-      if (flags[def.id]) continue;
-      if (partners.some((partner) => partner.type === def.id)) {
-        flags[def.id] = true;
-        continue;
-      }
-      const seed = SEED_PARTNERS[def.id];
-      const credential = await createPasswordCredential(DEMO_PARTNER_PASSWORD);
-      created.push({
-        id: partnerLoginId(def.id, String(def.startAt)),
-        type: def.id,
-        name: seed.name,
-        business: seed.business,
-        email: seed.email,
-        mobile: seed.mobile,
-        city: seed.city,
-        status: "Active",
-        createdAt: new Date().toISOString(),
-        lastLoginAt: null,
-        credential,
-      });
-      flags[def.id] = true;
-    }
-
-    if (created.length > 0) {
-      writeAll([...partners, ...created]);
-      notify();
-    }
-    replicaWrite(SEED_FLAG_KEY, flags);
-  })().finally(() => {
-    seeding = null;
-  });
-
-  return seeding;
-}
-
 /* --------------------------------------------------------------- writing */
 
 export type PartnerInput = {
@@ -575,7 +480,6 @@ export async function verifyPartnerSignIn(
   idInput: string,
   password: string,
 ): Promise<PartnerSignInResult> {
-  await ensurePartners();
   await loadPartners();
   const def = getPartnerType(type);
   const typedKind = partnerKindFromId(idInput);

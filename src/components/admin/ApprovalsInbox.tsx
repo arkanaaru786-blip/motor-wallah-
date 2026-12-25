@@ -16,7 +16,7 @@ import {
   subscribeToAdminData,
 } from "@/lib/admin-crm";
 import { ensureDealers, listDealers, subscribeToDealers } from "@/lib/dealers";
-import { ensurePartners, listPartners, subscribeToPartners } from "@/lib/partners";
+import { listPartners, subscribeToPartners } from "@/lib/partners";
 import { listStories } from "@/lib/stories";
 import { DISPUTE_EVENT, openDisputeCount } from "@/lib/workshop-disputes";
 import { listWorkshopProfiles } from "@/lib/workshop-services";
@@ -55,7 +55,6 @@ export function ApprovalsInbox() {
     window.addEventListener(ADMIN_APPROVALS_EVENT, refresh);
     window.addEventListener("storage", refresh);
     void ensureDealers();
-    void ensurePartners();
     return () => {
       offAdmin();
       offDealers();

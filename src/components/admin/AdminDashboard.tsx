@@ -25,7 +25,7 @@ import {
   type CrmCase,
 } from "@/lib/admin-crm";
 import { ensureDealers, listDealers, subscribeToDealers } from "@/lib/dealers";
-import { ensurePartners, listPartners, subscribeToPartners } from "@/lib/partners";
+import { listPartners, subscribeToPartners } from "@/lib/partners";
 import { allWorkshopEnquiries } from "@/lib/workshop-enquiries";
 import { reviewStats } from "@/lib/workshop-reviews";
 import {
@@ -217,9 +217,6 @@ export function AdminDashboard({ session }: { session: AdminSession }) {
   useEffect(() => {
     let active = true;
     void ensureDealers().then(() => {
-      if (active) setPartnerVersion((value) => value + 1);
-    });
-    void ensurePartners().then(() => {
       if (active) setPartnerVersion((value) => value + 1);
     });
     const offDealers = subscribeToDealers(() => setPartnerVersion((value) => value + 1));

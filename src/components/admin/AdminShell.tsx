@@ -53,7 +53,7 @@ import {
 } from "@/lib/admin-requests";
 import { leadTrackingId } from "@/lib/crm-leads";
 import { ensureDealers, listDealers, subscribeToDealers } from "@/lib/dealers";
-import { ensurePartners, listPartners, loadPartners, subscribeToPartners } from "@/lib/partners";
+import { listPartners, loadPartners, subscribeToPartners } from "@/lib/partners";
 import { loadPayouts } from "@/lib/payouts";
 import { loadStories } from "@/lib/stories";
 import { listWorkshopProfiles } from "@/lib/workshop-services";
@@ -239,7 +239,7 @@ export function AdminShell({
     };
     collect();
     void ensureDealers().then(collect).catch(() => {});
-    void ensurePartners().then(collect).catch(() => {});
+    void loadPartners().then(collect).catch(() => {});
     const offDealers = subscribeToDealers(collect);
     const offPartners = subscribeToPartners(collect);
     return () => {

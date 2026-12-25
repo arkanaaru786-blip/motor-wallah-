@@ -35,7 +35,6 @@ import {
 import { shortDate } from "@/lib/dealer-format";
 import {
   createPartner,
-  ensurePartners,
   getPartnerType,
   listPartners,
   loadPartners,
@@ -228,9 +227,7 @@ export function PartnerDirectory({
 
   useEffect(() => {
     void ensureDealers().then(() => setDealers(listDealers()));
-    void ensurePartners()
-      .then(() => loadPartners())
-      .then(() => setPartners(listPartners()));
+    void loadPartners().then(() => setPartners(listPartners()));
     const offDealers = subscribeToDealers(() => setDealers(listDealers()));
     const offPartners = subscribeToPartners(() => setPartners(listPartners()));
     return () => {

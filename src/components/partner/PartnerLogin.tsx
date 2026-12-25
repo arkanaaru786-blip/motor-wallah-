@@ -4,7 +4,6 @@ import { ArrowRight, KeyRound, Wrench } from "lucide-react";
 
 import {
   PARTNER_TYPES,
-  ensurePartners,
   getPartnerType,
   listPartnersOfType,
   loadPartners,
@@ -28,7 +27,7 @@ export function PartnerLogin({ type }: { type: PartnerType }) {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    void ensurePartners().then(() => loadPartners());
+    void loadPartners();
   }, []);
 
   useEffect(() => {
