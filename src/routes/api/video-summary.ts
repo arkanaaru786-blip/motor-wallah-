@@ -17,6 +17,7 @@ import { z } from "zod";
 
 import { apiError, json, methodNotAllowed, preflight, readJson } from "@/lib/api/http";
 import { serverEnv } from "@/lib/email";
+import { consumeRateLimit } from "@/lib/server/store";
 import {
   fallbackVideoAnalysis,
   normalizeVideoLink,
@@ -41,6 +42,10 @@ const schema = z.object({
   videoUrl: z.string().trim().min(1).max(600),
   listing: listingSchema.optional(),
 });
+
+/** 10 AI summaries per IP per 10 minutes, on the shared KV store. */
+const RATE_LIMIT_MAX = 10;
+const RATE_LIMIT_WINDOW_SECONDS = 10 * 60;
 
 /** 14 MB of video fits safely inside one Gemini inline request. */
 const MAX_INLINE_VIDEO_BYTES = 14 * 1024 * 1024;
@@ -189,6 +194,29 @@ export const Route = createFileRoute("/api/video-summary")({
     handlers: {
       OPTIONS: () => preflight(),
       POST: async ({ request }) => {
+        const ip =
+          request.headers.get("cf-connecting-ip") ??
+          request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
+          "unknown";
+        const limit = await consumeRateLimit(
+          `video-summary:${ip}`,
+          RATE_LIMIT_MAX,
+          RATE_LIMIT_WINDOW_SECONDS,
+        );
+        if (!limit.allowed) {
+          const response = json(
+            {
+              error: {
+                code: "conflict",
+                message: "Too many video summaries from this device. Wait a few minutes and try again.",
+              },
+            },
+            429,
+          );
+          response.headers.set("retry-after", String(limit.retryAfterSeconds));
+          return response;
+        }
+
         const body = await readJson(request);
         if (!body.ok) return body.response;
         const parsed = schema.safeParse(body.value);

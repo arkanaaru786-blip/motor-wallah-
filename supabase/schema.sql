@@ -191,11 +191,15 @@ create policy "leads staff update" on public.leads
   using (public.is_staff())
   with check (public.is_staff());
 
--- site_settings: the whole world reads the support numbers, staff edits them.
+-- site_settings: staff-only table. Public keys are exposed through the
+-- allow-listed view public.site_settings_public (supabase/site-settings-rls-fix.sql),
+-- so private keys such as finance_bank_api_key are never world-readable.
 drop policy if exists "site_settings public read" on public.site_settings;
-create policy "site_settings public read" on public.site_settings
-  for select to anon, authenticated
-  using (true);
+
+drop policy if exists "site_settings staff read" on public.site_settings;
+create policy "site_settings staff read" on public.site_settings
+  for select to authenticated
+  using (public.is_staff());
 
 drop policy if exists "site_settings staff write" on public.site_settings;
 create policy "site_settings staff write" on public.site_settings
@@ -216,7 +220,8 @@ grant usage on schema public to anon, authenticated;
 grant select, insert, update, delete on public.app_records   to authenticated;
 grant select, insert, update, delete on public.profiles      to authenticated;
 grant select, insert, update         on public.leads         to authenticated;
-grant select, insert, update, delete on public.site_settings to anon, authenticated;
+revoke all on public.site_settings from anon;
+grant select, insert, update, delete on public.site_settings to authenticated;
 grant select                         on public.staff         to authenticated;
 
 -- ---------------------------------------------------------------------------

@@ -94,13 +94,17 @@ async function readBankConfig(): Promise<BankConfig> {
     apiKey: "",
   };
   try {
+    // site_settings is staff-only in RLS, so the server reads it with the
+    // service key. Without that key the read returns no rows and every channel
+    // reports "not_configured" instead of leaking the bank API key.
+    const key = serverEnv("SUPABASE_SERVICE_ROLE_KEY") || SUPABASE_PUBLISHABLE_KEY;
     const url = new URL(`${SUPABASE_URL}/rest/v1/site_settings`);
     url.searchParams.set("key", `in.(${BANK_KEYS.join(",")})`);
     url.searchParams.set("select", "key,value");
     const response = await fetch(url, {
       headers: {
-        apikey: SUPABASE_PUBLISHABLE_KEY,
-        Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
+        apikey: key,
+        Authorization: `Bearer ${key}`,
       },
     });
     if (!response.ok) return cfg;

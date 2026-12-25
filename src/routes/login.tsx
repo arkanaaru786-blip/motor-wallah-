@@ -524,8 +524,7 @@ function LoginPage() {
                 )}
 
                 <p className="mw-acct-legal">
-                  By continuing you agree to Motor Wallah&apos;s terms and privacy policy. This demo
-                  stores your profile on this device only.
+                  By continuing you agree to Motor Wallah&apos;s terms and privacy policy.
                 </p>
                 <p className="mw-acct-authswitch" data-testid="other-logins">
                   Partner or staff? <Link to="/dealer-login">Partner login</Link> ·{" "}

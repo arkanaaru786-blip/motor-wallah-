@@ -75,7 +75,7 @@ export async function loadWorkshopSettings(): Promise<WorkshopSettings> {
   if (!client) return cached;
   try {
     const { data, error } = await client
-      .from("site_settings")
+      .from("site_settings_public")
       .select("key,value")
       .in("key", Object.values(WORKSHOP_SETTING_KEYS));
     if (error || !Array.isArray(data)) return cached;

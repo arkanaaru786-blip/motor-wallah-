@@ -1,13 +1,14 @@
 /**
  * Bank lead-forwarding settings (Admin Settings → Bank lead forwarding).
  *
- * Stored as rows in `site_settings` with `finance_` keys. The admin panel reads
- * and saves them with a staff session; the server route `/api/finance-lead`
- * reads the same rows with the publishable key so it can forward each lead to
- * the bank's email, WhatsApp number and/or API endpoint.
+ * Stored as rows in `site_settings` with `finance_` keys. The table is
+ * staff-only, so the admin panel reads and saves them with a staff session and
+ * the server route `/api/finance-lead` reads the same rows with the server
+ * service key to forward each lead to the bank's email, WhatsApp number and/or
+ * API endpoint.
  */
 import { replicaRead, replicaWrite } from "@/lib/cloud-store";
-import { describeSupabaseError, supabaseClient } from "@/lib/supabase";
+import { describeSupabaseError } from "@/lib/supabase";
 import { staffClient } from "@/lib/staff-auth";
 
 export type FinanceBankSettings = {
@@ -54,14 +55,20 @@ const valueText = (value: unknown): string => {
 
 /** Load the saved bank settings, preferring the shared table. */
 export async function loadFinanceBankSettings(): Promise<FinanceBankSettings> {
-  const client = staffClient() ?? supabaseClient();
+  // Finance keys are staff-only in RLS, so only a staff session can read them.
+  // Visitors keep using the on-device cache and never see the bank API key.
+  const client = staffClient();
   if (!client) return readCache();
   try {
+    const { data: session } = await client.auth.getSession();
+    if (!session.session) return readCache();
     const { data, error } = await client
       .from("site_settings")
       .select("key, value")
       .in("key", Object.values(FINANCE_BANK_KEYS));
     if (error || !Array.isArray(data)) return readCache();
+    // A signed-in non-staff user sees no rows; keep the cache in that case.
+    if (data.length === 0) return readCache();
     const next = { ...EMPTY_FINANCE_BANK_SETTINGS };
     for (const row of data as { key?: string; value?: unknown }[]) {
       const field = (Object.keys(FINANCE_BANK_KEYS) as (keyof FinanceBankSettings)[]).find(

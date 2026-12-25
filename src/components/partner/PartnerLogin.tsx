@@ -118,7 +118,7 @@ export function PartnerLogin({ type }: { type: PartnerType }) {
               >
                 <KeyRound size={15} /> {busy ? "Checking…" : "Sign in"}
               </button>
-              <Link to="/book-service" className="mw-dealer-link">
+              <Link to="/services" className="mw-dealer-link">
                 Need car care instead? <ArrowRight size={13} />
               </Link>
             </div>

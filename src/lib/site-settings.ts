@@ -8,7 +8,8 @@ import { applySiteSettings } from "@/lib/site";
  * These used to be hard-coded constants in src/lib/site.ts. The constants are
  * still the fallback, but the live values now come from the `site_settings`
  * table in Supabase so the team can change a number without a redeploy. The
- * table is world-readable and staff-writable (see supabase/schema.sql).
+ * table is staff-only; visitors read the public keys through the allow-listed
+ * view `site_settings_public` (see supabase/site-settings-rls-fix.sql).
  */
 export type SiteSettings = {
   phoneDisplay: string;
@@ -30,7 +31,7 @@ type SettingKey = (typeof SETTINGS_KEYS)[keyof typeof SETTINGS_KEYS];
 export async function loadSiteSettings(): Promise<Partial<SiteSettings> | null> {
   const client = supabaseClient();
   if (!client) return null;
-  const { data, error } = await client.from("site_settings").select("key, value");
+  const { data, error } = await client.from("site_settings_public").select("key, value");
   if (error || !data) return null;
 
   const read = (key: SettingKey): string | undefined => {
