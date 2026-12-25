@@ -434,12 +434,19 @@ async function forwardBankApi(
 /** Best-effort write to the shared forwarding log table (staff reads it). */
 async function saveSharedLogs(logs: ForwardLog[]): Promise<void> {
   if (logs.length === 0) return;
+  // Direct anon inserts are denied by RLS; the server writes with the service
+  // role key. Without that key the browser still keeps a local copy.
+  const key = serverEnv("SUPABASE_SERVICE_ROLE_KEY");
+  if (!key) {
+    console.warn("[finance-lead] shared log skipped: SUPABASE_SERVICE_ROLE_KEY missing");
+    return;
+  }
   try {
-    await fetch(`${SUPABASE_URL}/rest/v1/finance_forward_logs`, {
+    const response = await fetch(`${SUPABASE_URL}/rest/v1/finance_forward_logs`, {
       method: "POST",
       headers: {
-        apikey: SUPABASE_PUBLISHABLE_KEY,
-        Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
+        apikey: key,
+        Authorization: `Bearer ${key}`,
         "content-type": "application/json",
         Prefer: "return=minimal",
       },
@@ -454,8 +461,12 @@ async function saveSharedLogs(logs: ForwardLog[]): Promise<void> {
         })),
       ),
     });
-  } catch {
+    if (!response.ok) {
+      console.error(`[finance-lead] shared log write failed (HTTP ${response.status})`);
+    }
+  } catch (error) {
     /* the browser also keeps a local copy of every log row */
+    console.error("[finance-lead] shared log write threw:", error);
   }
 }
 

@@ -10,7 +10,7 @@
  * data URL only when it is small enough (1.5 MB); a larger file is recorded by
  * name, type and size so the record still exists without bloating the store.
  */
-import { replicaCache, replicaRead, replicaWrite } from "@/lib/cloud-store";
+import { replicaCache, replicaRead, replicaWrite, startCloudSync } from "@/lib/cloud-store";
 import { describeSupabaseError, supabaseClient } from "@/lib/supabase";
 import { staffClient } from "@/lib/staff-auth";
 
@@ -321,6 +321,8 @@ async function insertStoryRow(story: Story): Promise<void> {
   const client = supabaseClient();
   if (!client || typeof window === "undefined") return;
   try {
+    // The insert policy needs a real Supabase session (auth.uid() is not null).
+    await startCloudSync();
     const { error } = await client.from(TABLE).insert({
       id: story.id,
       name: story.name || null,

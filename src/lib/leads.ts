@@ -291,7 +291,7 @@ export async function submitLead(lead: Omit<Lead, "createdAt">): Promise<{ ok: t
           },
         }),
       )
-      .catch(() => {});
+      .catch((error) => console.error("[leads] analytics track failed:", error));
   }
   if (LEAD_ENDPOINT) {
     try {

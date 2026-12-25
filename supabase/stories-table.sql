@@ -19,13 +19,39 @@ create index if not exists stories_user_idx on public.stories (user_id, created_
 
 alter table public.stories enable row level security;
 
--- Visitors may insert their own story (with or without a Supabase user row).
+-- Signed-in visitors may insert their own story. Anonymous (no auth.uid())
+-- inserts are denied. A user may insert at most 5 stories per rolling day.
+create or replace function public.story_insert_allowed()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select auth.uid() is not null
+    and (
+      select count(*)
+      from public.stories
+      where user_id = auth.uid()
+        and created_at > now() - interval '1 day'
+    ) < 5;
+$$;
+
+grant execute on function public.story_insert_allowed() to authenticated;
+
+revoke insert on public.stories from anon;
+grant insert on public.stories to authenticated;
+
 drop policy if exists "stories insert by anyone" on public.stories;
 drop policy if exists "stories insert own" on public.stories;
 create policy "stories insert own"
   on public.stories for insert
-  to anon, authenticated
-  with check (user_id is null or user_id = auth.uid());
+  to authenticated
+  with check (
+    auth.uid() is not null
+    and user_id = auth.uid()
+    and public.story_insert_allowed()
+  );
 
 -- Everyone reads approved stories only.
 drop policy if exists "stories public read approved" on public.stories;
@@ -72,7 +98,8 @@ create policy "stories staff delete"
   to authenticated
   using (public.is_staff_admin());
 
-grant select, insert on public.stories to anon, authenticated;
+grant select on public.stories to anon, authenticated;
+grant insert on public.stories to authenticated;
 grant update, delete on public.stories to authenticated;
 
 notify pgrst, 'reload schema';

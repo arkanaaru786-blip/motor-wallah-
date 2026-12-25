@@ -14,7 +14,8 @@ import { issueCustomerOtp, otpProviderEnvPresent } from "@/lib/server/otp";
 
 const schema = z.object({ mobile: z.string().trim().min(8).max(20) });
 
-const isDev = Boolean(import.meta.env?.DEV) || process.env["NODE_ENV"] !== "production";
+// Debug details appear only when Vite runs in development mode.
+const isDev = import.meta.env?.DEV === true;
 
 export const Route = createFileRoute("/api/otp/send")({
   server: {

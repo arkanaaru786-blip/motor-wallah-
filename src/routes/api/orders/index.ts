@@ -98,7 +98,9 @@ export const Route = createFileRoute("/api/orders/")({
             price: item.price,
           })),
           notes: input.notes,
-        }).catch(() => undefined);
+        }).catch((error) => {
+          console.error("[orders] confirmation email failed:", error);
+        });
 
         return json({ data: order }, 201);
       },

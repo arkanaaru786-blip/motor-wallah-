@@ -74,13 +74,11 @@ create index if not exists finance_forward_logs_created_idx
   on public.finance_forward_logs (created_at desc);
 
 alter table public.finance_forward_logs enable row level security;
-grant insert on public.finance_forward_logs to anon, authenticated;
+-- Written only by /api/finance-lead with the service role key (bypasses RLS).
+revoke insert on public.finance_forward_logs from anon, authenticated;
 grant select on public.finance_forward_logs to authenticated;
 
 drop policy if exists "finance forward logs insert" on public.finance_forward_logs;
-create policy "finance forward logs insert" on public.finance_forward_logs
-  for insert to anon, authenticated
-  with check (true);
 
 drop policy if exists "finance forward logs staff read" on public.finance_forward_logs;
 create policy "finance forward logs staff read" on public.finance_forward_logs
