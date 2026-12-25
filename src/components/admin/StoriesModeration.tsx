@@ -3,6 +3,7 @@ import { Camera, Check, Images, Trash2, Video, X } from "lucide-react";
 import {
   deleteStory,
   listStories,
+  loadStories,
   reviewStory,
   storyCounts,
   type Story,
@@ -51,7 +52,16 @@ export function StoriesModeration({
 
   const refresh = () => setRows(listStories());
 
-  useEffect(refresh, []);
+  useEffect(() => {
+    refresh();
+    let active = true;
+    void loadStories().then((stories) => {
+      if (active) setRows(stories);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const counts = useMemo(() => storyCounts(), [rows]);
 

@@ -18,7 +18,13 @@ import { WorkshopPenaltiesPanel } from "@/components/admin/WorkshopPenaltiesPane
 import { ServiceRemindersPanel } from "@/components/admin/ServiceRemindersPanel";
 import { useAdminSession } from "@/lib/admin-auth";
 import { actorFromSession, isSuperAdmin } from "@/lib/admin-rbac";
-import { departmentSummaries, markPayoutPaid, payoutRows, type PayoutRow } from "@/lib/payouts";
+import {
+  departmentSummaries,
+  loadPayouts,
+  markPayoutPaid,
+  payoutRows,
+  type PayoutRow,
+} from "@/lib/payouts";
 import {
   commissionFor,
   commissionLeads,
@@ -75,8 +81,9 @@ function PayoutsRoute() {
   const reload = useCallback(async () => {
     await syncLeadQueueFromCloud();
     const loaded = await loadCommissions();
+    const payoutsLoaded = await loadPayouts();
     setCommissionMissing(loaded.missing);
-    if (loaded.error) setError(loaded.error);
+    if (loaded.error ?? payoutsLoaded.error) setError(loaded.error ?? payoutsLoaded.error);
     setVersion((value) => value + 1);
     setLoading(false);
   }, []);
@@ -102,8 +109,8 @@ function PayoutsRoute() {
     );
   }
 
-  const pay = (row: PayoutRow) => {
-    const result = markPayoutPaid(row.id);
+  const pay = async (row: PayoutRow) => {
+    const result = await markPayoutPaid(row.id);
     if (!result.ok) {
       setError(result.error);
       return;

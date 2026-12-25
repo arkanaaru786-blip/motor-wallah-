@@ -10,8 +10,9 @@
  * data URL only when it is small enough (1.5 MB); a larger file is recorded by
  * name, type and size so the record still exists without bloating the store.
  */
-import { replicaRead, replicaWrite } from "@/lib/cloud-store";
-import { supabaseClient } from "@/lib/supabase";
+import { replicaCache, replicaRead, replicaWrite } from "@/lib/cloud-store";
+import { describeSupabaseError, supabaseClient } from "@/lib/supabase";
+import { staffClient } from "@/lib/staff-auth";
 
 export const STORIES_MEDIA_BUCKET = "stories-media";
 
@@ -195,6 +196,109 @@ export const readFileAsDataUrl = (file: File): Promise<string> =>
     reader.readAsDataURL(file);
   });
 
+type StoryRow = {
+  id?: unknown;
+  name?: unknown;
+  mobile?: unknown;
+  caption?: unknown;
+  media_kind?: unknown;
+  media_name?: unknown;
+  media_type?: unknown;
+  media_size?: unknown;
+  media_url?: unknown;
+  status?: unknown;
+  review_note?: unknown;
+  created_at?: unknown;
+  reviewed_at?: unknown;
+};
+
+const rowToStory = (row: StoryRow): Story | null => {
+  if (typeof row.id !== "string") return null;
+  const status: StoryStatus =
+    row.status === "approved" || row.status === "rejected" ? row.status : "pending";
+  return {
+    id: row.id,
+    name: typeof row.name === "string" ? row.name : "",
+    mobile: typeof row.mobile === "string" ? row.mobile : "",
+    caption: typeof row.caption === "string" ? row.caption : "",
+    media: {
+      kind: row.media_kind === "video" ? "video" : "photo",
+      name: typeof row.media_name === "string" ? row.media_name : "",
+      type: typeof row.media_type === "string" ? row.media_type : "image/jpeg",
+      size: typeof row.media_size === "number" ? row.media_size : Number(row.media_size ?? 0),
+      url: typeof row.media_url === "string" ? row.media_url : "",
+    },
+    status,
+    createdAt: typeof row.created_at === "string" ? row.created_at : new Date().toISOString(),
+    reviewedAt: typeof row.reviewed_at === "string" ? row.reviewed_at : null,
+    reviewNote: typeof row.review_note === "string" ? row.review_note : "",
+  };
+};
+
+/**
+ * Pull stories from the shared `stories` table into the local cache.
+ *
+ * A staff session sees every story (the moderation queue). Everyone else sees
+ * approved stories, plus this browser's own pending rows still in the cache.
+ * Returns the merged list, newest first.
+ */
+export async function loadStories(): Promise<Story[]> {
+  const cached = listStories();
+  let rows: StoryRow[] = [];
+  let staffRead = false;
+
+  const staff = staffClient();
+  if (staff) {
+    try {
+      const { data: sessionData } = await staff.auth.getSession();
+      if (sessionData.session) {
+        const { data, error } = await staff
+          .from(TABLE)
+          .select("id,name,mobile,caption,media_kind,media_name,media_type,media_size,media_url,status,review_note,created_at,reviewed_at")
+          .order("created_at", { ascending: false })
+          .limit(500);
+        if (!error && Array.isArray(data)) {
+          rows = data as StoryRow[];
+          staffRead = true;
+        } else if (error) {
+          console.warn("[stories] staff read failed:", describeSupabaseError(error));
+        }
+      }
+    } catch {
+      /* fall through to the public read below */
+    }
+  }
+
+  if (!staffRead) {
+    const client = supabaseClient();
+    if (client) {
+      const { data, error } = await client
+        .from(TABLE)
+        .select("id,name,mobile,caption,media_kind,media_name,media_type,media_size,media_url,status,review_note,created_at,reviewed_at")
+        .eq("status", "approved")
+        .order("created_at", { ascending: false })
+        .limit(200);
+      if (error) {
+        console.warn("[stories] public read failed:", describeSupabaseError(error));
+      } else if (Array.isArray(data)) {
+        rows = data as StoryRow[];
+      }
+    }
+  }
+
+  const byId = new Map<string, Story>();
+  for (const story of cached) byId.set(story.id, story);
+  for (const row of rows) {
+    const story = rowToStory(row);
+    if (story) byId.set(story.id, story);
+  }
+  const merged = [...byId.values()]
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .slice(0, 500);
+  replicaCache(KEY, merged);
+  return merged;
+}
+
 export function listStories(): Story[] {
   const raw = replicaRead<unknown>(KEY, []);
   if (!Array.isArray(raw)) return [];
@@ -210,14 +314,14 @@ export const pendingStories = (): Story[] =>
   listStories().filter((story) => story.status === "pending");
 
 const writeStories = (stories: Story[]): boolean =>
-  replicaWrite(KEY, stories.slice(0, 200));
+  replicaCache(KEY, stories.slice(0, 200));
 
-/** Best-effort structured row; the replica already holds the story. */
+/** Insert the story row into the shared `stories` table. Errors are logged. */
 async function insertStoryRow(story: Story): Promise<void> {
   const client = supabaseClient();
   if (!client || typeof window === "undefined") return;
   try {
-    await client.from(TABLE).insert({
+    const { error } = await client.from(TABLE).insert({
       id: story.id,
       name: story.name || null,
       mobile: story.mobile || null,
@@ -228,10 +332,15 @@ async function insertStoryRow(story: Story): Promise<void> {
       media_size: story.media.size,
       media_url: story.media.url || null,
       status: story.status,
+      review_note: story.reviewNote || null,
       created_at: story.createdAt,
+      reviewed_at: story.reviewedAt,
     });
-  } catch {
-    /* the table may not be migrated yet — the replica still has the story */
+    if (error) {
+      console.error("[stories] insert into public.stories failed:", describeSupabaseError(error));
+    }
+  } catch (error) {
+    console.error("[stories] insert into public.stories threw:", error);
   }
 }
 
@@ -360,14 +469,39 @@ export async function instantStoryUpload(
     : { ok: false, blocked: false, error: saved.error };
 }
 
-/** Best-effort delete of the structured row; the replica is the source of truth. */
+/** Delete the row from the shared table (staff session is required by RLS). */
 async function deleteStoryRow(id: string): Promise<void> {
-  const client = supabaseClient();
+  const client = staffClient() ?? supabaseClient();
   if (!client || typeof window === "undefined") return;
   try {
-    await client.from(TABLE).delete().eq("id", id);
-  } catch {
-    /* the table may not be migrated yet */
+    const { error } = await client.from(TABLE).delete().eq("id", id);
+    if (error) console.error("[stories] delete failed:", describeSupabaseError(error));
+  } catch (error) {
+    console.error("[stories] delete threw:", error);
+  }
+}
+
+/** Update moderation status in the shared table (staff session required by RLS). */
+async function updateStoryRow(
+  id: string,
+  status: Exclude<StoryStatus, "pending">,
+  note: string,
+): Promise<void> {
+  const client = staffClient() ?? supabaseClient();
+  if (!client || typeof window === "undefined") return;
+  try {
+    const { error } = await client
+      .from(TABLE)
+      .update({
+        status,
+        review_note: note.trim().slice(0, 120),
+        reviewed_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", id);
+    if (error) console.error("[stories] review update failed:", describeSupabaseError(error));
+  } catch (error) {
+    console.error("[stories] review update threw:", error);
   }
 }
 
@@ -407,6 +541,7 @@ export function reviewStory(
       : story,
   );
   if (!writeStories(next)) return { ok: false, error: "This browser blocked storage." };
+  void updateStoryRow(id, status, note);
   return { ok: true };
 }
 

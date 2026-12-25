@@ -16,6 +16,7 @@ import {
   createEmployee,
   employeeName,
   ensureAdminDatabase,
+  loadEmployeesFromCloud,
   nextEmployeeId,
   openCasesFor,
   relativeTime,
@@ -82,7 +83,10 @@ export function EmployeeDirectory({ session }: { session: AdminSession }) {
 
   useEffect(() => {
     const refresh = () => setVersion((value) => value + 1);
-    return subscribeToAdminData(refresh);
+    const unsubscribe = subscribeToAdminData(refresh);
+    // Pull the shared employee directory so staff added on another device appear.
+    void loadEmployeesFromCloud().then(() => setVersion((value) => value + 1));
+    return unsubscribe;
   }, []);
 
   useEffect(() => {

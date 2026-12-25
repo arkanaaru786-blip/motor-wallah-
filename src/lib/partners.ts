@@ -19,7 +19,9 @@ import {
   verifyPasswordCredential,
   type PasswordCredential,
 } from "@/lib/admin-crypto";
-import { replicaRead, replicaWrite } from "@/lib/cloud-store";
+import { replicaCache, replicaRead, replicaWrite } from "@/lib/cloud-store";
+import { describeSupabaseError, supabaseClient, supabaseConfigured } from "@/lib/supabase";
+import { staffClient } from "@/lib/staff-auth";
 import {
   generateTemporaryPassword,
   normalizeLoginId,
@@ -149,7 +151,185 @@ function readAll(): Partner[] {
 }
 
 function writeAll(partners: Partner[]): boolean {
-  return replicaWrite(KEY, partners);
+  const ok = replicaWrite(KEY, partners);
+  void pushAllPartners(partners);
+  return ok;
+}
+
+type PartnerRow = {
+  id?: unknown;
+  type?: unknown;
+  name?: unknown;
+  business?: unknown;
+  email?: unknown;
+  mobile?: unknown;
+  city?: unknown;
+  status?: unknown;
+  credential?: unknown;
+  temporary_password?: unknown;
+  created_at?: unknown;
+  last_login_at?: unknown;
+};
+
+const rowToPartner = (row: PartnerRow): Partner | null => {
+  if (typeof row.id !== "string" || !isPartnerType(row.type)) return null;
+  const status: PartnerStatus =
+    row.status === "Active" || row.status === "Disabled" ? row.status : "Pending";
+  return {
+    id: row.id,
+    type: row.type,
+    name: typeof row.name === "string" ? row.name : "",
+    business: typeof row.business === "string" ? row.business : "",
+    email: typeof row.email === "string" ? row.email : "",
+    mobile: typeof row.mobile === "string" ? row.mobile : "",
+    city: typeof row.city === "string" ? row.city : "",
+    status,
+    createdAt: typeof row.created_at === "string" ? row.created_at : new Date().toISOString(),
+    lastLoginAt: typeof row.last_login_at === "string" ? row.last_login_at : null,
+    credential: (row.credential as PasswordCredential | null) ?? null,
+    temporaryPassword: Boolean(row.temporary_password),
+  };
+};
+
+const toRow = (partner: Partner) => ({
+  id: partner.id,
+  type: partner.type,
+  name: partner.name,
+  business: partner.business,
+  email: partner.email,
+  mobile: partner.mobile,
+  city: partner.city,
+  status: partner.status,
+  credential: partner.credential,
+  temporary_password: Boolean(partner.temporaryPassword),
+  created_at: partner.createdAt,
+  last_login_at: partner.lastLoginAt,
+  updated_at: new Date().toISOString(),
+});
+
+async function canWriteAsStaff(): Promise<boolean> {
+  const staff = staffClient();
+  if (!staff) return false;
+  try {
+    const { data } = await staff.auth.getSession();
+    return Boolean(data.session);
+  } catch {
+    return false;
+  }
+}
+
+/** Mirror a workshop partner into public.shops so workshop-side queries see it. */
+async function mirrorWorkshopShop(client: NonNullable<ReturnType<typeof supabaseClient>>, partner: Partner) {
+  if (partner.type !== "workshop") return;
+  try {
+    const { data: existing } = await client
+      .from("shops")
+      .select("id")
+      .eq("partner_ref", partner.id)
+      .maybeSingle();
+    const row = {
+      partner_ref: partner.id,
+      name: partner.business || partner.name,
+      kind: "workshop",
+      city: partner.city,
+      phone: partner.mobile,
+      is_active: partner.status === "Active",
+      pincode: "",
+    };
+    if (existing) {
+      const { error } = await client.from("shops").update(row).eq("partner_ref", partner.id);
+      if (error) console.warn("[partners] shops mirror update failed:", describeSupabaseError(error));
+    } else {
+      const { error } = await client.from("shops").insert(row);
+      if (error) console.warn("[partners] shops mirror insert failed:", describeSupabaseError(error));
+    }
+  } catch (error) {
+    console.warn("[partners] shops mirror threw:", error);
+  }
+}
+
+async function pushAllPartners(partners: Partner[]): Promise<void> {
+  if (!supabaseConfigured || typeof window === "undefined") return;
+  const staff = staffClient();
+  const staffReady = await canWriteAsStaff();
+  const client = staffReady ? staff : supabaseClient();
+  if (!client) return;
+  const rows = partners.map(toRow);
+  if (rows.length === 0) return;
+  try {
+    const { error } = await client.from("partners").upsert(rows, { onConflict: "id" });
+    if (error) console.warn("[partners] sync to public.partners failed:", describeSupabaseError(error));
+  } catch (error) {
+    console.warn("[partners] sync to public.partners threw:", error);
+  }
+  if (staffReady) {
+    for (const partner of partners) await mirrorWorkshopShop(client, partner);
+  }
+}
+
+/**
+ * Load every partner account from the shared `partners` table into the local
+ * cache, then notify subscribers. Credentials are not sent by the public read
+ * (RLS + column grants); sign-in fetches one through `partner_credential()`.
+ */
+export async function loadPartners(): Promise<Partner[]> {
+  if (!supabaseConfigured || typeof window === "undefined") return listPartners();
+  const client = supabaseClient();
+  if (client) {
+    const { data, error } = await client
+      .from("partners")
+      .select("id,type,name,business,email,mobile,city,status,temporary_password,created_at,last_login_at")
+      .order("id", { ascending: true })
+      .limit(2000);
+    if (error) {
+      console.warn("[partners] load from public.partners failed:", describeSupabaseError(error));
+    } else if (Array.isArray(data)) {
+      const cached = readAll();
+      const byId = new Map<string, Partner>(cached.map((partner) => [partner.id, partner]));
+      for (const raw of data as PartnerRow[]) {
+        const partner = rowToPartner(raw);
+        if (!partner) continue;
+        const previous = byId.get(partner.id);
+        byId.set(partner.id, {
+          ...partner,
+          credential: previous?.credential ?? null,
+          temporaryPassword: Boolean(partner.temporaryPassword ?? previous?.temporaryPassword),
+        });
+      }
+      replicaCache(KEY, [...byId.values()]);
+      notify();
+    }
+  }
+  return listPartners();
+}
+
+/** Fetch one account's credential hash for sign-in verification. */
+async function fetchCredential(
+  id: string,
+): Promise<{ credential: PasswordCredential | null; status: PartnerStatus; type: PartnerType } | null> {
+  if (!supabaseConfigured || typeof window === "undefined") return null;
+  const client = supabaseClient();
+  if (!client) return null;
+  try {
+    const { data, error } = await client.rpc("partner_credential", { p_id: id });
+    if (error) {
+      console.warn("[partners] partner_credential failed:", describeSupabaseError(error));
+      return null;
+    }
+    const row = Array.isArray(data) ? (data[0] as {
+      type?: unknown;
+      status?: unknown;
+      credential?: unknown;
+    } | undefined) : undefined;
+    if (!row || !isPartnerType(row.type)) return null;
+    return {
+      credential: (row.credential as PasswordCredential | null) ?? null,
+      status: row.status === "Active" || row.status === "Disabled" ? row.status : "Pending",
+      type: row.type,
+    };
+  } catch {
+    return null;
+  }
 }
 
 export const listPartners = (): Partner[] =>
@@ -396,6 +576,7 @@ export async function verifyPartnerSignIn(
   password: string,
 ): Promise<PartnerSignInResult> {
   await ensurePartners();
+  await loadPartners();
   const def = getPartnerType(type);
   const typedKind = partnerKindFromId(idInput);
   const generic = `That ID and password do not match a ${def.label.toLowerCase()} partner account.`;
@@ -404,10 +585,31 @@ export async function verifyPartnerSignIn(
   if (typedKind && typedKind !== type) return { ok: false, error: generic };
   const id = partnerLoginId(type, idInput);
   const partners = readAll();
-  const partner = partners.find(
+  let partner = partners.find(
     (item) => item.type === type && normalizeLoginId(item.id) === normalizeLoginId(id),
   );
-  if (!partner || !partner.credential) return { ok: false, error: generic };
+
+  // The public read hides the credential hash. Fetch it through the SECURITY
+  // DEFINER function so a partner account created on another device can sign in.
+  if (!partner?.credential) {
+    const cred = await fetchCredential(id);
+    if (!cred || cred.type !== type || !cred.credential) return { ok: false, error: generic };
+    const base: Partner = partner ?? {
+      id,
+      type,
+      name: "",
+      business: "",
+      email: "",
+      mobile: "",
+      city: "",
+      status: cred.status,
+      createdAt: new Date().toISOString(),
+      lastLoginAt: null,
+      credential: null,
+    };
+    partner = { ...base, status: cred.status, credential: cred.credential };
+  }
+  if (!partner.credential) return { ok: false, error: generic };
 
   const valid = await verifyPasswordCredential(password, partner.credential);
   if (!valid) return { ok: false, error: generic };
@@ -426,7 +628,17 @@ export async function verifyPartnerSignIn(
   }
 
   const next: Partner = { ...partner, lastLoginAt: new Date().toISOString() };
-  writeAll(partners.map((item) => (item.id === partner.id ? next : item)));
+  const merged = partners.some((item) => item.id === partner.id)
+    ? partners.map((item) => (item.id === partner.id ? next : item))
+    : [...partners, next];
+  writeAll(merged);
   notify();
+  // Best-effort server timestamp (RPC is granted to anon/authenticated).
+  try {
+    const client = supabaseClient();
+    if (client) void client.rpc("partner_touch_login", { p_id: next.id });
+  } catch {
+    /* the local timestamp still updated */
+  }
   return { ok: true, partner: next };
 }

@@ -7,6 +7,7 @@ import {
   ensurePartners,
   getPartnerType,
   listPartnersOfType,
+  loadPartners,
   type Partner,
   type PartnerType,
 } from "@/lib/partners";
@@ -27,7 +28,7 @@ export function PartnerLogin({ type }: { type: PartnerType }) {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    void ensurePartners();
+    void ensurePartners().then(() => loadPartners());
   }, []);
 
   useEffect(() => {

@@ -38,6 +38,7 @@ import {
   ensurePartners,
   getPartnerType,
   listPartners,
+  loadPartners,
   nextPartnerId,
   rotatePartnerPassword,
   setPartnerStatus,
@@ -227,7 +228,9 @@ export function PartnerDirectory({
 
   useEffect(() => {
     void ensureDealers().then(() => setDealers(listDealers()));
-    void ensurePartners().then(() => setPartners(listPartners()));
+    void ensurePartners()
+      .then(() => loadPartners())
+      .then(() => setPartners(listPartners()));
     const offDealers = subscribeToDealers(() => setDealers(listDealers()));
     const offPartners = subscribeToPartners(() => setPartners(listPartners()));
     return () => {

@@ -1,7 +1,12 @@
 import { useSyncExternalStore } from "react";
 
 import { DEMO_CONTENT_ENABLED } from "@/lib/production";
-import { ensureAdminDatabase, verifyEmployeeSignIn, type AdminEmployee } from "./admin-crm";
+import {
+  ensureAdminDatabase,
+  loadEmployeesFromCloud,
+  verifyEmployeeSignIn,
+  type AdminEmployee,
+} from "./admin-crm";
 import { type Actor, type Department, type Role } from "./admin-rbac";
 import { deskForEmployee, type DeskKey } from "./employee-desk";
 
@@ -194,6 +199,7 @@ export async function signInEmployee(
   if (!email.trim()) return { ok: false, error: "Enter your employee ID." };
   if (!password) return { ok: false, error: "Enter your password." };
 
+  await loadEmployeesFromCloud();
   const directory = ensureAdminDatabase().employees;
   const byId = directory.find((item) => item.id.toLowerCase() === email.trim().toLowerCase());
   const target = byId?.email ?? email.trim();

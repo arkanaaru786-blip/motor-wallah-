@@ -48,6 +48,7 @@ import {
   estimateTotals,
   finalBill,
   findEnquiryByTracking,
+  loadWorkshopEnquiries,
   lineTotal,
   OTP_SENT_MARKER,
   paymentSplit,
@@ -203,8 +204,14 @@ function Page() {
     return () => window.clearInterval(timer);
   }, [result]);
 
-  const onSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+  const onSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    // Fetch the shared enquiries so a booking made on another device is found.
+    try {
+      await loadWorkshopEnquiries();
+    } catch {
+      /* fall back to the local cache */
+    }
     const data = new FormData(event.currentTarget);
     const idValue = String(data.get("trackingId") ?? "")
       .trim()

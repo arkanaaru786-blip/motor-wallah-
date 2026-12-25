@@ -5,10 +5,12 @@
  * paid workshop estimates and finance leads — so the desk can never show a
  * payout that has no underlying sale. Only the "paid" mark is stored here.
  */
-import { replicaRead, replicaWrite } from "@/lib/cloud-store";
+import { replicaCache, replicaRead, replicaWrite } from "@/lib/cloud-store";
 import { readShopOrders } from "@/lib/shop-orders";
 import { allWorkshopEnquiries } from "@/lib/workshop-enquiries";
 import { readLeadQueue } from "@/lib/leads";
+import { describeSupabaseError, supabaseClient, supabaseConfigured } from "@/lib/supabase";
+import { staffClient } from "@/lib/staff-auth";
 
 export type PayoutDepartment = "Parts" | "Decor" | "Service" | "Finance";
 
@@ -135,14 +137,154 @@ export function departmentSummaries(): DepartmentSummary[] {
   });
 }
 
+type PayoutTableRow = {
+  payout_key?: unknown;
+  status?: unknown;
+  paid_at?: unknown;
+  updated_at?: unknown;
+};
+
+type PayoutUpsert = {
+  payout_key: string;
+  department: PayoutDepartment;
+  partner_id: string | null;
+  partner_name: string;
+  reference: string;
+  gross_amount: number;
+  commission: number;
+  payable: number;
+  status: "pending" | "paid";
+  paid_at: string | null;
+  updated_at: string;
+};
+
+const toUpsert = (row: PayoutRow, paidAt: string | null): PayoutUpsert => ({
+  payout_key: row.id,
+  department: row.department,
+  partner_id: row.partnerId,
+  partner_name: row.partnerName,
+  reference: row.reference,
+  gross_amount: row.grossAmount,
+  commission: row.commission,
+  payable: row.payable,
+  status: row.status,
+  paid_at: paidAt,
+  updated_at: new Date().toISOString(),
+});
+
+/**
+ * Push payout lines into the shared `payouts` table.
+ *
+ * Staff can upsert every department. A customer or workshop browser may only
+ * insert Service rows (its RLS policy), so non-staff pushes are limited to
+ * Service lines and errors are logged instead of thrown.
+ */
+async function pushPayouts(rows: PayoutRow[], paid: Record<string, string>): Promise<void> {
+  if (!supabaseConfigured || typeof window === "undefined") return;
+  const staff = staffClient();
+  let staffReady = false;
+  if (staff) {
+    try {
+      const { data } = await staff.auth.getSession();
+      staffReady = Boolean(data.session);
+    } catch {
+      staffReady = false;
+    }
+  }
+
+  const payload = rows.map((row) => toUpsert(row, paid[row.id] ?? null));
+  const target = staffReady ? staff : supabaseClient();
+  if (!target) return;
+  const insertRows = staffReady ? payload : payload.filter((row) => row.department === "Service");
+  if (insertRows.length === 0) return;
+
+  try {
+    const { error } = await target
+      .from("payouts")
+      .upsert(insertRows, { onConflict: "payout_key", ignoreDuplicates: !staffReady });
+    if (error) console.warn("[payouts] sync to public.payouts failed:", describeSupabaseError(error));
+  } catch (error) {
+    console.warn("[payouts] sync to public.payouts threw:", error);
+  }
+}
+
+/**
+ * Pull every payout from the shared `payouts` table into the local cache, then
+ * push any derived line that is not in the table yet. This is what makes a
+ * Service payout written by a workshop/customer browser visible on the admin
+ * Payouts page on another device.
+ */
+export async function loadPayouts(): Promise<{ error: string | null }> {
+  if (!supabaseConfigured || typeof window === "undefined") return { error: null };
+  let error: string | null = null;
+  const staff = staffClient();
+  let staffReady = false;
+  if (staff) {
+    try {
+      const { data } = await staff.auth.getSession();
+      staffReady = Boolean(data.session);
+    } catch {
+      staffReady = false;
+    }
+  }
+
+  if (staffReady && staff) {
+    const { data, error: readError } = await staff
+      .from("payouts")
+      .select("payout_key,status,paid_at,updated_at")
+      .not("payout_key", "is", null)
+      .limit(2000);
+    if (readError) {
+      error = describeSupabaseError(readError);
+      console.warn("[payouts] read from public.payouts failed:", error);
+    } else if (Array.isArray(data)) {
+      const paid = { ...readPaid() };
+      for (const raw of data as PayoutTableRow[]) {
+        if (typeof raw.payout_key !== "string") continue;
+        if (raw.status === "paid") {
+          paid[raw.payout_key] =
+            typeof raw.paid_at === "string"
+              ? raw.paid_at
+              : typeof raw.updated_at === "string"
+                ? raw.updated_at
+                : new Date().toISOString();
+        }
+      }
+      replicaCache(PAID_KEY, paid);
+    }
+  }
+
+  const rows = payoutRows();
+  await pushPayouts(rows, readPaid());
+  return { error };
+}
+
 /** Mark one payout line as paid. Stored separately so the sale stays untouched. */
-export function markPayoutPaid(id: string): { ok: true } | { ok: false; error: string } {
+export async function markPayoutPaid(
+  id: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
   const row = payoutRows().find((item) => item.id === id);
   if (!row) return { ok: false, error: "That payout line no longer exists." };
   const paid = readPaid();
-  paid[id] = new Date().toISOString();
+  const paidAt = new Date().toISOString();
+  paid[id] = paidAt;
   if (!writePaid(paid)) {
     return { ok: false, error: "Storage is blocked, so the payout was not marked." };
+  }
+
+  if (supabaseConfigured && typeof window !== "undefined") {
+    const staff = staffClient();
+    const client = staff ?? supabaseClient();
+    if (client) {
+      try {
+        const { error } = await client
+          .from("payouts")
+          .upsert(toUpsert({ ...row, status: "paid" }, paidAt), { onConflict: "payout_key" });
+        if (error) console.warn("[payouts] mark paid failed:", describeSupabaseError(error));
+      } catch (error) {
+        console.warn("[payouts] mark paid threw:", error);
+      }
+    }
   }
   return { ok: true };
 }

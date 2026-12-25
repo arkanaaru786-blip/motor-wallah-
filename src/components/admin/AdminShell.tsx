@@ -53,9 +53,11 @@ import {
 } from "@/lib/admin-requests";
 import { leadTrackingId } from "@/lib/crm-leads";
 import { ensureDealers, listDealers, subscribeToDealers } from "@/lib/dealers";
-import { ensurePartners, listPartners, subscribeToPartners } from "@/lib/partners";
+import { ensurePartners, listPartners, loadPartners, subscribeToPartners } from "@/lib/partners";
+import { loadPayouts } from "@/lib/payouts";
+import { loadStories } from "@/lib/stories";
 import { listWorkshopProfiles } from "@/lib/workshop-services";
-import { allWorkshopEnquiries } from "@/lib/workshop-enquiries";
+import { allWorkshopEnquiries, loadWorkshopEnquiries } from "@/lib/workshop-enquiries";
 import { loadApprovals } from "@/lib/vehicle-approvals";
 
 /** Fired after a dashboard approval action so sidebar/bell badges refresh. */
@@ -252,6 +254,17 @@ export function AdminShell({
   useEffect(() => {
     void primeRequestSources();
     return subscribeRequestSources(() => setRequestVersion((value) => value + 1));
+  }, []);
+
+  /* ---------------------------------------- shared cross-device hydration */
+
+  useEffect(() => {
+    // Load the real Supabase tables once the control room opens so every admin
+    // screen sees rows created on other devices.
+    void loadWorkshopEnquiries().catch(() => undefined);
+    void loadPartners().catch(() => undefined);
+    void loadPayouts().catch(() => undefined);
+    void loadStories().catch(() => undefined);
   }, []);
 
   /* --------------------------------------------------- pending vehicle count */

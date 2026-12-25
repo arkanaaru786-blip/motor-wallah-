@@ -12,7 +12,9 @@
  * replacement items are parts sourced from MW Auto Parts, and the discount is
  * applied only to the labour subtotal.
  */
-import { replicaRead, replicaWrite } from "@/lib/cloud-store";
+import { replicaCache, replicaRead, replicaWrite, startCloudSync } from "@/lib/cloud-store";
+import { describeSupabaseError, supabaseClient, supabaseConfigured } from "@/lib/supabase";
+import { staffClient } from "@/lib/staff-auth";
 import { ensureWorkshopPartsOrder, partsOrderForEnquiry } from "@/lib/partner-data";
 import { newTrackingId } from "@/lib/service-tracking";
 import {
@@ -761,10 +763,132 @@ function readAll(): WorkshopEnquiry[] {
     .map(normaliseEnquiry);
 }
 
+function toEnquiryRow(enquiry: WorkshopEnquiry) {
+  return {
+    id: enquiry.id,
+    customer_name: enquiry.customerName,
+    mobile: enquiry.mobile,
+    vehicle_category: enquiry.category,
+    vehicle_model: enquiry.vehicle,
+    reg_no: enquiry.vehicleNumber,
+    trade: enquiry.department,
+    service_type: enquiry.serviceType,
+    problem: enquiry.issue,
+    photos: enquiry.media?.photos ?? [],
+    voice_note: enquiry.media?.voiceNote ?? null,
+    city: enquiry.city ?? "",
+    pincode: enquiry.pincode ?? "",
+    lat: typeof enquiry.lat === "number" ? enquiry.lat : null,
+    lng: typeof enquiry.lng === "number" ? enquiry.lng : null,
+    status: enquiry.status,
+    assigned_workshop_id: enquiry.partnerId,
+    accepted_at: enquiry.assignment?.acceptedAt ?? null,
+    estimate: enquiry.checklist ?? null,
+    otp_state: {
+      handover: enquiry.handover,
+      approval: enquiry.approval,
+      delivery: enquiry.delivery,
+    },
+    payment_state: enquiry.payment,
+    tracking_status: enquiry.tracking?.status ?? null,
+    data: enquiry,
+    created_at: enquiry.createdAt,
+    updated_at: enquiry.updatedAt,
+  };
+}
+
+/** Push changed enquiry rows into public.workshop_enquiries (best-effort). */
+async function pushEnquiryRows(rows: WorkshopEnquiry[]): Promise<void> {
+  if (!supabaseConfigured || typeof window === "undefined" || rows.length === 0) return;
+  const client = supabaseClient();
+  if (!client) return;
+  try {
+    const { error } = await client
+      .from("workshop_enquiries")
+      .upsert(rows.map(toEnquiryRow), { onConflict: "id" });
+    if (error) {
+      console.error("[workshop-enquiries] sync failed:", describeSupabaseError(error));
+    }
+  } catch (error) {
+    console.error("[workshop-enquiries] sync threw:", error);
+  }
+}
+
+/**
+ * Pull enquiries from public.workshop_enquiries into the local cache.
+ *
+ * RLS decides what a browser sees: a customer gets their own enquiries, a
+ * workshop gets enquiries assigned to it (plus unclaimed broadcast offers),
+ * and a staff session gets everything. Newest local/remote copy wins per id.
+ */
+export async function loadWorkshopEnquiries(): Promise<WorkshopEnquiry[]> {
+  if (!supabaseConfigured || typeof window === "undefined") return allWorkshopEnquiries();
+  try {
+    await startCloudSync();
+  } catch {
+    /* keep going with whatever session exists */
+  }
+
+  let rows: unknown[] | null = null;
+  let staffReady = false;
+  const staff = staffClient();
+  if (staff) {
+    try {
+      const { data } = await staff.auth.getSession();
+      staffReady = Boolean(data.session);
+    } catch {
+      staffReady = false;
+    }
+  }
+
+  if (staffReady && staff) {
+    const { data, error } = await staff
+      .from("workshop_enquiries")
+      .select("data,updated_at")
+      .order("updated_at", { ascending: false })
+      .limit(1000);
+    if (error) console.warn("[workshop-enquiries] staff read failed:", describeSupabaseError(error));
+    else rows = (data ?? []).map((row) => (row as { data?: unknown }).data);
+  } else {
+    const client = supabaseClient();
+    if (client) {
+      const { data, error } = await client
+        .from("workshop_enquiries")
+        .select("data,updated_at")
+        .order("updated_at", { ascending: false })
+        .limit(1000);
+      if (error) console.warn("[workshop-enquiries] read failed:", describeSupabaseError(error));
+      else rows = (data ?? []).map((row) => (row as { data?: unknown }).data);
+    }
+  }
+
+  if (rows) {
+    const local = readAll();
+    const byId = new Map<string, WorkshopEnquiry>(local.map((row) => [row.id, row]));
+    for (const raw of rows) {
+      if (!raw || typeof raw !== "object") continue;
+      const candidate = raw as WorkshopEnquiry;
+      if (typeof candidate.id !== "string" || typeof candidate.trackingId !== "string") continue;
+      const norm = normaliseEnquiry(candidate);
+      const existing = byId.get(norm.id);
+      if (!existing || norm.updatedAt >= existing.updatedAt) byId.set(norm.id, norm);
+    }
+    replicaCache(KEY, [...byId.values()]);
+  }
+  return allWorkshopEnquiries();
+}
+
 function writeAll(rows: WorkshopEnquiry[]): EnquiryResult {
-  return replicaWrite(KEY, rows)
-    ? { ok: true }
-    : { ok: false, error: "Storage is full or blocked, so the change was not saved." };
+  const previous = new Map(readAll().map((row) => [row.id, row]));
+  if (!replicaWrite(KEY, rows)) {
+    return { ok: false, error: "Storage is full or blocked, so the change was not saved." };
+  }
+  const changed = rows.filter((row) => {
+    const before = previous.get(row.id);
+    return !before || JSON.stringify(before) !== JSON.stringify(row);
+  });
+  void pushEnquiryRows(changed);
+  return { ok: true };
 }
 
 function replaceEnquiry(rows: WorkshopEnquiry[], next: WorkshopEnquiry): EnquiryResult {
@@ -1281,7 +1405,8 @@ export function createWorkshopEnquiry(input: NewEnquiryInput): CreateEnquiryResu
   enquiry.matchRadiusKm = enquiry.routing.radiusKm ?? null;
   enquiry.matchNote = enquiry.routing.radiusNote ?? null;
 
-  if (!replicaWrite(KEY, [enquiry, ...rows])) {
+  const saved = writeAll([enquiry, ...rows]);
+  if (!saved.ok) {
     return { ok: false, error: "The enquiry could not be saved. Please try again." };
   }
   // Register the booking mobile on the server so workshop OTPs can only be

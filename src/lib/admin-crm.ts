@@ -1,4 +1,4 @@
-import { replicaRead, replicaWrite } from "@/lib/cloud-store";
+import { replicaCache, replicaRead, replicaWrite } from "@/lib/cloud-store";
 
 /**
  * Master Tracker data — one table for every business case.
@@ -212,6 +212,7 @@ export type SlaInfo = { state: SlaState; label: string; hoursLeft: number };
 
 const CASES_KEY = "mw_admin_cases_v1";
 const EMPLOYEES_KEY = "mw_admin_employees_v2";
+const EMPLOYEES_TABLE = "employees";
 const LEGACY_EMPLOYEES_KEY = "mw_admin_employees_v1";
 const AUDIT_KEY = "mw_admin_audit_v1";
 const LEGACY_ACTIVITY_KEY = "mw_admin_activity_v1";
@@ -247,6 +248,141 @@ function readJson<T>(key: string, fallback: T): T {
 function writeJson(key: string, value: unknown): boolean {
   // A blocked write still leaves the panel rendering its in-memory state.
   return replicaWrite(key, value);
+}
+
+/* ------------------------------------------- employees: shared table */
+
+type EmployeeRow = {
+  id?: unknown;
+  name?: unknown;
+  email?: unknown;
+  mobile?: unknown;
+  department?: unknown;
+  category?: unknown;
+  role?: unknown;
+  status?: unknown;
+  credential?: unknown;
+  created_at?: unknown;
+  last_login_at?: unknown;
+};
+
+const rowToEmployee = (row: EmployeeRow): AdminEmployee | null => {
+  if (
+    typeof row.id !== "string" ||
+    typeof row.name !== "string" ||
+    typeof row.email !== "string" ||
+    typeof row.department !== "string" ||
+    typeof row.role !== "string"
+  ) {
+    return null;
+  }
+  return {
+    id: row.id,
+    name: row.name,
+    email: row.email,
+    mobile: typeof row.mobile === "string" ? row.mobile : "",
+    department: row.department as Department,
+    category: typeof row.category === "string" ? row.category : null,
+    role: row.role as Role,
+    status: row.status === "Disabled" ? "Disabled" : "Active",
+    createdAt: typeof row.created_at === "string" ? row.created_at : new Date().toISOString(),
+    lastLoginAt: typeof row.last_login_at === "string" ? row.last_login_at : null,
+    credential: (row.credential as AdminEmployee["credential"]) ?? null,
+  };
+};
+
+const employeeToRow = (employee: AdminEmployee) => ({
+  id: employee.id,
+  name: employee.name,
+  email: employee.email,
+  mobile: employee.mobile,
+  department: employee.department,
+  category: employee.category,
+  role: employee.role,
+  status: employee.status,
+  credential: employee.credential,
+  created_at: employee.createdAt,
+  last_login_at: employee.lastLoginAt,
+  updated_at: new Date().toISOString(),
+});
+
+async function canWriteStaff(): Promise<boolean> {
+  const { staffClient } = await import("@/lib/staff-auth");
+  const staff = staffClient();
+  if (!staff) return false;
+  try {
+    const { data } = await staff.auth.getSession();
+    return Boolean(data.session);
+  } catch {
+    return false;
+  }
+}
+
+/** Push one employee row to public.employees. Errors are logged, not thrown. */
+async function pushEmployee(employee: AdminEmployee): Promise<void> {
+  if (typeof window === "undefined") return;
+  try {
+    const { staffClient } = await import("@/lib/staff-auth");
+    const { supabaseClient, supabaseConfigured, describeSupabaseError } = await import(
+      "@/lib/supabase"
+    );
+    if (!supabaseConfigured) return;
+    const staffReady = await canWriteStaff();
+    const client = staffReady ? staffClient() : supabaseClient();
+    if (!client) return;
+    const { error } = await client
+      .from(EMPLOYEES_TABLE)
+      .upsert(employeeToRow(employee), { onConflict: "id" });
+    if (error) {
+      console.error("[employees] sync to public.employees failed:", describeSupabaseError(error));
+    }
+  } catch (error) {
+    console.error("[employees] sync to public.employees threw:", error);
+  }
+}
+
+/**
+ * Load the Employee Directory from public.employees into the local cache.
+ *
+ * Profile columns are readable from any browser; the credential hash stays
+ * hidden and is fetched only by the sign-in function below. Credentials cached
+ * earlier on this device are kept so local sign-in keeps working offline.
+ */
+export async function loadEmployeesFromCloud(): Promise<AdminEmployee[]> {
+  if (typeof window === "undefined") return [];
+  try {
+    const { supabaseClient, supabaseConfigured, describeSupabaseError } = await import(
+      "@/lib/supabase"
+    );
+    if (!supabaseConfigured) return ensureAdminDatabase().employees;
+    const client = supabaseClient();
+    if (!client) return ensureAdminDatabase().employees;
+    const { data, error } = await client
+      .from(EMPLOYEES_TABLE)
+      .select("id,name,email,mobile,department,category,role,status,created_at,last_login_at")
+      .order("created_at", { ascending: true })
+      .limit(1000);
+    if (error) {
+      console.warn("[employees] read from public.employees failed:", describeSupabaseError(error));
+      return ensureAdminDatabase().employees;
+    }
+    if (!Array.isArray(data)) return ensureAdminDatabase().employees;
+    const cached = readJson<AdminEmployee[]>(EMPLOYEES_KEY, []);
+    const byId = new Map<string, AdminEmployee>(cached.map((item) => [item.id, item]));
+    for (const raw of data as EmployeeRow[]) {
+      const employee = rowToEmployee(raw);
+      if (!employee || isDemoEmployee(employee)) continue;
+      const previous = byId.get(employee.id);
+      byId.set(employee.id, { ...employee, credential: previous?.credential ?? null });
+    }
+    const merged = [...byId.values()];
+    replicaCache(EMPLOYEES_KEY, merged);
+    notify();
+    return merged;
+  } catch (error) {
+    console.warn("[employees] load threw:", error);
+    return ensureAdminDatabase().employees;
+  }
 }
 
 /* ------------------------------------------------------------- seed data */
@@ -1618,6 +1754,7 @@ export async function createEmployee(
   };
 
   writeJson(EMPLOYEES_KEY, [...snapshot.employees, employee]);
+  void pushEmployee(employee);
   record({
     ...auditActor(actor),
     action: "employee.create",
@@ -1662,6 +1799,7 @@ export function updateEmployee(id: string, input: EmployeeInput, actor: Actor): 
     EMPLOYEES_KEY,
     snapshot.employees.map((item) => (item.id === id ? employee : item)),
   );
+  void pushEmployee(employee);
   record({
     ...auditActor(actor),
     action: "employee.update",
@@ -1704,6 +1842,7 @@ export function setEmployeeStatus(
     EMPLOYEES_KEY,
     snapshot.employees.map((item) => (item.id === id ? employee : item)),
   );
+  void pushEmployee(employee);
   record({
     ...auditActor(actor),
     action: status === "Disabled" ? "employee.disable" : "employee.enable",
@@ -1739,6 +1878,7 @@ export async function resetEmployeePassword(
     EMPLOYEES_KEY,
     snapshot.employees.map((item) => (item.id === id ? employee : item)),
   );
+  void pushEmployee(employee);
   record({
     ...auditActor(actor),
     action: "employee.password",
@@ -1758,7 +1898,36 @@ export async function verifyEmployeeSignIn(
 ): Promise<EmployeeResult> {
   const email = emailInput.trim().toLowerCase();
   const snapshot = ensureAdminDatabase();
-  const employee = snapshot.employees.find((item) => item.email.toLowerCase() === email);
+  let employee = snapshot.employees.find((item) => item.email.toLowerCase() === email) ?? null;
+
+  // The directory profile read hides the credential hash. Fetch it through the
+  // SECURITY DEFINER function so an employee created on another device can sign in.
+  if (!employee?.credential) {
+    try {
+      const { supabaseClient, supabaseConfigured } = await import("@/lib/supabase");
+      const client = supabaseClient();
+      if (supabaseConfigured && client) {
+        const { data, error } = await client.rpc("employee_signin", { p_email: email });
+        if (error) {
+          console.warn("[employees] employee_signin RPC failed:", error.message);
+        } else {
+          const raw = Array.isArray(data) ? (data[0] as EmployeeRow | undefined) : undefined;
+          const found = raw ? rowToEmployee(raw) : null;
+          if (found && raw) {
+            found.credential = (raw.credential as AdminEmployee["credential"]) ?? null;
+            employee = found;
+            const merged = snapshot.employees.some((item) => item.id === found.id)
+              ? snapshot.employees.map((item) => (item.id === found.id ? found : item))
+              : [...snapshot.employees, found];
+            replicaCache(EMPLOYEES_KEY, merged);
+          }
+        }
+      }
+    } catch {
+      /* offline: fall back to the cached directory */
+    }
+  }
+
   if (!employee || !employee.credential) {
     return { ok: false, error: "Email or password is incorrect." };
   }
@@ -1778,6 +1947,14 @@ export async function verifyEmployeeSignIn(
     EMPLOYEES_KEY,
     snapshot.employees.map((item) => (item.id === employee.id ? next : item)),
   );
+  void pushEmployee(next);
+  try {
+    const { supabaseClient, supabaseConfigured } = await import("@/lib/supabase");
+    const client = supabaseClient();
+    if (supabaseConfigured && client) void client.rpc("employee_touch_login", { p_id: next.id });
+  } catch {
+    /* the local timestamp still updated */
+  }
   record({
     ...auditActor({
       id: next.id,

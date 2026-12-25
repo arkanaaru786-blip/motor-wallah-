@@ -4,7 +4,7 @@
  * general enquiry) flows through submitLead so it can later be pointed at
  * the Motor Wallah CRM / backend without touching any UI component.
  */
-import { replicaRead, replicaWrite, startCloudSync } from "@/lib/cloud-store";
+import { replicaCache, replicaRead, replicaWrite, startCloudSync } from "@/lib/cloud-store";
 import { supabaseClient } from "@/lib/supabase";
 
 export type LeadType =
@@ -122,14 +122,23 @@ async function insertLeadRecord(record: Lead): Promise<void> {
   try {
     const { error } = await client.from("leads").insert(withSecurity);
     if (error) {
+      console.error("[leads] insert into public.leads failed:", error.message, error.details ?? "");
       // Backward-compatible fallback if analytics columns/tables are not migrated yet.
-      await client.from("leads").insert(base);
+      const retry = await client.from("leads").insert(base);
+      if (retry.error) {
+        console.error("[leads] fallback insert into public.leads failed:", retry.error.message);
+      }
     }
-  } catch {
+  } catch (caught) {
+    console.error("[leads] insert into public.leads threw:", caught);
     try {
-      await client.from("leads").insert(base);
-    } catch {
+      const retry = await client.from("leads").insert(base);
+      if (retry.error) {
+        console.error("[leads] fallback insert into public.leads failed:", retry.error.message);
+      }
+    } catch (retryCaught) {
       /* the queue already holds the lead — a failed insert must not break capture */
+      console.error("[leads] fallback insert into public.leads threw:", retryCaught);
     }
   }
 }
@@ -210,9 +219,18 @@ async function sendFormAlertEmail(record: Lead): Promise<void> {
     });
     if (!response.ok) {
       console.warn(`[lead-email] alert not sent (HTTP ${response.status})`);
+    } else {
+      const body = (await response.json().catch(() => null)) as
+        | { data?: { sent?: number; problems?: string[] } }
+        | null;
+      const problems = body?.data?.problems ?? [];
+      if (problems.length > 0 || body?.data?.sent === 0) {
+        console.warn("[lead-email] alert email not sent:", problems.join("; ") || "unknown reason");
+      }
     }
-  } catch {
+  } catch (error) {
     /* offline or server restarting — the lead itself is already saved */
+    console.warn("[lead-email] alert request failed:", error);
   }
 }
 
@@ -366,7 +384,9 @@ export async function syncLeadQueueFromCloud(): Promise<number> {
   }
 
   if (additions.length > 0) {
-    replicaWrite(QUEUE_KEY, [...queue, ...additions].slice(-1000));
+    // Cache only: the lead queue is a local view over public.leads, not an
+    // app_records collection any more.
+    replicaCache(QUEUE_KEY, [...queue, ...additions].slice(-1000));
   }
   return additions.length;
 }

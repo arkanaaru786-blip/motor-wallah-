@@ -44,7 +44,6 @@ export const CLOUD_COLLECTIONS = [
   "mw_loyalty_wallets_v1",
   "mw_spin_leads_v1",
   "mw_dealer_tiers_v1",
-  "mw_lead_commissions_v1",
   "mw_lead_queue",
   /** AI Mechanic diagnoses (lib/ai-diagnoses.ts). */
   "mw_ai_diagnoses_v1",
@@ -52,8 +51,6 @@ export const CLOUD_COLLECTIONS = [
   "mw_garage_v1",
   /** Device-level garage signals (reel watched). */
   "mw_garage_signals_v1",
-  /** Customer stories, pending until moderated (lib/stories.ts). */
-  "mw_stories_v1",
   "mw_my_listing_status",
   "mw_customer_profiles",
   "mw_listing_chat",
@@ -73,11 +70,11 @@ export const CLOUD_COLLECTIONS = [
   "mw_exchange_requests_v1",
   "mw_parts_chat_v1",
   // Admin console
+  // NOTE: CRM cases (`mw_admin_cases_v1`) are built from the shared `leads`
+  // table (lib/leads.ts) and the employee directory lives in public.employees
+  // (lib/admin-crm.ts), so neither is pushed to app_records any more.
   "mw_admin_accounts",
-  "mw_admin_cases_v1",
   "mw_admin_case_journal_v1",
-  "mw_admin_employees_v2",
-  "mw_admin_employees_v1",
   "mw_admin_audit_v1",
   "mw_admin_activity_v1",
   "mw_admin_seeded_v1",
@@ -104,7 +101,8 @@ export const CLOUD_COLLECTIONS = [
   // the portal could not sign in from.
   "mw_dealer_portal_v1",
   // Partner portals (workshop / auto parts / decor)
-  "mw_partners_v1",
+  // NOTE: partner accounts live in public.partners (lib/partners.ts), so
+  // `mw_partners_v1` is only a read cache and is not pushed to app_records.
   "mw_partner_jobs_v1",
   "mw_partner_orders_v1",
   "mw_partner_inventory_v1",
@@ -113,7 +111,8 @@ export const CLOUD_COLLECTIONS = [
   /** Storefront orders with delivery tracking and the booked decor fitter. */
   "mw_shop_orders_v1",
   // Advanced workshop flow (customer enquiry → checklist → estimate)
-  "mw_workshop_enquiries_v1",
+  // NOTE: enquiries live in public.workshop_enquiries (lib/workshop-enquiries.ts),
+  // so `mw_workshop_enquiries_v1` is only a read cache.
   "mw_work_types_v1",
   "mw_workshop_disputes_v1",
 ] as const;

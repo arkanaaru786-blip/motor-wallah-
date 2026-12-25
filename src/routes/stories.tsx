@@ -5,7 +5,7 @@ import { SiteHeader } from "@/components/site/SiteHeader";
 import { SiteFooter } from "@/components/site/SiteFooter";
 import { StickyActions } from "@/components/site/StickyActions";
 import { StoryQuickAdd } from "@/components/site/StoryQuickAdd";
-import { approvedStories, pendingStories, type Story } from "@/lib/stories";
+import { approvedStories, loadStories, pendingStories, type Story } from "@/lib/stories";
 
 const TITLE = "Motor Wallah Stories — Real Cars, Bikes & Parts";
 const DESCRIPTION =
@@ -65,6 +65,15 @@ function StoriesPage() {
   useEffect(() => {
     setStories(approvedStories());
     setPending(pendingStories().length);
+    let active = true;
+    void loadStories().then(() => {
+      if (!active) return;
+      setStories(approvedStories());
+      setPending(pendingStories().length);
+    });
+    return () => {
+      active = false;
+    };
   }, []);
 
   return (

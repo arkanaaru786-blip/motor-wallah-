@@ -51,6 +51,7 @@ import {
   acceptEnquiry,
   acceptRoutedJob,
   addRepairItem,
+  loadWorkshopEnquiries,
   assignPickup,
   allWorkshopEnquiries,
   addReplaceItem,
@@ -141,12 +142,26 @@ export function WorkshopEnquiries({
   // the next eligible workshop automatically.
   useEffect(() => {
     sweepLeadRouting();
+    let active = true;
+    void loadWorkshopEnquiries().then(() => {
+      if (active) setVersion((value) => value + 1);
+    });
     const timer = window.setInterval(() => {
       const moved = sweepLeadRouting();
       setNow(Date.now());
       if (moved) setVersion((value) => value + 1);
     }, 1000);
-    return () => window.clearInterval(timer);
+    // Pull fresh enquiries from Supabase so jobs created on another device show up.
+    const syncTimer = window.setInterval(() => {
+      void loadWorkshopEnquiries().then(() => {
+        if (active) setVersion((value) => value + 1);
+      });
+    }, 15000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      window.clearInterval(syncTimer);
+    };
   }, []);
 
   const rows = useMemo(() => {

@@ -229,7 +229,7 @@ function RootComponent() {
   // Starts the Supabase sync once and re-renders the tree when the cloud copy
   // lands, so every store that read the on-device replica during the first
   // render picks up the authoritative data without a page reload.
-  useCloudSync();
+  const cloudState = useCloudSync();
 
   // Contact details are module bindings, so a page that rendered before the saved
   // settings arrived keeps the old number. Remounting the outlet once when they
@@ -243,6 +243,29 @@ function RootComponent() {
   return (
     <QueryClientProvider client={queryClient}>
       <RouteAnalytics />
+      {cloudState === "offline" ? (
+        <div
+          role="status"
+          data-testid="cloud-offline-banner"
+          style={{
+            position: "fixed",
+            bottom: "12px",
+            left: "50%",
+            transform: "translateX(-50%)",
+            zIndex: 9999,
+            background: "#111827",
+            color: "#ffffff",
+            fontSize: "12px",
+            lineHeight: 1.4,
+            padding: "6px 12px",
+            borderRadius: "999px",
+            boxShadow: "0 4px 14px rgba(0,0,0,0.25)",
+            pointerEvents: "none",
+          }}
+        >
+          Offline: data may not sync across devices.
+        </div>
+      ) : null}
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
       <Outlet key={settingsRevision} />
       {/* New-message / order alerts, and the glass toast they appear in. */}
