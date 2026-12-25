@@ -44,7 +44,7 @@ const schema = z.object({
 
 /** 14 MB of video fits safely inside one Gemini inline request. */
 const MAX_INLINE_VIDEO_BYTES = 14 * 1024 * 1024;
-const GEMINI_MODEL = "gemini-2.5-flash";
+const GEMINI_MODEL = "gemini-3.5-flash-lite";
 
 type GeminiPart =
   | { text: string }
