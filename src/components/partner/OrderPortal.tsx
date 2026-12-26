@@ -1046,9 +1046,7 @@ function InvoiceModal({
 
           <footer className="mw-invoice-foot">
             <p>Payment received online through Motor Wallah. Thank you for your order.</p>
-            <small>
-              Mock invoice for the demo build — not a GST tax document. Status: {order.status}.
-            </small>
+            <small>Status: {order.status}.</small>
           </footer>
         </div>
       </div>

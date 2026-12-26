@@ -351,8 +351,8 @@ export async function saveBanner(
 
 /**
  * Random, unguessable part of an upload path. A timestamp alone made every
- * banner address predictable ("/banners/home_top-1720000000000.jpg"), so a
- * removed ad stayed reachable at a guessable URL.
+ * banner address predictable, so a removed ad stayed reachable at a guessable
+ * URL.
  */
 const randomSuffix = () => {
   const uuid = globalThis.crypto?.randomUUID?.();

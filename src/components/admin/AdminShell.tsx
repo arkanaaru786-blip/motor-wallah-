@@ -238,8 +238,12 @@ export function AdminShell({
       setCities([...names].sort((a, b) => a.localeCompare(b)));
     };
     collect();
-    void ensureDealers().then(collect).catch(() => {});
-    void loadPartners().then(collect).catch(() => {});
+    void ensureDealers()
+      .then(collect)
+      .catch((error) => console.error("[AdminShell] dealer city load failed:", error));
+    void loadPartners()
+      .then(collect)
+      .catch((error) => console.error("[AdminShell] partner city load failed:", error));
     const offDealers = subscribeToDealers(collect);
     const offPartners = subscribeToPartners(collect);
     return () => {
@@ -261,10 +265,12 @@ export function AdminShell({
   useEffect(() => {
     // Load the real Supabase tables once the control room opens so every admin
     // screen sees rows created on other devices.
-    void loadWorkshopEnquiries().catch(() => undefined);
-    void loadPartners().catch(() => undefined);
-    void loadPayouts().catch(() => undefined);
-    void loadStories().catch(() => undefined);
+    void loadWorkshopEnquiries().catch((error) =>
+      console.error("[AdminShell] workshop enquiries load failed:", error),
+    );
+    void loadPartners().catch((error) => console.error("[AdminShell] partners load failed:", error));
+    void loadPayouts().catch((error) => console.error("[AdminShell] payouts load failed:", error));
+    void loadStories().catch((error) => console.error("[AdminShell] stories load failed:", error));
   }, []);
 
   /* --------------------------------------------------- pending vehicle count */
@@ -281,7 +287,7 @@ export function AdminShell({
           if (!active) return;
           setVehiclePending(result.approvals.filter((row) => row.status === "Pending").length);
         })
-        .catch(() => {});
+        .catch((error) => console.error("[AdminShell] approvals load failed:", error));
     };
     refresh();
     window.addEventListener(ADMIN_APPROVALS_EVENT, refresh);

@@ -803,6 +803,8 @@ async function pushEnquiryRows(rows: WorkshopEnquiry[]): Promise<void> {
   const client = supabaseClient();
   if (!client) return;
   try {
+    // The table grant is for signed-in users only (anon insert is revoked).
+    await startCloudSync();
     const { error } = await client
       .from("workshop_enquiries")
       .upsert(rows.map(toEnquiryRow), { onConflict: "id" });

@@ -5,7 +5,7 @@
  * paid workshop estimates and finance leads — so the desk can never show a
  * payout that has no underlying sale. Only the "paid" mark is stored here.
  */
-import { replicaCache, replicaRead, replicaWrite } from "@/lib/cloud-store";
+import { replicaCache, replicaRead, replicaWrite, startCloudSync } from "@/lib/cloud-store";
 import { readShopOrders } from "@/lib/shop-orders";
 import { allWorkshopEnquiries } from "@/lib/workshop-enquiries";
 import { readLeadQueue } from "@/lib/leads";
@@ -193,6 +193,10 @@ async function pushPayouts(rows: PayoutRow[], paid: Record<string, string>): Pro
   }
 
   const payload = rows.map((row) => toUpsert(row, paid[row.id] ?? null));
+  if (!staffReady) {
+    // The table grant is for signed-in users only (anon insert is revoked).
+    await startCloudSync();
+  }
   const target = staffReady ? staff : supabaseClient();
   if (!target) return;
   const insertRows = staffReady ? payload : payload.filter((row) => row.department === "Service");

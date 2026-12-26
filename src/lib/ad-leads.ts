@@ -1,3 +1,4 @@
+import { startCloudSync } from "@/lib/cloud-store";
 import { describeSupabaseError, supabaseClient } from "@/lib/supabase";
 import { staffClient, staffSession } from "@/lib/staff-auth";
 import type { Banner } from "@/lib/banners";
@@ -70,6 +71,10 @@ export async function submitAdLead(input: AdLeadInput): Promise<{ ok: boolean; e
       error: "The enquiry service is not configured for this build, so nothing was saved.",
     };
   }
+  // The table grant is for signed-in users only (anon insert is revoked).
+  await startCloudSync().catch((error) =>
+    console.error("[ad-leads] cloud sync failed:", error),
+  );
 
   const { error } = await client.from("ad_leads").insert({
     banner_section: input.banner.section,
