@@ -66,6 +66,16 @@ export const CATEGORIES: CategoryDef[] = [
         ["Orbiter", 2025, NOW],
       ],
       "Bajaj (EV)": [["Chetak", 2020, NOW]],
+      "Hero Electric": [
+        ["Optima", 2018, NOW],
+        ["NYX", 2019, NOW],
+        ["Photon", 2019, NOW],
+      ],
+      Revolt: [
+        ["RV400", 2019, NOW],
+        ["RV300", 2019, NOW],
+      ],
+      Citroen: [["eC3", 2023, NOW]],
     },
   },
   {
@@ -126,6 +136,25 @@ export const CATEGORIES: CategoryDef[] = [
       "Ola Electric": [
         ["S1 Pro", 2021, NOW],
         ["S1 Air", 2023, NOW],
+      ],
+      KTM: [
+        ["Duke 200", 2012, NOW],
+        ["Duke 390", 2014, NOW],
+        ["RC 390", 2015, NOW],
+      ],
+      Jawa: [
+        ["Jawa 42", 2018, NOW],
+        ["Jawa Classic", 2018, NOW],
+      ],
+      "Harley-Davidson": [
+        ["Iron 883", 2010, NOW],
+        ["Forty-Eight", 2010, NOW],
+        ["X440", 2023, NOW],
+      ],
+      Triumph: [
+        ["Speed 400", 2023, NOW],
+        ["Scrambler 400X", 2023, NOW],
+        ["Bonneville", 2000, NOW],
       ],
     },
   },
@@ -233,6 +262,19 @@ export const CATEGORIES: CategoryDef[] = [
         ["Furio 7", 2019, NOW],
         ["Blazo X 28", 2015, NOW],
       ],
+      MAN: [["CLA 25.300", 2010, NOW]],
+      Volvo: [
+        ["FM 420", 2010, NOW],
+        ["FH 520", 2012, NOW],
+      ],
+      Scania: [
+        ["R 500", 2010, NOW],
+        ["G 410", 2012, NOW],
+      ],
+      Isuzu: [
+        ["FVR", 2015, NOW],
+        ["D-Max", 2012, NOW],
+      ],
     },
   },
   {
@@ -263,6 +305,14 @@ export const CATEGORIES: CategoryDef[] = [
         ["Urbania", 2022, NOW],
       ],
       "BharatBenz Buses": [["Staff Bus 1017", 2015, NOW]],
+      Volvo: [
+        ["9600", 2010, NOW],
+        ["9400", 2008, NOW],
+      ],
+      Scania: [
+        ["Metrolink", 2012, NOW],
+        ["Touring", 2012, NOW],
+      ],
     },
   },
   {
@@ -298,6 +348,22 @@ export const CATEGORIES: CategoryDef[] = [
       ],
       "New Holland": [["3630 TX", 2009, NOW]],
       Eicher: [["380", 2005, NOW]],
+      Kubota: [
+        ["MU5501", 2015, NOW],
+        ["B2441", 2015, NOW],
+      ],
+      Escorts: [
+        ["Farmtrac 60", 2005, NOW],
+        ["Powertrac 439", 2010, NOW],
+      ],
+      VST: [
+        ["Shakti 375", 2012, NOW],
+        ["Mitsubishi 180", 2008, NOW],
+      ],
+      Captain: [
+        ["200 DI", 2010, NOW],
+        ["280 DI", 2012, NOW],
+      ],
     },
   },
   {

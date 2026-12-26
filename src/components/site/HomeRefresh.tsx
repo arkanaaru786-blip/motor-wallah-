@@ -35,7 +35,12 @@ import { BannerMedia, bannerLinkProps } from "@/components/site/BannerAd";
 import { useAdLeadDialog } from "@/components/site/AdLeadDialog";
 import { StoryQuickAdd } from "@/components/site/StoryQuickAdd";
 import { activeBanner, useBanners } from "@/lib/banners";
-import { FEATURED_BRANDS } from "@/lib/brand-directory";
+import {
+  BRAND_CATEGORIES,
+  canonicalBrandName,
+  type BrandCategoryId,
+} from "@/lib/brand-list";
+import { logoForBrand } from "@/lib/brand-logos";
 import { approvedStories, type Story } from "@/lib/stories";
 import { MAIN_NAV, PARTS_NAV_SEARCH } from "@/lib/site";
 import { MobileNav } from "@/components/site/MobileNavDrawer";
@@ -291,33 +296,57 @@ export function PrestigeHero() {
 /* Brand logos                                                         */
 /* ------------------------------------------------------------------ */
 
-const GROUP_LABEL = {
-  cars: "Cars",
-  bikes: "Bikes",
-  commercial: "Trucks",
-  tractors: "Tractors",
-  "three-wheelers": "3-Wheelers",
-} as const;
-
 export function PristineBrands() {
+  const [active, setActive] = useState<BrandCategoryId>("cars");
+  const category = BRAND_CATEGORIES.find((item) => item.id === active) ?? BRAND_CATEGORIES[0]!;
+
   return (
-    <section className="mwh-brands" aria-label="Featured vehicle brands">
-      <div className="home-container mwh-brands-rail">
-        {FEATURED_BRANDS.map((brand) => (
-          <Link
-            key={brand.name}
-            to="/buy"
-            search={{ category: brand.category }}
-            className="mwh-brand"
-            aria-label={`Browse ${brand.name} ${GROUP_LABEL[brand.group]}`}
-          >
-            <img src={brand.logo} alt={`${brand.name} logo`} loading="lazy" />
-            <small>{GROUP_LABEL[brand.group]}</small>
+    <section className="mwh-brands" aria-label="Vehicle brands by category">
+      <div className="home-container">
+        <div className="mwh-brand-tabs" role="tablist" aria-label="Brand categories">
+          {BRAND_CATEGORIES.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              role="tab"
+              aria-selected={active === item.id}
+              className={`mwh-brand-tab${active === item.id ? " is-active" : ""}`}
+              onClick={() => setActive(item.id)}
+              data-testid={`brand-tab-${item.id}`}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+        <div
+          className="mwh-brands-rail"
+          role="tabpanel"
+          aria-label={`${category.label} brands`}
+        >
+          {category.brands.map((name) => {
+            const logo = logoForBrand(name);
+            const canonical = canonicalBrandName(category.id, name);
+            return (
+              <Link
+                key={name}
+                to="/buy"
+                search={{ category: category.buyCategory, brand: canonical }}
+                className="mwh-brand"
+                aria-label={`Browse ${name} ${category.label}`}
+              >
+                {logo ? (
+                  <img src={logo} alt={`${name} logo`} loading="lazy" />
+                ) : (
+                  <span className="mwh-brand-fallback">{name}</span>
+                )}
+                <small>{category.label}</small>
+              </Link>
+            );
+          })}
+          <Link to="/all-brands" className="mwh-brand mwh-brand--all">
+            &amp; More Brands <ArrowRight size={14} aria-hidden="true" />
           </Link>
-        ))}
-        <Link to="/all-brands" className="mwh-brand mwh-brand--all">
-          &amp; More Brands <ArrowRight size={14} aria-hidden="true" />
-        </Link>
+        </div>
       </div>
     </section>
   );

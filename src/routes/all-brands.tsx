@@ -62,12 +62,16 @@ function Page() {
                     <Link
                       key={`${group.id}-${brand.name}`}
                       to="/buy"
-                      search={{ category: brand.category }}
+                      search={{ category: brand.category, brand: brand.name }}
                       className="mwh-brand-card"
                       aria-label={`Browse ${brand.name} ${group.label.toLowerCase()}`}
                     >
                       <span className="mwh-brand-tile">
-                        <img src={brand.logo} alt={`${brand.name} logo`} loading="lazy" />
+                        {brand.logo ? (
+                          <img src={brand.logo} alt={`${brand.name} logo`} loading="lazy" />
+                        ) : (
+                          <span className="mwh-brand-fallback">{brand.name}</span>
+                        )}
                       </span>
                       <strong>{brand.name}</strong>
                       <span className="mwh-brand-go">

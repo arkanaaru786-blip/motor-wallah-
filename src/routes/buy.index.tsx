@@ -57,6 +57,7 @@ const DESCRIPTION =
 
 type BuySearch = {
   category?: BuyCategoryId | undefined;
+  brand?: string | undefined;
   service?: BuyServiceId | undefined;
 };
 
@@ -68,6 +69,7 @@ export const Route = createFileRoute("/buy/")({
     // Category and service are mutually exclusive — a category wins if both
     // somehow arrive in the URL.
     category: isCategoryId(search["category"]) ? search["category"] : undefined,
+    brand: typeof search["brand"] === "string" && search["brand"].trim() ? search["brand"].trim() : undefined,
     service:
       !isCategoryId(search["category"]) && isBuyServiceId(search["service"])
         ? search["service"]
@@ -130,7 +132,7 @@ const matchesServiceSearch = (listing: BuyServiceListing, query: string) => {
 };
 
 function BuyPage() {
-  const { category: categoryParam, service: serviceParam } = Route.useSearch();
+  const { category: categoryParam, brand: brandParam, service: serviceParam } = Route.useSearch();
   const navigate = useNavigate();
   const category = getBuyCategory(categoryParam) ?? null;
   const service = getBuyServiceCategory(serviceParam) ?? null;
@@ -184,9 +186,15 @@ function BuyPage() {
   // Every category gets a clean filter state and its own price range.
   // The saved city is the default location filter.
   useEffect(() => {
-    setFilters(defaultFilters(bounds.min, bounds.max, savedCity));
+    const next = defaultFilters(bounds.min, bounds.max, savedCity);
+    // A brand link (homepage strip, /all-brands) opens BUY with that brand filtered.
+    if (categoryId && brandParam) {
+      const match = brandTilesFor(categoryId).find((item) => item.brand === brandParam);
+      if (match) next.brand = match.brand;
+    }
+    setFilters(next);
     setShortlistedOnly(false);
-  }, [categoryId, bounds.min, bounds.max, savedCity]);
+  }, [categoryId, brandParam, bounds.min, bounds.max, savedCity]);
 
   useEffect(() => {
     setServiceFilters(defaultServiceFilters(bounds.min, bounds.max, savedCity));

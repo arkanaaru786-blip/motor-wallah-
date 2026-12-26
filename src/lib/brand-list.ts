@@ -1,0 +1,197 @@
+/**
+ * Shared category-wise brand list for Motor Wallah.
+ *
+ * One source of truth for:
+ *  - homepage category tabs / brand strip
+ *  - /all-brands page
+ *  - every vehicle form (category -> brand -> model)
+ *
+ * `brands` holds the customer-facing brand names exactly as listed for each
+ * category. `catalogNames` maps a listed brand to the name used inside the
+ * vehicle catalogue, so one brand never appears twice (e.g. "Tata" in Trucks
+ * uses the existing "Tata Motors" catalogue key and its listings).
+ */
+
+export type BrandCategoryId =
+  | "cars"
+  | "bikes"
+  | "trucks"
+  | "buses"
+  | "tractors"
+  | "three-wheelers"
+  | "ev";
+
+export type BrandListBuyCategory = BrandCategoryId;
+
+export type BrandCategory = {
+  id: BrandCategoryId;
+  /** Tab / group label. */
+  label: string;
+  /** BUY category used by /buy?category=... */
+  buyCategory: BrandListBuyCategory;
+  blurb: string;
+  brands: string[];
+  /** Listed name -> catalogue / listing brand name (only where they differ). */
+  catalogNames?: Record<string, string>;
+};
+
+export const BRAND_CATEGORIES: BrandCategory[] = [
+  {
+    id: "cars",
+    label: "Cars",
+    buyCategory: "cars",
+    blurb: "Hatchbacks, sedans and SUVs.",
+    brands: [
+      "Maruti Suzuki",
+      "Hyundai",
+      "Tata",
+      "Mahindra",
+      "Toyota",
+      "Kia",
+      "Honda",
+      "Renault",
+      "Nissan",
+      "Volkswagen",
+      "Skoda",
+      "Ford",
+      "MG",
+      "Citroen",
+      "Jeep",
+      "Isuzu",
+      "Force Motors",
+      "Datsun",
+    ],
+  },
+  {
+    id: "bikes",
+    label: "Bikes",
+    buyCategory: "bikes",
+    blurb: "Motorcycles, scooters and EVs.",
+    brands: [
+      "Honda",
+      "Bajaj",
+      "TVS",
+      "Hero",
+      "Yamaha",
+      "Suzuki",
+      "KTM",
+      "Jawa",
+      "Royal Enfield",
+      "Harley-Davidson",
+      "Triumph",
+    ],
+  },
+  {
+    id: "trucks",
+    label: "Trucks",
+    buyCategory: "trucks",
+    blurb: "Light, medium and heavy trucks.",
+    brands: [
+      "Tata",
+      "Ashok Leyland",
+      "BharatBenz",
+      "Eicher",
+      "MAN",
+      "Volvo",
+      "Scania",
+      "Isuzu",
+      "Mahindra",
+    ],
+    catalogNames: {
+      Tata: "Tata Motors",
+      Eicher: "Eicher Trucks",
+      Mahindra: "Mahindra Trucks",
+    },
+  },
+  {
+    id: "buses",
+    label: "Buses",
+    buyCategory: "buses",
+    blurb: "School, staff, tourist and route buses.",
+    brands: ["Tata", "Ashok Leyland", "BharatBenz", "Volvo", "Scania"],
+    catalogNames: {
+      Tata: "Tata Buses",
+      "Ashok Leyland": "Ashok Leyland Buses",
+      BharatBenz: "BharatBenz Buses",
+    },
+  },
+  {
+    id: "tractors",
+    label: "Tractors",
+    buyCategory: "tractors",
+    blurb: "Farm and haulage tractors.",
+    brands: [
+      "Mahindra",
+      "Swaraj",
+      "John Deere",
+      "Kubota",
+      "New Holland",
+      "Massey Ferguson",
+      "Escorts",
+      "VST",
+      "Captain",
+    ],
+  },
+  {
+    id: "three-wheelers",
+    label: "3-Wheelers",
+    buyCategory: "three-wheelers",
+    blurb: "Passenger and cargo autos.",
+    brands: ["Bajaj", "Piaggio", "Mahindra", "TVS", "Atul Auto"],
+    catalogNames: {
+      Mahindra: "Mahindra (3W)",
+      TVS: "TVS (3W)",
+      "Atul Auto": "Atul",
+    },
+  },
+  {
+    id: "ev",
+    label: "EV",
+    buyCategory: "ev",
+    blurb: "Electric cars, scooters and three-wheelers.",
+    brands: [
+      "Tata",
+      "MG",
+      "Mahindra",
+      "Ola Electric",
+      "Ather",
+      "Hero Electric",
+      "Bajaj",
+      "TVS",
+      "Revolt",
+      "BYD",
+      "Citroen",
+    ],
+    catalogNames: {
+      Tata: "Tata Motors (EV)",
+      MG: "MG (EV)",
+      Mahindra: "Mahindra (EV)",
+      "Ola Electric": "Ola Electric (EV)",
+      Ather: "Ather (EV)",
+      Bajaj: "Bajaj (EV)",
+      TVS: "TVS (EV)",
+      BYD: "BYD (EV)",
+    },
+  },
+];
+
+export const getBrandCategory = (id: BrandCategoryId) =>
+  BRAND_CATEGORIES.find((category) => category.id === id)!;
+
+/** Listed brand name -> catalogue / listing brand name. */
+export const canonicalBrandName = (categoryId: BrandCategoryId, listedName: string) => {
+  const category = getBrandCategory(categoryId);
+  return category.catalogNames?.[listedName] ?? listedName;
+};
+
+/** Canonical brand names for one category, in the listed order. */
+export const canonicalBrandsFor = (categoryId: BrandCategoryId): string[] => {
+  const category = getBrandCategory(categoryId);
+  return category.brands.map((name) => canonicalBrandName(categoryId, name));
+};
+
+/** Canonical brand names for a BUY category id (cars, trucks, ev, ...). */
+export const sharedBrandsForBuyCategory = (buyCategoryId: string): string[] => {
+  const category = BRAND_CATEGORIES.find((item) => item.buyCategory === buyCategoryId);
+  return category ? canonicalBrandsFor(category.id) : [];
+};

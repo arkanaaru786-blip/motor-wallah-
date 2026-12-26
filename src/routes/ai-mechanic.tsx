@@ -39,6 +39,21 @@ import {
   type DiagnosisVehicleType,
 } from "@/lib/ai-diagnoses";
 import { formatBytes, toDiagnosisMedia } from "@/lib/ai-diagnoses-media";
+import { canonicalBrandsFor, type BrandCategoryId } from "@/lib/brand-list";
+import { catalogModelsFor, type BuyCategoryId } from "@/lib/buy-catalog";
+
+/** AI Mechanic vehicle type -> shared brand category / BUY category. */
+const AI_VEHICLE_CATEGORY: Record<
+  DiagnosisVehicleType,
+  { brandCategory: BrandCategoryId; buyCategory: BuyCategoryId }
+> = {
+  car: { brandCategory: "cars", buyCategory: "cars" },
+  bike: { brandCategory: "bikes", buyCategory: "bikes" },
+  "three-wheeler": { brandCategory: "three-wheelers", buyCategory: "three-wheelers" },
+  truck: { brandCategory: "trucks", buyCategory: "trucks" },
+  bus: { brandCategory: "buses", buyCategory: "buses" },
+  tractor: { brandCategory: "tractors", buyCategory: "tractors" },
+};
 
 const TITLE = "AI Mechanic — Photo, Video & Sound Diagnosis | Motor Wallah";
 const DESCRIPTION =
@@ -90,6 +105,10 @@ function Page() {
   const [busy, setBusy] = useState(false);
   const [recording, setRecording] = useState(false);
   const [saved, setSaved] = useState<AiDiagnosis | null>(null);
+
+  const aiCategory = AI_VEHICLE_CATEGORY[vehicleType];
+  const aiBrands = canonicalBrandsFor(aiCategory.brandCategory);
+  const aiModels = brand ? catalogModelsFor(aiCategory.buyCategory, brand) : [];
 
   const photoRef = useRef<HTMLInputElement>(null);
   const videoRef = useRef<HTMLInputElement>(null);
@@ -270,7 +289,11 @@ function Page() {
                         role="radio"
                         aria-checked={vehicleType === id}
                         className={`mw-ai-choice${vehicleType === id ? " is-on" : ""}`}
-                        onClick={() => setVehicleType(id)}
+                        onClick={() => {
+                          setVehicleType(id);
+                          setBrand("");
+                          setModel("");
+                        }}
                         data-testid={`ai-vehicle-${id}`}
                       >
                         <Icon size={20} />
@@ -283,25 +306,47 @@ function Page() {
                   <div className="mw-ai-grid">
                     <label className="mw-ai-field">
                       <span>Brand (optional)</span>
-                      <input
-                        type="text"
+                      <select
                         value={brand}
-                        placeholder="e.g. Maruti Suzuki"
-                        maxLength={40}
-                        onChange={(event) => setBrand(event.target.value)}
+                        onChange={(event) => {
+                          setBrand(event.target.value);
+                          setModel("");
+                        }}
                         data-testid="ai-brand"
-                      />
+                      >
+                        <option value="">Select brand</option>
+                        {aiBrands.map((name) => (
+                          <option key={name} value={name}>
+                            {name}
+                          </option>
+                        ))}
+                      </select>
                     </label>
                     <label className="mw-ai-field">
                       <span>Model (optional)</span>
-                      <input
-                        type="text"
-                        value={model}
-                        placeholder="e.g. Swift VXi"
-                        maxLength={40}
-                        onChange={(event) => setModel(event.target.value)}
-                        data-testid="ai-model"
-                      />
+                      {aiModels.length > 0 ? (
+                        <select
+                          value={model}
+                          onChange={(event) => setModel(event.target.value)}
+                          data-testid="ai-model"
+                        >
+                          <option value="">Select model</option>
+                          {aiModels.map((name) => (
+                            <option key={name} value={name}>
+                              {name}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <input
+                          type="text"
+                          value={model}
+                          placeholder={brand ? "e.g. Swift VXi" : "Select a brand first"}
+                          maxLength={40}
+                          onChange={(event) => setModel(event.target.value)}
+                          data-testid="ai-model"
+                        />
+                      )}
                     </label>
                   </div>
 

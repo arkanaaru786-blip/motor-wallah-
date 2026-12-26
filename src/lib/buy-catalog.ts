@@ -25,6 +25,7 @@ import { EXTRA_DEMO_CARS, EXTRA_DEMO_LISTINGS } from "@/lib/buy-demo-inventory";
 import { DEMO_CONTENT_ENABLED } from "@/lib/production";
 import { modelsForBrand, BRAND_NAMES } from "@/lib/vehicle-catalog";
 import { hasBrandLogo } from "@/components/buy/BrandArt";
+import { sharedBrandsForBuyCategory } from "@/lib/brand-list";
 import {
   CATEGORIES,
   CATEGORY_LISTINGS,
@@ -381,13 +382,22 @@ const catalogBrandsIn = (categoryId: BuyCategoryId): string[] => {
  */
 export const brandTilesFor = (categoryId: BuyCategoryId): { brand: string; count: number }[] => {
   const stocked = brandsInCategory(categoryId);
-  const have = new Set(stocked.map((b) => b.brand));
-  const extra = catalogBrandsIn(categoryId)
-    .filter((brand) => !have.has(brand))
+  const counts = new Map(stocked.map((item) => [item.brand, item.count]));
+  const have = new Set<string>();
+  const tiles: { brand: string; count: number }[] = [];
+  const add = (brand: string) => {
+    if (have.has(brand)) return;
+    have.add(brand);
+    tiles.push({ brand, count: counts.get(brand) ?? 0 });
+  };
+  // Shared category-wise brand list first, in its listed order.
+  sharedBrandsForBuyCategory(categoryId).forEach(add);
+  stocked.forEach((item) => add(item.brand));
+  catalogBrandsIn(categoryId)
     .filter((brand) => (categoryId === "cars" ? hasBrandLogo(brand) : true))
     .sort((a, b) => a.localeCompare(b))
-    .map((brand) => ({ brand, count: 0 }));
-  return [...stocked, ...extra];
+    .forEach(add);
+  return tiles;
 };
 
 /**
