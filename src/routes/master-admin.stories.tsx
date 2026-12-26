@@ -36,9 +36,9 @@ function StoriesModerationRoute() {
     return (
       <AccessDenied
         title="Stories moderation is restricted"
-        description="Only a super admin can approve, reject or delete customer stories."
+        description="Only a super admin can hide, restore or delete customer stories."
       />
     );
   }
-  return <StoriesModeration initialFilter={search.status ?? "pending"} />;
+  return <StoriesModeration initialFilter={search.status ?? "approved"} />;
 }

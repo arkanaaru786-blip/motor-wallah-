@@ -1,9 +1,11 @@
 /**
  * Motor Wallah Stories — customer photos and videos of their vehicles and parts.
  *
- * Every upload starts as `pending`. Only `approved` stories are shown on the
- * public /stories page; the Master Control Room has a moderation tab
- * (/master-admin/stories) that approves or rejects them.
+ * Uploads go live at once (`approved`) after an automatic check: file type,
+ * size, banned words and a per-user rate limit. The Master Control Room has a
+ * moderation tab (/master-admin/stories) that lists live stories and can hide
+ * or delete any story at once. The shared `stories` table also enforces a
+ * 5-per-24-hours insert limit (supabase/stories-insert-fix.sql).
  *
  * Storage: the Supabase-backed `app_records` collection `mw_stories_v1`, plus a
  * best-effort row in public.stories (supabase/stories.sql). A photo is kept as a
@@ -47,7 +49,7 @@ export type Story = {
 
 /** Limits shown to the customer before they pick a file. */
 export const STORY_RULES = {
-  photoMaxBytes: 10 * 1024 * 1024,
+  photoMaxBytes: 5 * 1024 * 1024,
   videoMaxBytes: 25 * 1024 * 1024,
   /** Above this a photo is recorded but not shown as a thumbnail. */
   keepUrlBelowBytes: 1.5 * 1024 * 1024,
@@ -60,7 +62,7 @@ const VIDEO_EXT = ["mp4", "webm", "mov"];
 
 const extension = (name: string) => name.split(".").pop()?.toLowerCase() ?? "";
 
-/** Words a file name must not contain. Checked before the file leaves the device. */
+/** Words a file name, name or caption must not contain. Checked before upload. */
 const BANNED_WORDS = [
   "porn",
   "porno",
@@ -78,7 +80,30 @@ const BANNED_WORDS = [
   "boobs",
   "lingerie",
   "fetish",
+  "abuse",
+  "abusive",
+  "spam",
+  "scam",
+  "fraud",
+  "hate",
+  "racist",
+  "drugs",
+  "gambling",
+  "casino",
+  "weapon",
+  "terrorist",
 ];
+
+/** Words that are not allowed in a story name, caption or file name. */
+export const STORY_MAX_PER_DAY = 5;
+
+const tokensOf = (text: string) => ` ${text.toLowerCase().replace(/[^a-z0-9]+/g, " ")} `;
+
+/** True when the text contains a blocked word as a whole word. */
+export function hasBannedWords(text: string): boolean {
+  const tokens = tokensOf(text);
+  return BANNED_WORDS.some((word) => tokens.includes(` ${word} `));
+}
 
 /** Shown in a red popup when a file fails the check. */
 export const STORY_BLOCK_MESSAGE =
@@ -95,8 +120,7 @@ export function checkStoryFile(file: File): { ok: true; kind: StoryMediaKind } |
   const isVideo = STORY_RULES.videoTypes.includes(type as never) || VIDEO_EXT.includes(ext);
   if (!isPhoto && !isVideo) return { ok: false };
 
-  const words = file.name.toLowerCase().replace(/[^a-z0-9]+/g, " ");
-  if (BANNED_WORDS.some((word) => words.includes(word))) return { ok: false };
+  if (hasBannedWords(file.name)) return { ok: false };
 
   if (isPhoto && file.size > STORY_RULES.photoMaxBytes) return { ok: false };
   if (isVideo && file.size > STORY_RULES.videoMaxBytes) return { ok: false };
@@ -142,7 +166,7 @@ export async function toStoryMedia(file: File, url = ""): Promise<StoryValidatio
     return { ok: false, error: "Choose a photo (JPG, PNG, WebP) or a video (MP4, WebM)." };
   }
   if (isPhoto && file.size > STORY_RULES.photoMaxBytes) {
-    return { ok: false, error: "This photo is larger than 10 MB. Please choose a smaller file." };
+    return { ok: false, error: "This photo is larger than 5 MB. Please choose a smaller file." };
   }
   if (isVideo && file.size > STORY_RULES.videoMaxBytes) {
     return { ok: false, error: "This video is larger than 25 MB. Please choose a shorter clip." };
@@ -399,11 +423,36 @@ export function publishStory(input: {
 }): StoryResult {
   const name = (input.name ?? "").trim().slice(0, 60) || "Motor Wallah fan";
   const mobile = (input.mobile ?? "").replace(/\D/g, "").slice(-10);
+  const caption = (input.caption ?? "").trim().slice(0, 160);
+
+  // Auto-filter: clear rejection messages for blocked text and wrong files.
+  if (hasBannedWords(name) || hasBannedWords(caption) || hasBannedWords(input.media.name)) {
+    return { ok: false, error: STORY_BLOCK_MESSAGE };
+  }
+  const mediaType = (input.media.type || "").toLowerCase();
+  const photoOk =
+    input.media.kind === "photo" &&
+    (STORY_RULES.photoTypes.includes(mediaType as never) ||
+      PHOTO_EXT.includes(extension(input.media.name)));
+  const videoOk =
+    input.media.kind === "video" &&
+    (STORY_RULES.videoTypes.includes(mediaType as never) ||
+      VIDEO_EXT.includes(extension(input.media.name)));
+  if (!photoOk && !videoOk) {
+    return { ok: false, error: STORY_BLOCK_MESSAGE };
+  }
+  if (input.media.kind === "photo" && input.media.size > STORY_RULES.photoMaxBytes) {
+    return { ok: false, error: "This photo is larger than 5 MB. Please choose a smaller file." };
+  }
+  if (input.media.kind === "video" && input.media.size > STORY_RULES.videoMaxBytes) {
+    return { ok: false, error: "This video is larger than 25 MB. Please choose a shorter clip." };
+  }
+
   const story: Story = {
     id: makeId(),
     name,
     mobile,
-    caption: (input.caption ?? "").trim().slice(0, 160),
+    caption,
     media: input.media,
     status: "approved",
     createdAt: new Date().toISOString(),
@@ -429,16 +478,36 @@ export async function instantStoryUpload(
   file: File,
   who: { name?: string; mobile?: string } = {},
 ): Promise<InstantStoryResult> {
-  if (!checkStoryFile(file).ok) {
+  // Auto-filter: clear rejection messages for wrong type or too-large files.
+  const checked = await toStoryMedia(file);
+  if (!checked.ok) return { ok: false, blocked: true, error: checked.error };
+  if (hasBannedWords(file.name)) {
+    return { ok: false, blocked: true, error: STORY_BLOCK_MESSAGE };
+  }
+  // Rate limit: one person may publish at most 5 stories in a rolling 24 hours.
+  const whoMobile = (who.mobile ?? "").replace(/\D/g, "").slice(-10);
+  if (whoMobile) {
+    const since = Date.now() - 24 * 60 * 60 * 1000;
+    const recent = listStories().filter((story) => {
+      if (story.mobile !== whoMobile) return false;
+      const time = new Date(story.createdAt).getTime();
+      return Number.isFinite(time) && time > since;
+    }).length;
+    if (recent >= STORY_MAX_PER_DAY) {
+      return {
+        ok: false,
+        blocked: false,
+        error: "You can publish up to 5 stories in 24 hours. Please try again later.",
+      };
+    }
+  }
+  if (who.name && hasBannedWords(who.name)) {
     return { ok: false, blocked: true, error: STORY_BLOCK_MESSAGE };
   }
   const flagged = await aiStoryCheck(file);
   if (flagged && !flagged.ok) {
     return { ok: false, blocked: true, error: STORY_BLOCK_MESSAGE };
   }
-
-  const checked = await toStoryMedia(file);
-  if (!checked.ok) return { ok: false, blocked: true, error: STORY_BLOCK_MESSAGE };
 
   let url = "";
   const uploaded = await uploadStoryMedia(file);
@@ -507,19 +576,39 @@ async function updateStoryRow(
   }
 }
 
+/** Remove the uploaded media file from the stories-media bucket. */
+async function deleteStoryMedia(url: string): Promise<void> {
+  const marker = `/storage/v1/object/public/${STORIES_MEDIA_BUCKET}/`;
+  if (!url || !url.includes(marker) || typeof window === "undefined") return;
+  const client = staffClient() ?? supabaseClient();
+  if (!client) return;
+  try {
+    const encoded = url.slice(url.indexOf(marker) + marker.length).split("?")[0] ?? "";
+    const path = decodeURIComponent(encoded);
+    if (!path) return;
+    const { error } = await client.storage.from(STORIES_MEDIA_BUCKET).remove([path]);
+    if (error) console.error("[stories] media delete failed:", error.message);
+  } catch (error) {
+    console.error("[stories] media delete threw:", error);
+  }
+}
+
 /**
  * Admin action: remove a story from the platform at once. It leaves the rail
- * and the moderation list on the next render, and the row is deleted too.
+ * and the moderation list on the next render. The database row and the uploaded
+ * photo or video file are deleted too.
  */
 export function deleteStory(id: string): { ok: boolean; error?: string } {
   const stories = listStories();
-  if (!stories.some((story) => story.id === id)) {
+  const found = stories.find((story) => story.id === id);
+  if (!found) {
     return { ok: false, error: "Story not found on this device." };
   }
   if (!writeStories(stories.filter((story) => story.id !== id))) {
     return { ok: false, error: "This browser blocked storage." };
   }
   void deleteStoryRow(id);
+  void deleteStoryMedia(found.media.url);
   return { ok: true };
 }
 

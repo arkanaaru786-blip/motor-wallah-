@@ -121,7 +121,8 @@ function StoriesPage() {
             <h2 className="mw-stories-board-title">Share a photo or a short clip</h2>
             <p className="mw-stories-board-text">
               Show your car, bike or the part you just fitted. Press “Your story” and pick a photo up
-              to 10 MB or a video up to 25 MB. Bad or adult files are blocked before upload.
+              to 5 MB or a video up to 25 MB. Bad words, wrong file types and adult files are blocked
+              before upload. You can post up to 5 stories in 24 hours.
             </p>
           </section>
         </div>

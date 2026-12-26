@@ -36,7 +36,7 @@ const FILTERS: { id: StoryStatus | "all"; label: string }[] = [
  * every other admin panel are untouched.
  */
 export function StoriesModeration({
-  initialFilter = "pending",
+  initialFilter = "approved",
 }: {
   initialFilter?: StoryStatus | "all";
 } = {}) {
@@ -147,7 +147,8 @@ export function StoriesModeration({
       <div className="mw-stories-mod-grid">
         {visible.length === 0 ? (
           <p className="mw-stories-mod-empty" data-testid="stories-mod-empty">
-            No story with this status. Uploads from /stories arrive here as Pending.
+            No story with this status. Uploads from /stories go live at once; delete any story
+            that breaks the rules.
           </p>
         ) : (
           visible.map((story) => (
@@ -207,12 +208,35 @@ export function StoriesModeration({
                       <X size={13} aria-hidden="true" /> Reject
                     </button>
                   </div>
+                ) : story.status === "approved" ? (
+                  <div className="mw-stories-mod-actions">
+                    <button
+                      type="button"
+                      className="mw-stories-mod-reject"
+                      onClick={() => decide(story, "rejected")}
+                      data-testid={`stories-hide-${story.id}`}
+                    >
+                      <X size={13} aria-hidden="true" /> Hide
+                    </button>
+                  </div>
                 ) : (
+                  <div className="mw-stories-mod-actions">
+                    <button
+                      type="button"
+                      className="mw-stories-mod-approve"
+                      onClick={() => decide(story, "approved")}
+                      data-testid={`stories-restore-${story.id}`}
+                    >
+                      <Check size={13} aria-hidden="true" /> Show again
+                    </button>
+                  </div>
+                )}
+                {story.status !== "pending" ? (
                   <p className="mw-stories-mod-meta">
                     {story.reviewedAt ? `Reviewed ${when(story.reviewedAt)}` : "Reviewed"}
                     {story.reviewNote ? ` — ${story.reviewNote}` : ""}
                   </p>
-                )}
+                ) : null}
               </div>
             </article>
           ))
