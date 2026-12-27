@@ -39,6 +39,11 @@ import ashokLeyland from "@/assets/brands/ashok-leyland.jpg";
 import atul from "@/assets/brands/atul.jpg";
 import khalsaEv from "@/assets/brands/khalsa-ev.svg";
 import allFineEv from "@/assets/brands/all-fine-ev.svg";
+import nissan from "@/assets/brands/nissan.svg";
+import volkswagen from "@/assets/brands/volkswagen.svg";
+import ktm from "@/assets/brands/ktm.svg";
+import volvo from "@/assets/brands/volvo.svg";
+import scania from "@/assets/brands/scania.svg";
 
 /** Keyed by base brand name (parentheticals and Buses/Trucks suffix stripped). */
 export const BRAND_LOGOS: Record<string, string> = {
@@ -79,6 +84,11 @@ export const BRAND_LOGOS: Record<string, string> = {
   "Atul Auto": atul,
   "Khalsa EV": khalsaEv,
   "All Fine EV": allFineEv,
+  Nissan: nissan,
+  Volkswagen: volkswagen,
+  KTM: ktm,
+  Volvo: volvo,
+  Scania: scania,
 };
 
 const normalizeBrand = (name: string) =>
