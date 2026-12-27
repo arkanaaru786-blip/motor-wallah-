@@ -402,6 +402,9 @@ export const CATEGORIES: CategoryDef[] = [
     catalog: {
       "Tata Buses": [
         ["Starbus", 2005, NOW],
+        ["Starbus City", 2010, NOW],
+        ["Starbus Ultra School", 2012, NOW],
+        ["Starbus EV", 2022, NOW],
         ["Magna", 2010, NOW],
         ["Cityride", 2008, NOW],
         ["Winger", 2007, NOW],
@@ -409,6 +412,8 @@ export const CATEGORIES: CategoryDef[] = [
       "Ashok Leyland Buses": [
         ["Viking", 1990, NOW],
         ["Lynx", 2007, NOW],
+        ["Eagle", 2015, NOW],
+        ["Sunshine", 2012, NOW],
         ["Oyster", 2019, NOW],
       ],
       "Eicher Buses": [
@@ -417,9 +422,13 @@ export const CATEGORIES: CategoryDef[] = [
       ],
       "Force Motors": [
         ["Traveller", 2004, NOW],
+        ["Traveller Mono Bus", 2020, NOW],
         ["Urbania", 2022, NOW],
       ],
-      "BharatBenz Buses": [["Staff Bus 1017", 2015, NOW]],
+      "BharatBenz Buses": [
+        ["School Bus", 2020, NOW],
+        ["Staff Bus 1017", 2015, NOW],
+      ],
       Volvo: [
         ["9600", 2010, NOW],
         ["9400", 2008, NOW],
@@ -427,6 +436,11 @@ export const CATEGORIES: CategoryDef[] = [
       Scania: [
         ["Metrolink", 2012, NOW],
         ["Touring", 2012, NOW],
+        ["Interlink", 2015, NOW],
+      ],
+      "SML Isuzu": [
+        ["S7", 2010, NOW],
+        ["Executive", 2012, NOW],
       ],
     },
   },
