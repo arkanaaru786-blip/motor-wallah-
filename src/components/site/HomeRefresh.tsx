@@ -41,6 +41,7 @@ import {
   type BrandCategoryId,
 } from "@/lib/brand-list";
 import { logoForBrand } from "@/lib/brand-logos";
+import { BrandFallback } from "@/components/buy/BrandArt";
 import { approvedStories, type Story } from "@/lib/stories";
 import { MAIN_NAV, PARTS_NAV_SEARCH } from "@/lib/site";
 import { MobileNav } from "@/components/site/MobileNavDrawer";
@@ -337,7 +338,7 @@ export function PristineBrands() {
                 {logo ? (
                   <img src={logo} alt={`${name} logo`} loading="lazy" />
                 ) : (
-                  <span className="mwh-brand-fallback">{name}</span>
+                  <BrandFallback brand={name} className="mwh-brand-fallback" />
                 )}
                 <small>{category.label}</small>
               </Link>

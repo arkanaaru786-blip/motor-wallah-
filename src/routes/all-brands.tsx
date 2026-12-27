@@ -4,6 +4,7 @@ import { SiteHeader } from "@/components/site/SiteHeader";
 import { SiteFooter } from "@/components/site/SiteFooter";
 import { StickyActions } from "@/components/site/StickyActions";
 import { BRANDS, BRAND_GROUPS } from "@/lib/brand-directory";
+import { BrandFallback } from "@/components/buy/BrandArt";
 
 const TITLE = "All Vehicle Brands — Cars, Bikes, Trucks & Tractors | Motor Wallah";
 const DESCRIPTION =
@@ -70,7 +71,7 @@ function Page() {
                         {brand.logo ? (
                           <img src={brand.logo} alt={`${brand.name} logo`} loading="lazy" />
                         ) : (
-                          <span className="mwh-brand-fallback">{brand.name}</span>
+                          <BrandFallback brand={brand.name} className="mwh-brand-fallback" />
                         )}
                       </span>
                       <strong>{brand.name}</strong>

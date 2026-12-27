@@ -99,3 +99,76 @@ export const brandDisplayName = (brand: string) =>
     .replace(/\s*\(.*?\)\s*/g, "")
     .replace("Buses", "")
     .trim();
+
+/** Brand-specific accent colours used by the styled text fallback. */
+export const BRAND_ACCENTS: Record<string, string> = {
+  Nissan: "#C3002F",
+  Volkswagen: "#001E50",
+  Citroen: "#B5172E",
+  Jeep: "#2F5D46",
+  Isuzu: "#C8102E",
+  Datsun: "#0B5CAB",
+  KTM: "#E85D04",
+  Jawa: "#8C1D22",
+  "Harley-Davidson": "#D95B10",
+  Triumph: "#12284C",
+  MAN: "#B0151C",
+  Volvo: "#1B4B8F",
+  Scania: "#004C99",
+  Kubota: "#D9661A",
+  Escorts: "#0B4EA2",
+  VST: "#1E7A3C",
+  Captain: "#1F6F43",
+  Ather: "#0E8F7D",
+  "Hero Electric": "#D71920",
+  Revolt: "#C81E2A",
+  BYD: "#C8102E",
+};
+
+/** Neutral accent colours for any other brand without a logo. */
+const FALLBACK_ACCENTS = [
+  "#334155",
+  "#0F766E",
+  "#9A3412",
+  "#1D4ED8",
+  "#7C3AED",
+  "#B91C1C",
+  "#0369A1",
+  "#4D7C0F",
+  "#A21CAF",
+  "#9F1239",
+];
+
+/** Accent colour for a brand: brand-specific first, then a stable hash pick. */
+export const brandAccent = (brand: string): string => {
+  const base = normalizeBrand(brand);
+  const display = brandDisplayName(brand);
+  const accent = BRAND_ACCENTS[brand] ?? BRAND_ACCENTS[base] ?? BRAND_ACCENTS[display];
+  if (accent) return accent;
+  let hash = 0;
+  for (let i = 0; i < base.length; i += 1) hash = (hash * 31 + base.charCodeAt(i)) >>> 0;
+  return FALLBACK_ACCENTS[hash % FALLBACK_ACCENTS.length]!;
+};
+
+/** Up to two uppercase initials for the fallback monogram. */
+export const brandInitials = (brand: string): string => {
+  const words = brandDisplayName(brand)
+    .split(/[\s/&-]+/)
+    .filter(Boolean);
+  if (words.length === 0) return "?";
+  if (words.length === 1) return words[0]!.slice(0, 2).toUpperCase();
+  return `${words[0]![0]}${words[1]![0]}`.toUpperCase();
+};
+
+export type BrandFallbackInfo = {
+  label: string;
+  initials: string;
+  accent: string;
+};
+
+/** Styled text-fallback data: display name, monogram initials and tile colour. */
+export const brandFallback = (brand: string): BrandFallbackInfo => ({
+  label: brandDisplayName(brand),
+  initials: brandInitials(brand),
+  accent: brandAccent(brand),
+});

@@ -1816,14 +1816,15 @@
   color: #fff;
 }
 .mwh-brand-fallback {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
   max-width: 112px;
-  min-height: 26px;
-  font-size: 12px;
-  font-weight: 800;
-  line-height: 1.15;
-  text-align: center;
-  color: var(--foreground);
+  height: 32px;
+  padding: 0 8px;
+}
+.mwh-brand-fallback .brand-fallback-mark {
+  width: 18px;
+  height: 18px;
+  font-size: 8.5px;
+}
+.mwh-brand-fallback .brand-fallback-name {
+  font-size: 10.5px;
 }

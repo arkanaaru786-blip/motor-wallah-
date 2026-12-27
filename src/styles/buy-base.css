@@ -524,3 +524,170 @@
   padding: 14px 12px 11px;
   background: var(--background);
 }
+
+/* --- Styled text fallback for brands without a logo asset ---------------- */
+.brand-fallback {
+  --brand-accent: #475569;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  box-sizing: border-box;
+  max-width: 100%;
+  min-width: 0;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid color-mix(in oklab, var(--brand-accent) 30%, #d7dbe2);
+  border-radius: 8px;
+  background: color-mix(in oklab, var(--brand-accent) 8%, #f3f4f6);
+  box-shadow:
+    0 1px 3px rgb(15 23 42 / 0.14),
+    inset 0 1px 0 rgb(255 255 255 / 0.75);
+  color: var(--foreground);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  overflow: hidden;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+.brand-fallback-mark {
+  flex: 0 0 auto;
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  background: var(--brand-accent);
+  color: #fff;
+  font-size: 8.5px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  box-shadow: 0 1px 2px rgb(15 23 42 / 0.28);
+}
+.brand-fallback-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+/* BUY brand rail chip */
+.buy-brand-logo-slot .brand-fallback {
+  max-width: 100%;
+  height: 28px;
+  gap: 4px;
+  padding: 0 6px;
+  border-radius: 7px;
+}
+.buy-brand-logo-slot .brand-fallback-mark {
+  width: 16px;
+  height: 16px;
+  font-size: 8px;
+}
+.buy-brand-logo-slot .brand-fallback-name {
+  font-size: 9px;
+}
+
+/* BUY sidebar brand tiles (logo-only tiles) */
+.mw-brand-tile .brand-fallback {
+  width: 100%;
+  height: auto;
+  min-height: 26px;
+  gap: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  filter: none;
+  opacity: 1;
+}
+.mw-brand-tile .brand-fallback-name {
+  display: none;
+}
+.mw-brand-tile .brand-fallback-mark {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  font-size: 10px;
+}
+
+/* Sell / Value / Exchange / Finance brand picker */
+.mw-sell-brand-logo-wrap .brand-fallback {
+  max-width: 100%;
+  height: 38px;
+  gap: 4px;
+  padding: 0 7px;
+}
+.mw-sell-brand-logo-wrap .brand-fallback-mark {
+  width: 17px;
+  height: 17px;
+  font-size: 8px;
+}
+.mw-sell-brand-logo-wrap .brand-fallback-name {
+  font-size: 9.5px;
+}
+
+/* Insurance brand picker */
+.mw-ins-brand-logo.brand-fallback {
+  width: 100%;
+  height: 32px;
+  gap: 3px;
+  padding: 0 4px;
+  border-radius: 7px;
+}
+.mw-ins-brand-logo .brand-fallback-mark {
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  font-size: 7px;
+}
+.mw-ins-brand-logo .brand-fallback-name {
+  font-size: 8.5px;
+}
+
+/* Accessories parts brand picker */
+.mw-parts-brand-logo .brand-fallback {
+  max-width: 100%;
+  padding: 0 10px;
+}
+.mw-parts-brand-logo .brand-fallback-mark {
+  width: 20px;
+  height: 20px;
+  font-size: 9px;
+}
+.mw-parts-brand-logo .brand-fallback-name {
+  font-size: 12px;
+}
+
+/* /all-brands category tile */
+.mwh-brand-tile .mwh-brand-fallback {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  gap: 3px;
+  padding: 0 5px;
+  border-radius: 8px;
+}
+.mwh-brand-tile .mwh-brand-fallback .brand-fallback-mark {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  font-size: 7.5px;
+}
+.mwh-brand-tile .mwh-brand-fallback .brand-fallback-name {
+  font-size: 8.5px;
+  line-height: 1.05;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
