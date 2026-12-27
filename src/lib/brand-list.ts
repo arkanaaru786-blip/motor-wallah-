@@ -161,6 +161,11 @@ export const BRAND_CATEGORIES: BrandCategory[] = [
       "Escorts",
       "VST",
       "Captain",
+      "Eicher",
+      "Sonalika",
+      "Powertrac",
+      "Farmtrac",
+      "Preet",
     ],
   },
   {
