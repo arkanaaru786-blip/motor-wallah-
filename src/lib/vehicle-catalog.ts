@@ -137,7 +137,10 @@ const catalog: Record<string, Entry[]> = {
     ["Safari (New)", 2021, NOW],
     ["Punch", 2021, NOW],
     ["Tiago EV", 2022, NOW],
+    ["Tigor EV", 2021, NOW],
+    ["Punch EV", 2024, NOW],
     ["Curvv", 2024, NOW],
+    ["Curvv EV", 2024, NOW],
     ["Sierra", 2025, NOW],
   ],
   Mahindra: [
@@ -156,6 +159,7 @@ const catalog: Record<string, Entry[]> = {
     ["Marazzo", 2018, NOW],
     ["Alturas G4", 2018, 2022],
     ["XUV300", 2019, 2024],
+    ["XUV400 EV", 2023, NOW],
     ["Bolero Neo", 2021, NOW],
     ["Scorpio Classic", 2022, NOW],
     ["Scorpio-N", 2022, NOW],
@@ -164,6 +168,7 @@ const catalog: Record<string, Entry[]> = {
     ["Thar Roxx", 2024, NOW],
     ["BE 6", 2025, NOW],
     ["XEV 9e", 2025, NOW],
+    ["XEV 9S", 2025, NOW],
     ["XUV 7XO", 2025, NOW],
   ],
   Toyota: [
@@ -172,11 +177,13 @@ const catalog: Record<string, Entry[]> = {
     ["Innova", 2005, 2016],
     ["Camry", 2002, NOW],
     ["Fortuner", 2009, NOW],
+    ["Fortuner Legender", 2021, NOW],
     ["Corolla Altis", 2008, 2020],
     ["Etios", 2010, 2020],
     ["Etios Liva", 2011, 2020],
     ["Etios Cross", 2014, 2019],
     ["Land Cruiser", 2003, NOW],
+    ["Land Cruiser 300", 2021, NOW],
     ["Land Cruiser Prado", 2004, 2020],
     ["Yaris", 2018, 2021],
     ["Glanza", 2019, NOW],
@@ -201,6 +208,7 @@ const catalog: Record<string, Entry[]> = {
     ["BR-V", 2016, 2020],
     ["WR-V", 2017, 2023],
     ["City e:HEV", 2022, NOW],
+    ["City Hybrid", 2022, NOW],
     ["Elevate", 2023, NOW],
   ],
   Ford: [
@@ -298,6 +306,8 @@ const catalog: Record<string, Entry[]> = {
     ["Astor", 2021, NOW],
     ["Comet EV", 2023, NOW],
     ["Windsor EV", 2024, NOW],
+    ["Cyberster", 2025, NOW],
+    ["M9", 2025, NOW],
   ],
   Jeep: [
     ["Wrangler", 2016, NOW],
@@ -332,6 +342,7 @@ const catalog: Record<string, Entry[]> = {
   Isuzu: [
     ["MU-7", 2013, 2016],
     ["D-Max", 2014, NOW],
+    ["Hi-Lander", 2021, NOW],
     ["V-Cross", 2016, NOW],
     ["MU-X", 2017, NOW],
   ],
@@ -346,6 +357,7 @@ const catalog: Record<string, Entry[]> = {
     ["Trax Cruiser", 2000, NOW],
     ["One", 2011, 2016],
     ["Gurkha", 2013, NOW],
+    ["Traveller", 2004, NOW],
     ["Urbania", 2023, NOW],
   ],
   Premier: [
@@ -381,7 +393,13 @@ const catalog: Record<string, Entry[]> = {
     ["6 Series", 2007, 2019],
     ["Z4", 2009, NOW],
     ["i4", 2022, NOW],
+    ["i5", 2024, NOW],
+    ["i7", 2023, NOW],
+    ["iX", 2022, NOW],
     ["iX1", 2023, NOW],
+    ["M2", 2023, NOW],
+    ["M4", 2021, NOW],
+    ["M5", 2024, NOW],
   ],
   "Mercedes-Benz": [
     ["C-Class", 2001, NOW],
@@ -396,7 +414,14 @@ const catalog: Record<string, Entry[]> = {
     ["GLC", 2016, NOW],
     ["GLE", 2015, NOW],
     ["GLS", 2016, NOW],
+    ["Maybach S-Class", 2018, NOW],
+    ["Maybach GLS", 2020, NOW],
+    ["EQA", 2024, NOW],
+    ["EQB", 2022, NOW],
+    ["EQC", 2020, NOW],
+    ["EQE SUV", 2024, NOW],
     ["EQS", 2022, NOW],
+    ["EQS SUV", 2023, NOW],
   ],
   Audi: [
     ["A4", 2004, NOW],
@@ -407,7 +432,11 @@ const catalog: Record<string, Entry[]> = {
     ["Q3", 2012, NOW],
     ["A3", 2014, 2020],
     ["Q8", 2020, NOW],
+    ["e-tron", 2020, NOW],
     ["e-tron GT", 2021, NOW],
+    ["RS 5", 2018, NOW],
+    ["RS Q8", 2021, NOW],
+    ["RS e-tron GT", 2022, NOW],
   ],
   Volvo: [
     ["S80", 2007, 2016],
@@ -462,6 +491,7 @@ const catalog: Record<string, Entry[]> = {
   Tesla: [
     ["Model 3", 2025, NOW],
     ["Model Y", 2025, NOW],
+    ["Roadster", 2025, NOW],
   ],
   BYD: [
     ["e6", 2022, NOW],
@@ -473,6 +503,8 @@ const catalog: Record<string, Entry[]> = {
   VinFast: [
     ["VF6", 2025, NOW],
     ["VF7", 2025, NOW],
+    ["VF MPV 7", 2025, NOW],
+    ["Limo Green", 2025, NOW],
   ],
   Maserati: [
     ["Quattroporte", 2011, NOW],
