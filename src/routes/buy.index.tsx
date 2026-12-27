@@ -243,7 +243,12 @@ function BuyPage() {
   useEffect(() => {
     setFilters((prev) => {
       const next = { ...prev };
-      if (next.brand && !brands.some((b) => b.brand === next.brand)) next.brand = "";
+      if (
+        next.brand &&
+        !brands.some((b) => b.brand === next.brand) &&
+        categoryId !== "three-wheelers"
+      )
+        next.brand = "";
       if (next.model && !models.includes(next.model)) next.model = "";
       const keptFuels = next.fuels.filter((fuel) => fuels.includes(fuel));
       next.fuels = keptFuels.length === next.fuels.length ? next.fuels : keptFuels;
@@ -251,7 +256,7 @@ function BuyPage() {
         ? prev
         : next;
     });
-  }, [brands, models, fuels]);
+  }, [brands, models, fuels, categoryId]);
 
   const vehiclePool = useMemo(() => {
     if (!categoryId) return [];
@@ -509,6 +514,7 @@ function BuyPage() {
                         cities={cities}
                         bounds={bounds}
                         activeCount={activeCount}
+                        allowOtherBrand={categoryId === "three-wheelers"}
                         onChange={patch}
                         onClear={clearAll}
                       />

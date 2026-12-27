@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { SearchableSelect } from "@/components/site/SearchableSelect";
 import { Switch } from "@/components/ui/switch";
@@ -31,6 +32,8 @@ export const YEARS_DESC = Array.from({ length: BUY_YEAR_MAX - BUY_YEAR_MIN + 1 }
 );
 
 const ANY = "";
+/** UI-only option for 3-wheelers: lets the customer type a local brand name. */
+export const OTHER_BRAND_OPTION = "__other_local__";
 
 function YearSelect({
   label,
@@ -67,6 +70,7 @@ export function BuyFilterBar({
   cities,
   bounds,
   activeCount,
+  allowOtherBrand = false,
   onChange,
   onClear,
 }: {
@@ -77,10 +81,31 @@ export function BuyFilterBar({
   cities: string[];
   bounds: { min: number; max: number; step: number };
   activeCount: number;
+  /** Show the "Other/Local" brand option with a free-text brand input. */
+  allowOtherBrand?: boolean;
   onChange: (patch: Partial<BuyFilters>) => void;
   onClear: () => void;
 }) {
+  const [otherMode, setOtherMode] = useState(false);
+  useEffect(() => {
+    if (!allowOtherBrand) setOtherMode(false);
+  }, [allowOtherBrand]);
+  const customBrand =
+    allowOtherBrand && filters.brand && !brands.some((b) => b.brand === filters.brand)
+      ? filters.brand
+      : "";
+  const showOtherInput = allowOtherBrand && (otherMode || Boolean(customBrand));
+
   const setBrand = (brand: string) => onChange({ brand, model: ANY });
+  const pickBrand = (value: string) => {
+    if (value === OTHER_BRAND_OPTION) {
+      setOtherMode(true);
+      if (filters.brand) setBrand(ANY);
+      return;
+    }
+    setOtherMode(false);
+    setBrand(value);
+  };
   const setModel = (model: string) => onChange({ model });
 
   const setYearMin = (year: number) =>
@@ -132,9 +157,10 @@ export function BuyFilterBar({
         <label className="buy-field">
           <span className="buy-field-label">Brand</span>
           <select
-            value={filters.brand}
-            onChange={(event) => setBrand(event.target.value)}
+            value={showOtherInput ? OTHER_BRAND_OPTION : filters.brand}
+            onChange={(event) => pickBrand(event.target.value)}
             className="buy-field-select"
+            data-testid="buy-brand-select"
           >
             <option value={ANY}>All brands</option>
             {brands.map(({ brand, count }) => (
@@ -142,8 +168,27 @@ export function BuyFilterBar({
                 {brand} ({count})
               </option>
             ))}
+            {allowOtherBrand ? (
+              <option value={OTHER_BRAND_OPTION}>Other/Local</option>
+            ) : null}
           </select>
         </label>
+
+        {showOtherInput ? (
+          <label className="buy-field">
+            <span className="buy-field-label">Type brand name</span>
+            <input
+              type="text"
+              value={customBrand}
+              maxLength={60}
+              placeholder="e.g. local assembler name"
+              aria-label="Other brand name"
+              data-testid="buy-other-brand-input"
+              onChange={(event) => setBrand(event.target.value)}
+              className="buy-field-select"
+            />
+          </label>
+        ) : null}
 
         <SearchableSelect
           label="Model"
