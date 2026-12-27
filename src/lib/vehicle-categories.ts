@@ -334,6 +334,7 @@ export const CATEGORIES: CategoryDef[] = [
     catalog: {
       "Tata Motors": [
         ["Ace", 2005, NOW],
+        ["Intra V30", 2019, NOW],
         ["407", 1986, NOW],
         ["LPT 1109", 2005, NOW],
         ["Signa 4825", 2016, NOW],
@@ -342,6 +343,8 @@ export const CATEGORIES: CategoryDef[] = [
       ],
       "Ashok Leyland": [
         ["Dost", 2011, NOW],
+        ["Guru", 2015, NOW],
+        ["Partner", 2014, NOW],
         ["Ecomet 1615", 2011, NOW],
         ["Boss 1115", 2013, NOW],
         ["2820 Tipper", 2010, NOW],
@@ -354,24 +357,37 @@ export const CATEGORIES: CategoryDef[] = [
       ],
       BharatBenz: [
         ["1617R", 2012, NOW],
+        ["Accelo 1016", 2014, NOW],
+        ["1217R", 2013, NOW],
         ["2823R", 2012, NOW],
         ["3528C", 2014, NOW],
+        ["3828R", 2015, NOW],
       ],
       "Mahindra Trucks": [
+        ["Jeeto", 2015, NOW],
+        ["Supro", 2015, NOW],
         ["Furio 7", 2019, NOW],
         ["Blazo X 28", 2015, NOW],
+        ["LoadKing Optimo", 2016, NOW],
       ],
-      MAN: [["CLA 25.300", 2010, NOW]],
+      MAN: [
+        ["CLA 25.300", 2010, NOW],
+        ["TGS 33.400", 2015, NOW],
+        ["TGX 40.400", 2016, NOW],
+      ],
       Volvo: [
         ["FM 420", 2010, NOW],
         ["FH 520", 2012, NOW],
+        ["FMX 460", 2015, NOW],
       ],
       Scania: [
         ["R 500", 2010, NOW],
         ["G 410", 2012, NOW],
+        ["S 500", 2016, NOW],
       ],
       Isuzu: [
         ["FVR", 2015, NOW],
+        ["FVM", 2016, NOW],
         ["D-Max", 2012, NOW],
       ],
     },
