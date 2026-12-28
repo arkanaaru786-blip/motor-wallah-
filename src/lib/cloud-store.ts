@@ -122,6 +122,8 @@ export const CLOUD_COLLECTIONS = [
   "mw_workshop_reviews_v1",
   "mw_exchange_hub_v1",
   "mw_workshop_profiles_v1",
+  /** Workshop-specific services, rates and add-ons (lib/workshop-rates.ts). */
+  "mw_workshop_services_v1",
 ] as const;
 
 const CLOUD_KEYS = new Set<string>(CLOUD_COLLECTIONS);

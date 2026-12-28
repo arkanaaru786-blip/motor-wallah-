@@ -21,6 +21,7 @@ import { PartnerShell, type PartnerTab } from "@/components/partner/PartnerShell
 import { WorkshopEnquiries } from "@/components/partner/WorkshopEnquiries";
 import { WorkshopEmployees } from "@/components/partner/WorkshopEmployees";
 import { WorkshopProfilePanel } from "@/components/partner/WorkshopProfilePanel";
+import { WorkshopRatesPanel } from "@/components/partner/WorkshopRatesPanel";
 import { WorkshopReviews } from "@/components/partner/WorkshopReviews";
 import { relativeTime, rupees, shortDate } from "@/lib/dealer-format";
 import { DEMO_CONTENT_ENABLED } from "@/lib/production";
@@ -46,6 +47,7 @@ import {
   workshopEnquiries,
 } from "@/lib/workshop-enquiries";
 import { setWorkshopDuty, workshopProfile } from "@/lib/workshop-services";
+import { ratesStatusFor } from "@/lib/workshop-rates";
 
 const JOB_CHIP: Record<JobStatus, string> = {
   Pending: "is-pending",
@@ -60,6 +62,7 @@ const TABS: PartnerTab[] = [
   { id: "enquiries", label: "Service Enquiries", icon: Inbox },
   { id: "jobs", label: "Job Cards", icon: ClipboardList },
   { id: "employees", label: "Employees", icon: Users },
+  { id: "rates", label: "Services & Rates", icon: Wrench },
   { id: "reviews", label: "Reviews", icon: Star },
   { id: "notes", label: "Workshop Notes", icon: Wrench },
   { id: "profile", label: "Workshop Profile", icon: Gauge },
@@ -128,6 +131,7 @@ export function WorkshopPortal({ session }: { session: PartnerSession }) {
     [session.partnerId, dutyVersion, seeded],
   );
   const dutyOn = profile?.dutyOn !== false;
+  const ratesStatus = ratesStatusFor(session.partnerId);
   const offeredEnquiries = enquiries.filter((enquiry) =>
     isEnquiryOfferedTo(enquiry, session.partnerId),
   );
@@ -322,6 +326,19 @@ export function WorkshopPortal({ session }: { session: PartnerSession }) {
               </p>
             );
           })()}
+          {ratesStatus.status === "rejected" ? (
+            <p className="mw-dealer-error" role="alert" data-testid="workshop-rates-rejected-banner">
+              Master admin rejected your services &amp; rates:{" "}
+              {ratesStatus.rejectionReason || "Please update them."}{" "}
+              <button
+                type="button"
+                className="mw-dealer-btn is-small"
+                onClick={() => setTab("rates")}
+              >
+                Update rates
+              </button>
+            </p>
+          ) : null}
           {newEnquiries > 0 ? (
             <section className="mw-dealer-panel" data-testid="workshop-new-requests">
               <div className="mw-dealer-panel-head">
@@ -688,6 +705,13 @@ export function WorkshopPortal({ session }: { session: PartnerSession }) {
             </p>
           )}
         </>
+      ) : null}
+
+      {tab === "rates" ? (
+        <WorkshopRatesPanel
+          session={session}
+          onChanged={() => setEnquiryVersion((value) => value + 1)}
+        />
       ) : null}
 
       {tab === "employees" ? <WorkshopEmployees session={session} /> : null}

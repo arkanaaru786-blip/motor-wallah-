@@ -58,6 +58,12 @@ import {
   tradesForVehicle,
 } from "@/lib/workshop-services";
 import { confirmLoginOtp, requestLoginOtp } from "@/lib/otp-client";
+import {
+  saveWorkshopRates,
+  type RateAddOnInput,
+  type RateServiceInput,
+} from "@/lib/workshop-rates";
+import { ServiceRatesEditor } from "@/components/partner/ServiceRatesEditor";
 import { IssuedCredentials } from "@/components/admin/IssuedCredentials";
 import { PartnerPerformanceDrawer } from "@/components/admin/PartnerPerformanceDrawer";
 
@@ -141,6 +147,8 @@ type FormState = {
   areaSqft: string;
   parkingCapacity: string;
   rateCard: Record<string, string>;
+  services: RateServiceInput[];
+  addOns: RateAddOnInput[];
   addressLine: string;
   pincode: string;
   state: string;
@@ -161,6 +169,8 @@ const EMPTY_FORM: FormState = {
   areaSqft: "",
   parkingCapacity: "",
   rateCard: {},
+  services: [],
+  addOns: [],
   addressLine: "",
   pincode: "",
   state: "",
@@ -501,6 +511,13 @@ export function PartnerDirectory({
         setError("Enter the 6-digit pincode for the workshop.");
         return;
       }
+      for (const item of form.services) {
+        if (!Number.isFinite(Number(item.rate)) || Number(item.rate) <= 0) {
+          setBusy(false);
+          setError(`Enter a rate for ${item.serviceName}.`);
+          return;
+        }
+      }
     }
 
     const details = {
@@ -613,6 +630,12 @@ export function PartnerDirectory({
         updatedAt: new Date().toISOString(),
       });
       if (!profileResult.ok) setError(profileResult.error);
+      if (form.services.length > 0 || form.addOns.length > 0) {
+        const ratesResult = saveWorkshopRates(partner.id, form.services, form.addOns, {
+          status: "approved",
+        });
+        if (!ratesResult.ok) setError(ratesResult.error);
+      }
     }
 
     const password = result.password ?? form.password.trim();
@@ -900,6 +923,9 @@ export function PartnerDirectory({
                         ...prev,
                         vehicleCategory: vehicle,
                         trades: prev.trades.filter((trade) => allowed.includes(trade)),
+                        services: prev.services.filter(
+                          (item) => !item.trade || allowed.includes(item.trade),
+                        ),
                       }));
                     }}
                     required
@@ -932,7 +958,10 @@ export function PartnerDirectory({
                                     : [...prev.trades, trade];
                                   const rateCard = { ...prev.rateCard };
                                   if (!checked && rateCard[trade] === undefined) rateCard[trade] = "";
-                                  return { ...prev, trades, rateCard };
+                                  const services = checked
+                                    ? prev.services.filter((item) => item.trade !== trade)
+                                    : prev.services;
+                                  return { ...prev, trades, rateCard, services };
                                 })
                               }
                               data-testid={`partner-trade-${trade.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}
@@ -982,6 +1011,21 @@ export function PartnerDirectory({
                     data-testid="partner-workshop-auto-level"
                   />
                 </label>
+
+                {form.trades.length > 0 ? (
+                  <div className="mw-dealer-field mw-crm-wide" data-testid="partner-services-rates">
+                    <span>Services &amp; Rates</span>
+                    <ServiceRatesEditor
+                      trades={form.trades}
+                      services={form.services}
+                      addOns={form.addOns}
+                      onChange={({ services, addOns }) =>
+                        setForm((prev) => ({ ...prev, services, addOns }))
+                      }
+                      prefix="admin"
+                    />
+                  </div>
+                ) : null}
 
                 {form.trades.length > 0 ? (
                   <div className="mw-dealer-field mw-crm-wide">

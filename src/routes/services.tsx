@@ -70,6 +70,12 @@ import {
   listServices,
   serviceMatch,
 } from "@/lib/service-master";
+import {
+  approvedWorkshopServices,
+  loadWorkshopRates,
+  workshopAddOns,
+  workshopServiceMatch,
+} from "@/lib/workshop-rates";
 import { readFileAsDataUrl, toUploadedFile, type UploadedFile } from "@/lib/uploads";
 import { PHONE_DISPLAY, PHONE_HREF, whatsappLink } from "@/lib/site";
 import {
@@ -300,6 +306,7 @@ function Page() {
   }, [prefs.pincode]);
   const [selectedAddOns, setSelectedAddOns] = useState<string[]>([]);
   const [masterVersion, setMasterVersion] = useState(0);
+  const [ratesVersion, setRatesVersion] = useState(0);
   const [leaderboard, setLeaderboard] = useState<Record<string, LeaderboardRow[]>>({});
   const [photos, setPhotos] = useState<UploadedFile[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -420,6 +427,17 @@ function Page() {
     };
   }, []);
 
+  // Load workshop-specific rates, so a selected workshop shows its own rates.
+  useEffect(() => {
+    let alive = true;
+    void loadWorkshopRates().then(() => {
+      if (alive) setRatesVersion((v) => v + 1);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
   const brands = category ? brandTilesFor(category.id) : [];
   const safeBrand = brands.some((b) => b.brand === brand) ? brand : "";
   const modelSuggestions = safeBrand && category ? catalogModelsFor(category.id, safeBrand) : [];
@@ -427,27 +445,51 @@ function Page() {
   const baseServiceTypes = category ? SERVICE_TYPES[category.id] : [];
   // Service Master: every service the master admin typed for this category.
   void masterVersion;
+  void ratesVersion;
   const serviceCategory = category ? bookingCategoryToServiceCategory(category.id) : null;
   const masterServices = serviceCategory
     ? listServices()
         .filter((row) => row.category === serviceCategory)
         .sort((a, b) => a.serviceName.localeCompare(b.serviceName))
     : [];
+  // Workshop-specific services & rates for the selected workshop.
+  const bookedWorkshopRates = bookedWorkshop
+    ? approvedWorkshopServices(bookedWorkshop.partnerId)
+    : [];
+  const bookedWorkshopAddOns = bookedWorkshop ? workshopAddOns(bookedWorkshop.partnerId) : [];
   const serviceTypes = Array.from(
-    new Set([...baseServiceTypes, ...masterServices.map((row) => row.serviceName)]),
+    new Set(
+      bookedWorkshop
+        ? [...baseServiceTypes, ...bookedWorkshopRates.map((row) => row.serviceName)]
+        : [...baseServiceTypes, ...masterServices.map((row) => row.serviceName)],
+    ),
   ).filter(
     (name, index, list) =>
       list.findIndex((other) => other.toLowerCase() === name.toLowerCase()) === index,
   );
   const serviceInfo = selectedService ? serviceDefinition(selectedService) : null;
   const masterService =
-    selectedService && serviceCategory ? serviceMatch(serviceCategory, selectedService) : null;
-  const pickedAddOns = masterService
-    ? masterService.addOns.filter((item) => selectedAddOns.includes(item.name))
-    : [];
+    !bookedWorkshop && selectedService && serviceCategory
+      ? serviceMatch(serviceCategory, selectedService)
+      : null;
+  const workshopRateEntry =
+    bookedWorkshop && selectedService
+      ? workshopServiceMatch(bookedWorkshop.partnerId, selectedService)
+      : null;
+  const workshopRate = workshopRateEntry && workshopRateEntry.rate > 0 ? workshopRateEntry.rate : 0;
+  const activeAddOns = bookedWorkshop
+    ? bookedWorkshopAddOns
+    : masterService
+      ? masterService.addOns
+      : [];
+  const pickedAddOns = activeAddOns.filter((item) => selectedAddOns.includes(item.name));
+  const bookingBasePrice = bookedWorkshop
+    ? workshopRate
+    : masterService
+      ? masterService.basePrice
+      : 0;
   const bookingTotal =
-    (masterService ? masterService.basePrice : 0) +
-    pickedAddOns.reduce((sum, item) => sum + item.price, 0);
+    bookingBasePrice + pickedAddOns.reduce((sum, item) => sum + item.price, 0);
   const allMatchedWorkshops =
     selectedService && category
       ? workshopsForService(selectedService, category.label, department?.id)
@@ -484,6 +526,9 @@ function Page() {
       : nearbyOptIn
         ? nearbyMatchedWorkshops
         : [];
+  const selectableWorkshops = selectedService
+    ? matchedWorkshops
+    : listWorkshopProfiles().filter((profile) => profile.approvalStatus === "approved");
   // Part 2 — nearby map: customer point first (GPS), else city + pincode.
   void liveTick;
   const mapCenter: LatLng | null =
@@ -710,7 +755,7 @@ function Page() {
     const addOnNames = pickedAddOns.map((item) =>
       item.price > 0 ? `${item.name} (₹${item.price})` : item.name,
     );
-    const quotedTotal = masterService && bookingTotal > 0 ? bookingTotal : undefined;
+    const quotedTotal = bookingTotal > 0 ? bookingTotal : undefined;
 
     if (
       !serviceType ||
@@ -1137,6 +1182,45 @@ function Page() {
                     </div>
                   ) : null}
 
+                  {selectableWorkshops.length > 0 || bookedWorkshop ? (
+                    <label className="mw-sell-field mw-sell-field--full">
+                      <span className="mw-sell-field-label">
+                        Choose workshop <small>— optional, shows their own rates</small>
+                      </span>
+                      <select
+                        className="mw-sell-input"
+                        value={bookedWorkshop?.partnerId ?? ""}
+                        data-testid="booking-workshop-select"
+                        onChange={(event) => {
+                          const id = event.target.value;
+                          setSelectedAddOns([]);
+                          navigate({
+                            to: "/services",
+                            search: {
+                              view: "form",
+                              cat: category.id,
+                              dept: department.id,
+                              ...(id ? { workshop: id } : {}),
+                            },
+                          });
+                        }}
+                      >
+                        <option value="">Any matching workshop</option>
+                        {selectableWorkshops.map((shop) => (
+                          <option key={shop.partnerId} value={shop.partnerId}>
+                            {shop.name}
+                          </option>
+                        ))}
+                        {bookedWorkshop &&
+                        !selectableWorkshops.some(
+                          (shop) => shop.partnerId === bookedWorkshop.partnerId,
+                        ) ? (
+                          <option value={bookedWorkshop.partnerId}>{bookedWorkshop.name}</option>
+                        ) : null}
+                      </select>
+                    </label>
+                  ) : null}
+
                   <label className="mw-sell-field mw-sell-field--full">
                     <span className="mw-sell-field-label">Vehicle Number *</span>
                     <input
@@ -1254,6 +1338,76 @@ function Page() {
                       )}
                     </div>
                   )}
+
+                  {/* Selected workshop's own rate, add-ons and live total. */}
+                  {bookedWorkshop && selectedService ? (
+                    <div className="mw-sell-field mw-sell-field--full" data-testid="workshop-rate-quote">
+                      <span className="mw-sell-field-label">
+                        Workshop rate — {bookedWorkshop.name}
+                      </span>
+                      <p className="mw-sell-form-note">
+                        <strong data-testid="workshop-rate-price">
+                          {workshopRate > 0
+                            ? `₹${workshopRate.toLocaleString("en-IN")}`
+                            : "Rate on request"}
+                        </strong>{" "}
+                        for {workshopRateEntry?.serviceName ?? selectedService}
+                        {workshopRate > 0
+                          ? ` at ${bookedWorkshop.name}.`
+                          : `. ${bookedWorkshop.name} has not listed a rate for this service, so the workshop will confirm the rate.`}
+                      </p>
+                      {bookedWorkshopAddOns.length > 0 ? (
+                        <div data-testid="workshop-rate-addons">
+                          <span className="mw-sell-field-label">
+                            Optional add-ons <small>— tick the ones you want</small>
+                          </span>
+                          {bookedWorkshopAddOns.map((item) => (
+                            <label
+                              key={item.name}
+                              style={{
+                                display: "flex",
+                                alignItems: "center",
+                                gap: 8,
+                                marginTop: 6,
+                              }}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={selectedAddOns.includes(item.name)}
+                                onChange={(event) =>
+                                  setSelectedAddOns((prev) =>
+                                    event.target.checked
+                                      ? [...prev, item.name]
+                                      : prev.filter((name) => name !== item.name),
+                                  )
+                                }
+                                data-testid={`workshop-addon-${item.name
+                                  .toLowerCase()
+                                  .replace(/[^a-z0-9]+/g, "-")}`}
+                              />
+                              <span>
+                                {item.name}{" "}
+                                {item.price > 0
+                                  ? `+ ₹${item.price.toLocaleString("en-IN")}`
+                                  : "(price on request)"}
+                              </span>
+                            </label>
+                          ))}
+                        </div>
+                      ) : null}
+                      <p className="mw-sell-form-note">
+                        Estimated total:{" "}
+                        <strong data-testid="booking-total">
+                          {bookingTotal > 0
+                            ? `₹${bookingTotal.toLocaleString("en-IN")}`
+                            : "Rate on request"}
+                        </strong>
+                        {pickedAddOns.length > 0
+                          ? ` (workshop rate${pickedAddOns.length === 1 ? " + 1 add-on" : ` + ${pickedAddOns.length} add-ons`})`
+                          : " (workshop rate)"}
+                      </p>
+                    </div>
+                  ) : null}
 
                   {/* Service Master price, add-on checkboxes and live total. */}
                   {masterService ? (

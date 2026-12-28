@@ -20,6 +20,13 @@ import {
   type ApprovalStatus,
   type WorkshopProfile,
 } from "@/lib/workshop-services";
+import {
+  approveWorkshopRates,
+  listWorkshopServices,
+  loadWorkshopRates,
+  ratesStatusFor,
+  rejectWorkshopRates,
+} from "@/lib/workshop-rates";
 
 type VerifyStatus = "all" | "pending" | "approved" | "rejected";
 
@@ -75,6 +82,7 @@ function VerificationsRoute() {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>(search.status ?? "all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState("");
+  const [rateReason, setRateReason] = useState("");
 
   const profiles = useMemo(() => {
     void version;
@@ -82,7 +90,18 @@ function VerificationsRoute() {
   }, [version]);
 
   useEffect(() => {
+    let alive = true;
+    void loadWorkshopRates().then(() => {
+      if (alive) setVersion((value) => value + 1);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  useEffect(() => {
     setRejectReason("");
+    setRateReason("");
   }, [selectedId]);
 
   useEffect(() => {
@@ -165,6 +184,11 @@ function VerificationsRoute() {
   const selected = selectedId
     ? (profiles.find((profile) => profile.partnerId === selectedId) ?? null)
     : null;
+  void version;
+  const selectedRates = selected ? listWorkshopServices(selected.partnerId) : [];
+  const selectedRateServices = selectedRates.filter((row) => row.kind === "service");
+  const selectedRateAddOns = selectedRates.filter((row) => row.kind === "addon");
+  const selectedRatesStatus = selected ? ratesStatusFor(selected.partnerId) : null;
 
   if (!session) return null;
 
@@ -174,6 +198,25 @@ function VerificationsRoute() {
     setTradeFilter("all");
     setCityFilter("all");
     setStatusFilter("all");
+  };
+
+  const decideRates = (profile: WorkshopProfile, status: "approved" | "rejected") => {
+    const result =
+      status === "approved"
+        ? approveWorkshopRates(profile.partnerId)
+        : rejectWorkshopRates(profile.partnerId, rateReason);
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+    setError(null);
+    setFlash(
+      status === "approved"
+        ? `${profile.name} rates are approved. Customers now see these rates when they book this workshop.`
+        : `${profile.name} rates are rejected. The workshop is asked to update its rates.`,
+    );
+    setRateReason("");
+    setVersion((value) => value + 1);
   };
 
   const decide = (profile: WorkshopProfile, status: ApprovalStatus, reason = "") => {
@@ -566,6 +609,111 @@ function VerificationsRoute() {
                   </div>
                 ) : null}
               </div>
+
+              <section className="mw-admin-drawersection" data-testid="workshop-rates-section">
+                <h3>
+                  <Wrench size={13} /> Services &amp; rates
+                  {selectedRatesStatus && selectedRatesStatus.status !== "none" ? (
+                    <span
+                      className={`mw-dealer-chip ${
+                        selectedRatesStatus.status === "approved"
+                          ? "is-active"
+                          : selectedRatesStatus.status === "rejected"
+                            ? "is-rejected"
+                            : "is-pending"
+                      }`}
+                      data-testid="workshop-rates-status"
+                    >
+                      {selectedRatesStatus.status === "approved"
+                        ? "Approved"
+                        : selectedRatesStatus.status === "rejected"
+                          ? "Rejected"
+                          : "Pending"}
+                    </span>
+                  ) : null}
+                </h3>
+                {selectedRates.length === 0 ? (
+                  <p className="mw-admin-empty" data-testid="workshop-rates-empty">
+                    This workshop has not added any services or rates yet.
+                  </p>
+                ) : (
+                  <>
+                    {selectedRateServices.length > 0 ? (
+                      <div className="mw-admin-tablewrap">
+                        <table className="mw-admin-table" data-testid="workshop-rates-table">
+                          <thead>
+                            <tr>
+                              <th scope="col">Service</th>
+                              <th scope="col">Trade</th>
+                              <th scope="col">Rate</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {selectedRateServices.map((row) => (
+                              <tr key={row.id}>
+                                <td>{row.serviceName}</td>
+                                <td>{row.trade || "—"}</td>
+                                <td className="is-num">
+                                  {row.rate > 0 ? money(row.rate) : "Rate on request"}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    ) : null}
+                    {selectedRateAddOns.length > 0 ? (
+                      <p className="mw-admin-hint" data-testid="workshop-rates-addons">
+                        Add-ons:{" "}
+                        {selectedRateAddOns
+                          .map(
+                            (row) =>
+                              `${row.addOnName}${row.addOnPrice > 0 ? ` (${money(row.addOnPrice)})` : ""}`,
+                          )
+                          .join(", ")}
+                      </p>
+                    ) : null}
+                    {selectedRatesStatus?.status === "rejected" &&
+                    selectedRatesStatus.rejectionReason ? (
+                      <p className="mw-admin-hint" data-testid="workshop-rates-rejection-reason">
+                        Reject reason: {selectedRatesStatus.rejectionReason}
+                      </p>
+                    ) : null}
+                    <label className="mw-dealer-field">
+                      <span>Rate reject reason (needed to reject)</span>
+                      <textarea
+                        rows={2}
+                        value={rateReason}
+                        onChange={(event) => setRateReason(event.target.value)}
+                        placeholder="For example: Denting rate is too high. Lower it and resubmit."
+                        data-testid="workshop-rates-reason"
+                      />
+                    </label>
+                    <div className="mw-dealer-actions">
+                      {selectedRatesStatus?.status !== "approved" ? (
+                        <button
+                          type="button"
+                          className="mw-dealer-btn is-primary is-small"
+                          onClick={() => decideRates(selected, "approved")}
+                          data-testid="workshop-rates-approve"
+                        >
+                          <BadgeCheck size={13} /> Approve rates
+                        </button>
+                      ) : null}
+                      {selectedRatesStatus?.status !== "rejected" ? (
+                        <button
+                          type="button"
+                          className="mw-dealer-btn is-danger is-small"
+                          onClick={() => decideRates(selected, "rejected")}
+                          data-testid="workshop-rates-reject"
+                        >
+                          <X size={13} /> Reject rates
+                        </button>
+                      ) : null}
+                    </div>
+                  </>
+                )}
+              </section>
 
               <section className="mw-admin-drawersection">
                 <h3>Decision</h3>

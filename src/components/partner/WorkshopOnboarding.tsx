@@ -22,11 +22,20 @@ import {
   type WorkshopProfile,
   type WorkshopType,
 } from "@/lib/workshop-services";
+import {
+  ratesStatusFor,
+  saveWorkshopRates,
+  workshopRates,
+  type RateAddOnInput,
+  type RateServiceInput,
+} from "@/lib/workshop-rates";
+import { ServiceRatesEditor } from "@/components/partner/ServiceRatesEditor";
 
 const STEPS = [
   "Workshop Details",
   "Vehicle Category",
   "Trade Category",
+  "Services & Rates",
   "Capacity & Rates",
   "Location",
   "Review & Submit",
@@ -51,6 +60,8 @@ type Draft = {
   vehicleCategory: string;
   trades: string[];
   rateCard: Record<string, number>;
+  services: RateServiceInput[];
+  addOns: RateAddOnInput[];
   areaSqft: number;
   parkingCapacity: number;
   addressLine: string;
@@ -71,6 +82,7 @@ function initialDraft(session: PartnerSession): Draft {
     existing?.trades?.length ? existing.trades : existing?.skills,
   );
   const trades = allowed.length ? stored.filter((trade) => allowed.includes(trade)) : [];
+  const rates = workshopRates(session.partnerId);
   return {
     name: existing?.name ?? session.business ?? session.partnerId,
     ownerName: session.name ?? "",
@@ -79,6 +91,8 @@ function initialDraft(session: PartnerSession): Draft {
     vehicleCategory,
     trades,
     rateCard: { ...(existing?.rateCard ?? {}) },
+    services: rates.services,
+    addOns: rates.addOns,
     areaSqft: existing?.areaSqft ?? 0,
     parkingCapacity: existing?.parkingCapacity ?? 0,
     addressLine: existing?.addressLine ?? "",
@@ -120,6 +134,7 @@ export function WorkshopOnboarding({
   );
   const level = levelFromCapacity(draft.areaSqft, draft.parkingCapacity);
   const existingStatus = workshopProfile(session.partnerId)?.approvalStatus ?? "pending";
+  const existingRates = ratesStatusFor(session.partnerId);
 
   const update = (patch: Partial<Draft>) => {
     setError(null);
@@ -132,8 +147,11 @@ export function WorkshopOnboarding({
     const trades = draft.trades.filter((trade) => allowed.includes(trade));
     const rateCard: Record<string, number> = {};
     for (const trade of trades) rateCard[trade] = draft.rateCard[trade] ?? 0;
+    const services = draft.services.filter(
+      (item) => !item.trade || trades.includes(item.trade),
+    );
     setError(null);
-    setDraft((prev) => ({ ...prev, vehicleCategory: vehicle, trades, rateCard }));
+    setDraft((prev) => ({ ...prev, vehicleCategory: vehicle, trades, rateCard, services }));
     setStep(3);
   };
 
@@ -147,7 +165,10 @@ export function WorkshopOnboarding({
       const rateCard = { ...prev.rateCard };
       if (active) delete rateCard[trade];
       else if (rateCard[trade] === undefined) rateCard[trade] = 0;
-      return { ...prev, trades, rateCard };
+      const services = active
+        ? prev.services.filter((item) => item.trade !== trade)
+        : prev.services;
+      return { ...prev, trades, rateCard, services };
     });
   };
 
@@ -170,6 +191,18 @@ export function WorkshopOnboarding({
       return setStep(4);
     }
     if (step === 4) {
+      if (!draft.services.length) {
+        return setError("Choose at least one service and enter its rate.");
+      }
+      for (const item of draft.services) {
+        const rate = Number(item.rate);
+        if (!Number.isFinite(rate) || rate <= 0) {
+          return setError(`Enter a rate for ${item.serviceName}.`);
+        }
+      }
+      return setStep(5);
+    }
+    if (step === 5) {
       if (draft.areaSqft <= 0) return setError("Enter the shop area in sqft.");
       if (draft.parkingCapacity <= 0) return setError("Enter the parking space.");
       for (const trade of draft.trades) {
@@ -178,9 +211,9 @@ export function WorkshopOnboarding({
           return setError(`Enter a starting rate for ${trade}.`);
         }
       }
-      return setStep(5);
+      return setStep(6);
     }
-    if (step === 5) {
+    if (step === 6) {
       if (draft.addressLine.trim().length < 2) return setError("Enter the shop number and street.");
       if (draft.city.trim().length < 2) return setError("Enter the city.");
       if (!/^\d{6}$/.test(draft.pincode)) return setError("Enter the 6-digit pincode.");
@@ -188,7 +221,7 @@ export function WorkshopOnboarding({
       if (draft.mapsUrl.trim() && !/^https?:\/\/\S+\.\S+/i.test(draft.mapsUrl.trim())) {
         return setError("Enter a full Google Maps link starting with https://");
       }
-      return setStep(6);
+      return setStep(7);
     }
   };
 
@@ -229,6 +262,13 @@ export function WorkshopOnboarding({
     const result = saveWorkshopProfile(input);
     if (!result.ok) {
       setError(result.error);
+      return;
+    }
+    const ratesResult = saveWorkshopRates(session.partnerId, draft.services, draft.addOns, {
+      status: "pending",
+    });
+    if (!ratesResult.ok) {
+      setError(ratesResult.error);
       return;
     }
     setSubmitted(true);
@@ -388,8 +428,32 @@ export function WorkshopOnboarding({
         </fieldset>
       ) : null}
 
-      {/* Page 4: capacity, auto level and rate card */}
+      {/* Step 4: services & rates */}
       {step === 4 ? (
+        <div data-testid="onb-page-services">
+          <h3>Services &amp; Rates</h3>
+          <p className="mw-dealer-field-hint">
+            Pick the services this workshop offers and set your own rate in ₹ for each one.
+            Add-ons are optional. The master admin reviews your rates before customers see them.
+          </p>
+          {existingRates.status === "rejected" ? (
+            <p className="mw-dealer-error" role="alert" data-testid="onb-rates-rejected">
+              Admin rejected your last rates: {existingRates.rejectionReason || "Please update them."}{" "}
+              Update the rates and submit again.
+            </p>
+          ) : null}
+          <ServiceRatesEditor
+            trades={draft.trades}
+            services={draft.services}
+            addOns={draft.addOns}
+            onChange={({ services, addOns }) => update({ services, addOns })}
+            prefix="onb"
+          />
+        </div>
+      ) : null}
+
+      {/* Capacity, auto level and rate card */}
+      {step === 5 ? (
         <div data-testid="onb-page-4">
           <h3>Capacity &amp; rates</h3>
           <div className="mw-sell-fields">
@@ -455,8 +519,8 @@ export function WorkshopOnboarding({
         </div>
       ) : null}
 
-      {/* Page 5: location */}
-      {step === 5 ? (
+      {/* Location */}
+      {step === 6 ? (
         <div data-testid="onb-page-5">
           <h3>Location</h3>
           <p className="mw-dealer-field-hint" data-testid="onb-location-note">
@@ -557,8 +621,8 @@ export function WorkshopOnboarding({
         </div>
       ) : null}
 
-      {/* Page 6: review and submit */}
-      {step === 6 ? (
+      {/* Review and submit */}
+      {step === 7 ? (
         <div data-testid="onb-page-6">
           <h3>Review your details</h3>
           <div className="mw-dealer-tablewrap">
@@ -590,6 +654,27 @@ export function WorkshopOnboarding({
                     {draft.trades
                       .map((trade) => `${trade}: ${formatRupees(Number(draft.rateCard[trade]) || 0)}`)
                       .join(" · ")}
+                  </td>
+                </tr>
+                <tr>
+                  <th scope="row">Services &amp; rates</th>
+                  <td data-testid="onb-review-services">
+                    {draft.services.length === 0
+                      ? "—"
+                      : draft.services
+                          .map(
+                            (item) =>
+                              `${item.serviceName}: ${item.rate > 0 ? formatRupees(item.rate) : "Rate on request"}`,
+                          )
+                          .join(" · ")}
+                    {draft.addOns.length > 0
+                      ? ` · Add-ons: ${draft.addOns
+                          .map(
+                            (item) =>
+                              `${item.name}${item.price > 0 ? ` (${formatRupees(item.price)})` : ""}`,
+                          )
+                          .join(", ")}`
+                      : ""}
                   </td>
                 </tr>
                 <tr>
@@ -648,7 +733,7 @@ export function WorkshopOnboarding({
             <ArrowLeft size={14} /> Back
           </button>
         ) : null}
-        {step < 6 ? (
+        {step < 7 ? (
           <button
             type="button"
             className="mw-dealer-btn is-primary"
