@@ -88,7 +88,11 @@ export function otpProviderEnvPresent() {
  * Send one code through the configured SMS provider. No provider key is
  * printed, logged or put in the response — only a success flag comes back.
  */
-async function sendThroughProvider(mobile: string, code: string): Promise<{ ok: boolean; error?: string }> {
+/** Send any short transactional SMS through the configured provider. */
+export async function sendSmsMessage(
+  mobile: string,
+  message: string,
+): Promise<{ ok: boolean; error?: string }> {
   const url = readOtpEnv("OTP_PROVIDER_URL");
   const key = readOtpEnv("OTP_PROVIDER_KEY");
   const hasProviderEnv = Boolean(url && key);
@@ -104,7 +108,7 @@ async function sendThroughProvider(mobile: string, code: string): Promise<{ ok: 
       },
       body: JSON.stringify({
         route: "q",
-        message: `${code} is your Motor Wallah verification code. It expires in 5 minutes. Never share it.`,
+        message,
         numbers: mobile,
         flash: 0,
       }),
@@ -138,6 +142,13 @@ async function sendThroughProvider(mobile: string, code: string): Promise<{ ok: 
   } catch {
     return { ok: false, error: "Could not reach the SMS provider. Try again shortly." };
   }
+}
+
+async function sendThroughProvider(mobile: string, code: string): Promise<{ ok: boolean; error?: string }> {
+  return sendSmsMessage(
+    mobile,
+    `${code} is your Motor Wallah verification code. It expires in 5 minutes. Never share it.`,
+  );
 }
 
 export type OtpIssueResult =

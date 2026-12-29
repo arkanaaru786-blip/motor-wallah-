@@ -16,6 +16,7 @@ import { useCloudSync } from "../lib/cloud-sync";
 import { siteSettingsRevision, subscribeSiteSettings } from "../lib/site";
 import { AlertWatcher } from "../components/notify/AlertWatcher";
 import { ToastHost } from "../components/notify/ToastHost";
+import { PushRegistrar } from "../components/notify/PushRegistrar";
 import { CustomerLoginGate } from "../components/auth/CustomerLoginGate";
 import { ConsentBanner } from "../components/site/ConsentBanner";
 import { TransitionLoader } from "../components/loader/TransitionLoader";
@@ -271,6 +272,7 @@ function RootComponent() {
       {/* New-message / order alerts, and the glass toast they appear in. */}
       <ToastHost />
       <AlertWatcher />
+      <PushRegistrar />
       {/* Smart login: the pop-up only opens when a gated action asks for it. */}
       <CustomerLoginGate />
       <ConsentBanner />

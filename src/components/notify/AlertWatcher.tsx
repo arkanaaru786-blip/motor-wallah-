@@ -10,9 +10,17 @@ import {
   notifyDashboardDigest,
   notifyNewMessage,
   notifyOrderStatus,
+  notifyServiceEvent,
   type NotificationSide,
 } from "@/lib/notifications";
 import { listMyOrders } from "@/lib/orders-api";
+import { usePartnerSession } from "@/lib/partner-session";
+import { payoutRows } from "@/lib/payouts";
+import {
+  allWorkshopEnquiries,
+  isEnquiryOfferedTo,
+  workshopEnquiries,
+} from "@/lib/workshop-enquiries";
 
 const CHAT_POLL_MS = 12_000;
 const ORDER_POLL_MS = 60_000;
@@ -52,7 +60,8 @@ const writeSeenOrders = (seen: Record<string, string>) => {
 export function AlertWatcher() {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const search = useRouterState({ select: (state) => state.location.searchStr });
-  const { signedIn } = useCustomerSession();
+  const { signedIn, mobile: customerMobile } = useCustomerSession();
+  const workshopAuth = usePartnerSession("workshop");
 
   const chatPageRef = useRef(false);
   chatPageRef.current = isChatPage(pathname, search);
@@ -145,6 +154,130 @@ export function AlertWatcher() {
       window.clearInterval(timer);
     };
   }, [signedIn]);
+
+  // In-app fallback for the signed-in customer's service booking updates.
+  // System push goes out from the server; this toast covers denied/unsupported
+  // browsers and any device that is already looking at the site.
+  useEffect(() => {
+    if (!signedIn || !customerMobile) return;
+    let cancelled = false;
+    const SEEN_KEY = "mw_customer_enquiry_alerts_v1";
+    const readSeen = (): Record<string, string> => {
+      try {
+        const raw = window.localStorage.getItem(SEEN_KEY);
+        const parsed = raw ? (JSON.parse(raw) as unknown) : {};
+        return parsed && typeof parsed === "object" ? (parsed as Record<string, string>) : {};
+      } catch {
+        return {};
+      }
+    };
+    const writeSeen = (seen: Record<string, string>) => {
+      try {
+        window.localStorage.setItem(SEEN_KEY, JSON.stringify(seen));
+      } catch {
+        /* private mode: alerts re-baseline next visit */
+      }
+    };
+
+    const scan = () => {
+      if (cancelled) return;
+      const previous = readSeen();
+      const next: Record<string, string> = { ...previous };
+      for (const row of allWorkshopEnquiries()) {
+        if (row.mobile !== customerMobile) continue;
+        const snapshot = `${row.status}|${row.payment.status}|${row.payment.balanceStatus}`;
+        const before = previous[row.id];
+        if (before) {
+          const [prevStatus, prevPay, prevBalance] = before.split("|");
+          const href = `/track?id=${row.trackingId}`;
+          if (row.status === "Accepted" && prevStatus !== "Accepted") {
+            notifyServiceEvent({
+              title: "Workshop accepted your booking!",
+              body: `Track your service: ${href}`,
+              href,
+              tag: `mw-customer-enquiry-${row.id}-accepted`,
+            });
+          }
+          if (row.status === "Ready for Delivery" && prevStatus !== "Ready for Delivery") {
+            notifyServiceEvent({
+              title: "Your vehicle is ready!",
+              body: "Pick up within 48 hours.",
+              href,
+              tag: `mw-customer-enquiry-${row.id}-ready`,
+            });
+          }
+          if (
+            (row.payment.status === "Paid" && prevPay !== "Paid") ||
+            (row.payment.balanceStatus === "Paid" && prevBalance !== "Paid")
+          ) {
+            notifyServiceEvent({
+              title: "Payment confirmed. Thank you!",
+              body: `Booking ${row.trackingId} is updated.`,
+              href,
+              tag: `mw-customer-enquiry-${row.id}-paid`,
+            });
+          }
+        }
+        next[row.id] = snapshot;
+      }
+      writeSeen(next);
+    };
+
+    scan();
+    const timer = window.setInterval(scan, 15_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [signedIn, customerMobile]);
+
+  // In-app fallback for the signed-in workshop: new routed enquiries and
+  // payouts marked transferred by the admin desk.
+  const partnerId = workshopAuth.session?.partnerId ?? null;
+  useEffect(() => {
+    if (!workshopAuth.ready || !partnerId) return;
+    let cancelled = false;
+    let armed = false;
+    const seenEnquiries = new Set<string>();
+    const seenPayouts = new Set<string>();
+
+    const scan = () => {
+      if (cancelled) return;
+      for (const row of workshopEnquiries(partnerId)) {
+        if (row.status !== "New" || !isEnquiryOfferedTo(row, partnerId)) continue;
+        if (seenEnquiries.has(row.id)) continue;
+        seenEnquiries.add(row.id);
+        if (!armed) continue;
+        notifyServiceEvent({
+          title: "New enquiry!",
+          body: `${row.customerName} - ${row.serviceType}. Accept now.`,
+          href: "/workshop",
+          tag: `mw-partner-enquiry-${row.id}`,
+        });
+      }
+      for (const row of payoutRows()) {
+        if (row.partnerId !== partnerId || row.status !== "paid") continue;
+        const key = `${row.id}:${row.payable}`;
+        if (seenPayouts.has(key)) continue;
+        seenPayouts.add(key);
+        if (!armed) continue;
+        notifyServiceEvent({
+          title: "Payment transferred",
+          body: `₹${Math.round(row.payable).toLocaleString("en-IN")} transferred to your account.`,
+          href: "/workshop",
+          tag: `mw-partner-payout-${row.id}`,
+        });
+      }
+      armed = true;
+    };
+
+    scan();
+    const timer = window.setInterval(scan, 15_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [workshopAuth.ready, partnerId]);
 
   // The summary shown when the dashboard opens: unread replies + offers waiting.
   const digestShown = useRef(false);

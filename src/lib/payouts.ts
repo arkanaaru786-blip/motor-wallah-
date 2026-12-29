@@ -11,6 +11,8 @@ import { allWorkshopEnquiries } from "@/lib/workshop-enquiries";
 import { readLeadQueue } from "@/lib/leads";
 import { describeSupabaseError, supabaseClient, supabaseConfigured } from "@/lib/supabase";
 import { staffClient } from "@/lib/staff-auth";
+import { findPartner } from "@/lib/partners";
+import { pushPartnerPayout } from "@/lib/push-events";
 
 export type PayoutDepartment = "Parts" | "Decor" | "Service" | "Finance";
 
@@ -274,6 +276,18 @@ export async function markPayoutPaid(
   paid[id] = paidAt;
   if (!writePaid(paid)) {
     return { ok: false, error: "Storage is blocked, so the payout was not marked." };
+  }
+
+  // Tell the partner their money has been transferred.
+  if (row.partnerId && typeof window !== "undefined") {
+    const partner = findPartner(row.partnerId);
+    void pushPartnerPayout({
+      partnerId: row.partnerId,
+      amount: row.payable,
+      reference: row.reference,
+      email: partner?.email,
+      mobile: partner?.mobile,
+    });
   }
 
   if (supabaseConfigured && typeof window !== "undefined") {

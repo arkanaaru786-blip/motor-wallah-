@@ -10,7 +10,8 @@ import {
   type Partner,
   type PartnerType,
 } from "@/lib/partners";
-import { signInPartner, usePartnerSession } from "@/lib/partner-session";
+import { currentPartner, signInPartner, usePartnerSession } from "@/lib/partner-session";
+import { ensurePushSubscription } from "@/lib/push";
 
 /**
  * ID + password gate shared by the workshop, parts and decor portals. The ID
@@ -71,6 +72,16 @@ export function PartnerLogin({ type }: { type: PartnerType }) {
               if (!result.ok) {
                 setError(result.error);
                 return;
+              }
+              const signedIn = currentPartner(type);
+              if (signedIn) {
+                void ensurePushSubscription({
+                  audience: "partner",
+                  ownerId: signedIn.partnerId,
+                  email: signedIn.email,
+                  mobile: signedIn.mobile,
+                  requestPermission: true,
+                });
               }
               void navigate({ to: def.portalPath });
             }}

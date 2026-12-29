@@ -142,6 +142,24 @@ export function notifyOrderStatus(input: { orderRef: string; status: string }) {
   );
 }
 
+/** Fallback in-app alert for booking, ready, payment and payout events. */
+export function notifyServiceEvent(input: {
+  title: string;
+  body: string;
+  href: string;
+  tag: string;
+}) {
+  raise(
+    {
+      title: input.title,
+      body: input.body,
+      href: input.href,
+      tag: input.tag,
+    },
+    "Open",
+  );
+}
+
 /** "You have 3 unread messages and 1 new offer." */
 export function notifyDashboardDigest(input: {
   unread: number;

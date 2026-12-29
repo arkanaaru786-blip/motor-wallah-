@@ -35,6 +35,13 @@ import {
   workshopDistanceKm as geoDistanceKm,
 } from "@/lib/workshop-geo";
 import type { PaymentLink } from "@/lib/razorpay-checkout";
+import { findPartner } from "@/lib/partners";
+import {
+  pushCustomerBookingAccepted,
+  pushCustomerPaymentConfirmed,
+  pushCustomerVehicleReady,
+  pushPartnerNewEnquiry,
+} from "@/lib/push-events";
 
 const KEY = "mw_workshop_enquiries_v1";
 
@@ -1419,6 +1426,20 @@ export function createWorkshopEnquiry(input: NewEnquiryInput): CreateEnquiryResu
         registerWorkshopBooking(enquiry.id, enquiry.trackingId, enquiry.mobile),
       )
       .catch(() => undefined);
+    // Tell every workshop that received this lead about the new enquiry.
+    const recipients = new Set<string>(enquiry.routing?.offeredTo ?? []);
+    if (input.partnerId) recipients.add(input.partnerId);
+    for (const partnerId of recipients) {
+      const partner = findPartner(partnerId);
+      void pushPartnerNewEnquiry({
+        partnerId,
+        customerName: enquiry.customerName,
+        service: enquiry.serviceType || "Workshop service",
+        enquiryId: enquiry.id,
+        email: partner?.email,
+        mobile: partner?.mobile,
+      });
+    }
   }
   return { ok: true, enquiry };
 }
@@ -1503,7 +1524,15 @@ export function acceptEnquiry({
       ? [...enquiry.timeline, { status: "Accepted", at: now }]
       : enquiry.timeline,
   };
-  return replaceEnquiry(rows, next);
+  const saved = replaceEnquiry(rows, next);
+  if (saved.ok) {
+    void pushCustomerBookingAccepted({
+      mobile: next.mobile,
+      trackingId: next.trackingId,
+      enquiryId: next.id,
+    });
+  }
+  return saved;
 }
 
 /* ------------------------------------------- accept / reject a routed lead */
@@ -1571,7 +1600,15 @@ export function acceptRoutedJob({
     updatedAt: now,
     timeline: [...enquiry.timeline, { status: "Accepted", at: now }],
   };
-  return replaceEnquiry(rows, next);
+  const saved = replaceEnquiry(rows, next);
+  if (saved.ok) {
+    void pushCustomerBookingAccepted({
+      mobile: next.mobile,
+      trackingId: next.trackingId,
+      enquiryId: next.id,
+    });
+  }
+  return saved;
 }
 
 /**
@@ -3122,7 +3159,7 @@ export function confirmEnquiryPayment(
     // Paying at "Ready for Delivery" does not skip the handover OTP: the job
     // stays Ready until the workshop verifies the final OTP and delivers it.
     const readyOnly = enquiry.status === "Ready for Delivery";
-    return replaceEnquiry(rows, {
+    const saved = replaceEnquiry(rows, {
       ...enquiry,
       status: readyOnly ? "Ready for Delivery" : "Completed",
       payment: {
@@ -3139,6 +3176,13 @@ export function confirmEnquiryPayment(
         ? enquiry.timeline
         : [...enquiry.timeline, { status: "Completed", at: now }],
     });
+    if (saved.ok) {
+      void pushCustomerPaymentConfirmed({
+        mobile: enquiry.mobile,
+        trackingId: enquiry.trackingId,
+      });
+    }
+    return saved;
   }
 
   if (enquiry.status !== "Estimate Locked") {
@@ -3194,6 +3238,10 @@ export function confirmEnquiryPayment(
       qty: item.qty,
       cost: item.cost,
     })),
+  });
+  void pushCustomerPaymentConfirmed({
+    mobile: next.mobile,
+    trackingId: next.trackingId,
   });
   return saved;
 }
@@ -3286,7 +3334,7 @@ export async function markReadyForDelivery(
         })
       : null;
 
-  return replaceEnquiry(rows, {
+  const saved = replaceEnquiry(rows, {
     ...ready,
     payment: {
       ...enquiry.payment,
@@ -3294,6 +3342,13 @@ export async function markReadyForDelivery(
       balanceLink,
     },
   });
+  if (saved.ok) {
+    void pushCustomerVehicleReady({
+      mobile: ready.mobile,
+      trackingId: ready.trackingId,
+    });
+  }
+  return saved;
 }
 
 /**

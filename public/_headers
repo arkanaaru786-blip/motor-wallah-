@@ -2,6 +2,10 @@
 #
 # The same set is applied to server-rendered responses in src/server.ts, so a
 # page and its assets always carry one policy.
+/sw.js
+  Cache-Control: no-cache
+  Service-Worker-Allowed: /
+
 /*
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY

@@ -39,6 +39,7 @@ import {
   type JobStatus,
 } from "@/lib/partner-data";
 import type { PartnerSession } from "@/lib/partner-session";
+import { ensurePushSubscription } from "@/lib/push";
 import {
   isEnquiryOfferedTo,
   sweepLeadRouting,
@@ -93,16 +94,18 @@ export function WorkshopPortal({ session }: { session: PartnerSession }) {
     return () => window.clearInterval(timer);
   }, []);
 
-  // Ask once for browser notification permission (Part 4).
+  // Ask once for browser notification permission (Part 4) and save the
+  // system push subscription so new enquiries and payouts reach this device
+  // even when the portal is closed.
   useEffect(() => {
-    try {
-      if (typeof Notification !== "undefined" && Notification.permission === "default") {
-        void Notification.requestPermission();
-      }
-    } catch {
-      // Notification API can be blocked in some embeds; the sound still plays.
-    }
-  }, []);
+    void ensurePushSubscription({
+      audience: "partner",
+      ownerId: session.partnerId,
+      email: session.email,
+      mobile: session.mobile,
+      requestPermission: true,
+    });
+  }, [session.partnerId, session.email, session.mobile]);
 
   useEffect(() => {
     if (DEMO_CONTENT_ENABLED) {

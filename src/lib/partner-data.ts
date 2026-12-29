@@ -12,6 +12,7 @@ import { DEMO_CONTENT_ENABLED } from "@/lib/production";
 import { DECOR_CATEGORY_LIST } from "@/lib/decor-store";
 import { PART_CATEGORY_LIST } from "@/lib/parts-store";
 import { listPartnersOfType, type PartnerType } from "@/lib/partners";
+import { pushCustomerVehicleReady } from "@/lib/push-events";
 
 const JOBS_KEY = "mw_partner_jobs_v1";
 const ORDERS_KEY = "mw_partner_orders_v1";
@@ -580,12 +581,19 @@ export function updateJobStatus(
   if (!job) return { ok: false, error: "That job card is not assigned to this workshop." };
   if (job.status === status) return { ok: true };
   const now = new Date().toISOString();
-  return writeJob(partnerId, {
+  const saved = writeJob(partnerId, {
     ...job,
     status,
     updatedAt: now,
     timeline: [...job.timeline, { status, at: now }],
   });
+  if (saved.ok && status === "Ready for Delivery") {
+    void pushCustomerVehicleReady({
+      mobile: job.mobile,
+      trackingId: job.bookingRef,
+    });
+  }
+  return saved;
 }
 
 export function addJobNote(

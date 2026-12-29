@@ -114,6 +114,9 @@ import { Route as WorkshopIdRouteImport } from './routes/workshop_.$id'
 import { Route as ApiOrdersIndexRouteImport } from './routes/api/orders/index'
 import { Route as ApiOtpSendRouteImport } from './routes/api/otp/send'
 import { Route as ApiOtpVerifyRouteImport } from './routes/api/otp/verify'
+import { Route as ApiPushConfigRouteImport } from './routes/api/push/config'
+import { Route as ApiPushSendRouteImport } from './routes/api/push/send'
+import { Route as ApiPushSubscribeRouteImport } from './routes/api/push/subscribe'
 import { Route as BuyVehicleIdRouteImport } from './routes/buy.vehicle.$id'
 import { Route as ApiOrdersIdReportIssueRouteImport } from './routes/api/orders/$id/report-issue'
 import { Route as ApiShopsIdOrdersRouteImport } from './routes/api/shops/$id/orders'
@@ -648,6 +651,21 @@ const ApiOtpVerifyRoute = ApiOtpVerifyRouteImport.update({
   path: '/api/otp/verify',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPushConfigRoute = ApiPushConfigRouteImport.update({
+  id: '/api/push/config',
+  path: '/api/push/config',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPushSendRoute = ApiPushSendRouteImport.update({
+  id: '/api/push/send',
+  path: '/api/push/send',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPushSubscribeRoute = ApiPushSubscribeRouteImport.update({
+  id: '/api/push/subscribe',
+  path: '/api/push/subscribe',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const BuyVehicleIdRoute = BuyVehicleIdRouteImport.update({
   id: '/buy/vehicle/$id',
   path: '/buy/vehicle/$id',
@@ -774,6 +792,9 @@ export interface FileRoutesByFullPath {
   '/master-admin/': typeof MasterAdminIndexRoute
   '/api/otp/send': typeof ApiOtpSendRoute
   '/api/otp/verify': typeof ApiOtpVerifyRoute
+  '/api/push/config': typeof ApiPushConfigRoute
+  '/api/push/send': typeof ApiPushSendRoute
+  '/api/push/subscribe': typeof ApiPushSubscribeRoute
   '/buy/vehicle/$id': typeof BuyVehicleIdRoute
   '/api/orders/': typeof ApiOrdersIndexRoute
   '/api/orders/$id/report-issue': typeof ApiOrdersIdReportIssueRoute
@@ -884,6 +905,9 @@ export interface FileRoutesByTo {
   '/master-admin': typeof MasterAdminIndexRoute
   '/api/otp/send': typeof ApiOtpSendRoute
   '/api/otp/verify': typeof ApiOtpVerifyRoute
+  '/api/push/config': typeof ApiPushConfigRoute
+  '/api/push/send': typeof ApiPushSendRoute
+  '/api/push/subscribe': typeof ApiPushSubscribeRoute
   '/buy/vehicle/$id': typeof BuyVehicleIdRoute
   '/api/orders': typeof ApiOrdersIndexRoute
   '/api/orders/$id/report-issue': typeof ApiOrdersIdReportIssueRoute
@@ -996,6 +1020,9 @@ export interface FileRoutesById {
   '/master-admin/': typeof MasterAdminIndexRoute
   '/api/otp/send': typeof ApiOtpSendRoute
   '/api/otp/verify': typeof ApiOtpVerifyRoute
+  '/api/push/config': typeof ApiPushConfigRoute
+  '/api/push/send': typeof ApiPushSendRoute
+  '/api/push/subscribe': typeof ApiPushSubscribeRoute
   '/buy/vehicle/$id': typeof BuyVehicleIdRoute
   '/api/orders/': typeof ApiOrdersIndexRoute
   '/api/orders/$id/report-issue': typeof ApiOrdersIdReportIssueRoute
@@ -1109,6 +1136,9 @@ export interface FileRouteTypes {
     | '/master-admin/'
     | '/api/otp/send'
     | '/api/otp/verify'
+    | '/api/push/config'
+    | '/api/push/send'
+    | '/api/push/subscribe'
     | '/buy/vehicle/$id'
     | '/api/orders/'
     | '/api/orders/$id/report-issue'
@@ -1219,6 +1249,9 @@ export interface FileRouteTypes {
     | '/master-admin'
     | '/api/otp/send'
     | '/api/otp/verify'
+    | '/api/push/config'
+    | '/api/push/send'
+    | '/api/push/subscribe'
     | '/buy/vehicle/$id'
     | '/api/orders'
     | '/api/orders/$id/report-issue'
@@ -1330,6 +1363,9 @@ export interface FileRouteTypes {
     | '/master-admin/'
     | '/api/otp/send'
     | '/api/otp/verify'
+    | '/api/push/config'
+    | '/api/push/send'
+    | '/api/push/subscribe'
     | '/buy/vehicle/$id'
     | '/api/orders/'
     | '/api/orders/$id/report-issue'
@@ -1416,6 +1452,9 @@ export interface RootRouteChildren {
   CarsIndexRoute: typeof CarsIndexRoute
   ApiOtpSendRoute: typeof ApiOtpSendRoute
   ApiOtpVerifyRoute: typeof ApiOtpVerifyRoute
+  ApiPushConfigRoute: typeof ApiPushConfigRoute
+  ApiPushSendRoute: typeof ApiPushSendRoute
+  ApiPushSubscribeRoute: typeof ApiPushSubscribeRoute
   BuyVehicleIdRoute: typeof BuyVehicleIdRoute
   ApiOrdersIndexRoute: typeof ApiOrdersIndexRoute
   ApiOrdersIdReportIssueRoute: typeof ApiOrdersIdReportIssueRoute
@@ -2160,6 +2199,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiOtpVerifyRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/push/config': {
+      id: '/api/push/config'
+      path: '/api/push/config'
+      fullPath: '/api/push/config'
+      preLoaderRoute: typeof ApiPushConfigRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/push/send': {
+      id: '/api/push/send'
+      path: '/api/push/send'
+      fullPath: '/api/push/send'
+      preLoaderRoute: typeof ApiPushSendRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/push/subscribe': {
+      id: '/api/push/subscribe'
+      path: '/api/push/subscribe'
+      fullPath: '/api/push/subscribe'
+      preLoaderRoute: typeof ApiPushSubscribeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/buy/vehicle/$id': {
       id: '/buy/vehicle/$id'
       path: '/buy/vehicle/$id'
@@ -2342,6 +2402,9 @@ const rootRouteChildren: RootRouteChildren = {
   CarsIndexRoute: CarsIndexRoute,
   ApiOtpSendRoute: ApiOtpSendRoute,
   ApiOtpVerifyRoute: ApiOtpVerifyRoute,
+  ApiPushConfigRoute: ApiPushConfigRoute,
+  ApiPushSendRoute: ApiPushSendRoute,
+  ApiPushSubscribeRoute: ApiPushSubscribeRoute,
   BuyVehicleIdRoute: BuyVehicleIdRoute,
   ApiOrdersIndexRoute: ApiOrdersIndexRoute,
   ApiOrdersIdReportIssueRoute: ApiOrdersIdReportIssueRoute,
