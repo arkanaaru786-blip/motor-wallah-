@@ -16,6 +16,8 @@ import {
   verifyOtp,
 } from "@/lib/account-store";
 import { supabaseClient } from "@/lib/supabase";
+import { TurnstileWidget, useTurnstileWidget } from "@/components/site/TurnstileWidget";
+import { CAPTCHA_FAILED_MESSAGE } from "@/lib/turnstile";
 
 const TITLE = "Login or Create Your Account | Motor Wallah";
 const DESCRIPTION =
@@ -83,6 +85,7 @@ function LoginPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [googleBusy, setGoogleBusy] = useState(false);
   const [otpBusy, setOtpBusy] = useState(false);
+  const turnstile = useTurnstileWidget("customer_login", !customer);
 
   // Returning from Google: Supabase reads the callback URL, then we bridge the
   // verified identity into the local customer profile and open the dashboard.
@@ -140,15 +143,27 @@ function LoginPage() {
       setError("Google sign-in needs the database configuration. Please try the mobile login.");
       return;
     }
+    const token = turnstile.token;
+    if (!token) {
+      setError(CAPTCHA_FAILED_MESSAGE);
+      return;
+    }
     setError(null);
     setGoogleBusy(true);
+    const oauthOptions = {
+      redirectTo: `${window.location.origin}/login`,
+      captchaToken: token,
+    };
     const { error: oauthError } = await client.auth.signInWithOAuth({
       provider: "google",
-      options: { redirectTo: `${window.location.origin}/login` },
+      // The installed supabase-js type omits captchaToken for OAuth, but the
+      // option is passed through by versions that read it.
+      options: oauthOptions as unknown as { redirectTo?: string },
     });
     if (oauthError) {
       setError(oauthError.message);
       setGoogleBusy(false);
+      turnstile.reset();
     }
   };
 
@@ -157,9 +172,16 @@ function LoginPage() {
   const handleSend = async (event: React.FormEvent) => {
     event.preventDefault();
     if (otpBusy) return;
+    const token = turnstile.token;
+    if (!token) {
+      setError(CAPTCHA_FAILED_MESSAGE);
+      return;
+    }
+    setError(null);
     setOtpBusy(true);
-    const result = await sendOtp(mobileInput);
+    const result = await sendOtp(mobileInput, token);
     setOtpBusy(false);
+    turnstile.reset();
     if (!result.ok) {
       setError(result.error);
       return;
@@ -173,9 +195,16 @@ function LoginPage() {
 
   const resendCode = async () => {
     if (otpBusy) return;
+    const token = turnstile.token;
+    if (!token) {
+      setError(CAPTCHA_FAILED_MESSAGE);
+      return;
+    }
+    setError(null);
     setOtpBusy(true);
-    const result = await sendOtp(mobile);
+    const result = await sendOtp(mobile, token);
     setOtpBusy(false);
+    turnstile.reset();
     setCode("");
     if (!result.ok) {
       setError(result.error);
@@ -322,6 +351,7 @@ function LoginPage() {
                     <div className="mw-acct-divider" aria-hidden="true">
                       <span>or continue with mobile</span>
                     </div>
+                    <TurnstileWidget widget={turnstile} testId="login-turnstile" />
                   </>
                 )}
 

@@ -128,13 +128,19 @@ async function accessToken(): Promise<string | null> {
   if (data.session?.access_token) return data.session.access_token;
 
   // Sync may have given up (offline at load); one direct attempt is enough.
-  signingIn ??= client.auth
-    .signInAnonymously()
-    .then(({ data: created }) => created.session?.access_token ?? null)
-    .catch(() => null)
-    .finally(() => {
-      signingIn = null;
-    });
+  signingIn ??= (async () => {
+    try {
+      const { invisibleTurnstileToken } = await import("@/lib/turnstile");
+      const captchaToken = await invisibleTurnstileToken("anonymous_signin");
+      const options = captchaToken ? { options: { captchaToken } } : undefined;
+      const { data: created } = await client.auth.signInAnonymously(options);
+      return created.session?.access_token ?? null;
+    } catch {
+      return null;
+    }
+  })().finally(() => {
+    signingIn = null;
+  });
   return signingIn;
 }
 

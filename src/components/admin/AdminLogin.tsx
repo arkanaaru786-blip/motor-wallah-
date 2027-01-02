@@ -4,6 +4,8 @@ import { ArrowRight, KeyRound, Mail, ShieldCheck } from "lucide-react";
 
 import { isPlaceholderStaffEmail, signInAdmin, useAdminSession } from "@/lib/admin-auth";
 import { sendStaffPasswordReset } from "@/lib/staff-auth";
+import { TurnstileWidget, useTurnstileWidget } from "@/components/site/TurnstileWidget";
+import { CAPTCHA_FAILED_MESSAGE } from "@/lib/turnstile";
 
 /**
  * Master Control sign-in.
@@ -23,6 +25,7 @@ export function MasterAdminLoginPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [warning, setWarning] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const turnstile = useTurnstileWidget("admin_login");
 
   const forgot = mode === "forgot";
   const emailLooksPlaceholder = !forgot && isPlaceholderStaffEmail(email);
@@ -42,9 +45,15 @@ export function MasterAdminLoginPage() {
         setError("Enter the email address for your staff account.");
         return;
       }
+      const token = turnstile.token;
+      if (!token) {
+        setError(CAPTCHA_FAILED_MESSAGE);
+        return;
+      }
       setBusy(true);
       try {
-        const result = await sendStaffPasswordReset(trimmed);
+        const result = await sendStaffPasswordReset(trimmed, token);
+        turnstile.reset();
         if (!result.ok) {
           setError(result.error ?? "The reset email could not be sent.");
           return;
@@ -53,6 +62,7 @@ export function MasterAdminLoginPage() {
           `If a staff account exists for ${trimmed}, a reset link is on its way. Open it on this device to choose a new password.`,
         );
       } catch {
+        turnstile.reset();
         setError("The reset email could not be sent. Please try again.");
       } finally {
         setBusy(false);
@@ -60,20 +70,28 @@ export function MasterAdminLoginPage() {
       return;
     }
 
+    const token = turnstile.token;
+    if (!token) {
+      setError(CAPTCHA_FAILED_MESSAGE);
+      return;
+    }
     setBusy(true);
     try {
-      const result = await signInAdmin(email, password);
+      const result = await signInAdmin(email, password, token);
       if (!result.ok) {
+        turnstile.reset();
         setError(result.error);
         return;
       }
       if (result.warning) {
         // Show the placeholder-email warning on the login screen first.
+        turnstile.reset();
         setWarning(result.warning);
         return;
       }
       await navigate({ to: "/master-admin", replace: true });
     } catch {
+      turnstile.reset();
       setError("Sign-in could not complete. Please try again.");
     } finally {
       setBusy(false);
@@ -167,6 +185,8 @@ export function MasterAdminLoginPage() {
                 </div>
               </label>
             ) : null}
+
+            <TurnstileWidget widget={turnstile} testId="admin-turnstile" />
 
             {emailLooksPlaceholder ? (
               <div className="mw-admin-setup-hint" role="status" data-testid="admin-placeholder-warning">

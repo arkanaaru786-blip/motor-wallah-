@@ -12,10 +12,12 @@ import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 
 import { apiError, json, methodNotAllowed, preflight, readJson } from "@/lib/api/http";
+import { verifyCaptchaToken } from "@/lib/server/captcha";
 import {
   checkOtpIpLimit,
   issueWorkshopOtp,
   registerWorkshopBooking,
+  requestIp,
   verifyWorkshopOtp,
 } from "@/lib/server/otp";
 
@@ -25,18 +27,21 @@ const schema = z.union([
     enquiryId: z.string().trim().min(3).max(40),
     trackingId: z.string().trim().min(3).max(60),
     mobile: z.string().trim().min(8).max(20),
+    captchaToken: z.string().trim().max(4096).optional(),
   }),
   z.object({
     action: z.literal("issue"),
     enquiryId: z.string().trim().min(3).max(40),
     purpose: z.enum(["handover", "approval", "final"]),
     mobile: z.string().trim().min(8).max(20),
+    captchaToken: z.string().trim().max(4096).optional(),
   }),
   z.object({
     action: z.literal("verify"),
     enquiryId: z.string().trim().min(3).max(40),
     purpose: z.enum(["handover", "approval", "final"]),
     code: z.string().trim().min(1).max(10),
+    captchaToken: z.string().trim().max(4096).optional(),
   }),
 ]);
 
@@ -64,6 +69,11 @@ export const Route = createFileRoute("/api/workshop-otp")({
             },
             429,
           );
+        }
+
+        const captcha = await verifyCaptchaToken(input.captchaToken, requestIp(request));
+        if (!captcha.ok) {
+          return json({ error: { code: "bad_request", message: captcha.error } }, 400);
         }
 
         if (input.action === "register") {

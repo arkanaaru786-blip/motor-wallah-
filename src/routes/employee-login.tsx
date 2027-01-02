@@ -9,6 +9,8 @@ import {
   useEmployeeSession,
 } from "@/lib/employee-auth";
 import { DESK_LABEL, deskForEmployee, type DeskKey } from "@/lib/employee-desk";
+import { TurnstileWidget, useTurnstileWidget } from "@/components/site/TurnstileWidget";
+import { CAPTCHA_FAILED_MESSAGE } from "@/lib/turnstile";
 
 export const Route = createFileRoute("/employee-login")({
   head: () => ({
@@ -28,6 +30,7 @@ function EmployeeLoginPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const turnstile = useTurnstileWidget("employee_login");
 
   useEffect(() => {
     if (ready && session) void navigate({ to: "/employee", replace: true });
@@ -37,6 +40,11 @@ function EmployeeLoginPage() {
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
+    const token = turnstile.token;
+    if (!token) {
+      setError(CAPTCHA_FAILED_MESSAGE);
+      return;
+    }
     setError(null);
     setBusy(true);
     try {
@@ -50,6 +58,7 @@ function EmployeeLoginPage() {
       setError("Sign-in could not complete. Please try again.");
     } finally {
       setBusy(false);
+      turnstile.reset();
     }
   };
 
@@ -126,6 +135,8 @@ function EmployeeLoginPage() {
                 />
               </div>
             </label>
+
+            <TurnstileWidget widget={turnstile} testId="employee-turnstile" />
 
             {error ? (
               <p className="mw-admin-error" role="alert" data-testid="employee-error">

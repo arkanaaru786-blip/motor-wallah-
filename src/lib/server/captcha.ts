@@ -1,9 +1,11 @@
 /**
- * Server-side CAPTCHA verification for the OTP send endpoint.
+ * Server-side CAPTCHA verification for the OTP endpoints.
  *
- * Uses Google reCAPTCHA v3 when `RECAPTCHA_SECRET_KEY` is set on the server
- * (Cloudflare secret / .env.local). Without the secret the check is skipped so
- * an existing deployment keeps working; set the secret to turn it on.
+ * Cloudflare Turnstile is used when `TURNSTILE_SECRET_KEY` is set on the server
+ * (Cloudflare secret / .env.local). Google reCAPTCHA v3 stays as a legacy
+ * fallback when only `RECAPTCHA_SECRET_KEY` is set. Without either secret the
+ * check is skipped so a local build keeps working; set the secret to turn it
+ * on.
  */
 import { serverEnv } from "@/lib/email";
 
@@ -25,23 +27,46 @@ function readEnv(name: string): string {
   return serverEnv(name).trim();
 }
 
+export function turnstileConfigured(): boolean {
+  return Boolean(readEnv("TURNSTILE_SECRET_KEY"));
+}
+
 export function captchaConfigured(): boolean {
-  return Boolean(readEnv("RECAPTCHA_SECRET_KEY"));
+  return turnstileConfigured() || Boolean(readEnv("RECAPTCHA_SECRET_KEY"));
 }
 
 export type CaptchaResult = { ok: true } | { ok: false; error: string };
 
-/** Verify a reCAPTCHA v3 token. No secret configured → allow (not active yet). */
-export async function verifyCaptchaToken(
-  token: string | undefined,
+/** Verify a Cloudflare Turnstile token against siteverify. */
+async function verifyTurnstile(
+  response: string,
+  secret: string,
   remoteIp: string,
 ): Promise<CaptchaResult> {
-  const secret = readEnv("RECAPTCHA_SECRET_KEY");
-  if (!secret) return { ok: true };
-  const response = (token ?? "").trim();
-  if (!response) {
-    return { ok: false, error: "Complete the security check and try again." };
+  try {
+    const form = new URLSearchParams({ secret, response });
+    if (remoteIp && remoteIp !== "unknown") form.set("remoteip", remoteIp);
+    const res = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: form.toString(),
+    });
+    const data = (await res.json().catch(() => null)) as { success?: boolean } | null;
+    if (!data?.success) {
+      return { ok: false, error: "Verification failed. Please try again." };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, error: "Could not verify the security check. Try again." };
   }
+}
+
+/** Verify a Google reCAPTCHA v3 token (legacy fallback). */
+async function verifyRecaptcha(
+  response: string,
+  secret: string,
+  remoteIp: string,
+): Promise<CaptchaResult> {
   try {
     const form = new URLSearchParams({ secret, response });
     if (remoteIp && remoteIp !== "unknown") form.set("remoteip", remoteIp);
@@ -63,4 +88,29 @@ export async function verifyCaptchaToken(
   } catch {
     return { ok: false, error: "Could not verify the security check. Try again." };
   }
+}
+
+/**
+ * Verify a CAPTCHA token. Turnstile takes priority; reCAPTCHA v3 is used only
+ * when no Turnstile secret is configured. No secret configured → allow.
+ */
+export async function verifyCaptchaToken(
+  token: string | undefined,
+  remoteIp: string,
+): Promise<CaptchaResult> {
+  const response = (token ?? "").trim();
+  const turnstileSecret = readEnv("TURNSTILE_SECRET_KEY");
+  if (turnstileSecret) {
+    if (!response) {
+      return { ok: false, error: "Verification failed. Please try again." };
+    }
+    return verifyTurnstile(response, turnstileSecret, remoteIp);
+  }
+
+  const recaptchaSecret = readEnv("RECAPTCHA_SECRET_KEY");
+  if (!recaptchaSecret) return { ok: true };
+  if (!response) {
+    return { ok: false, error: "Complete the security check and try again." };
+  }
+  return verifyRecaptcha(response, recaptchaSecret, remoteIp);
 }

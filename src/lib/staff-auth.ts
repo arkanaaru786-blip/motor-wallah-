@@ -158,11 +158,16 @@ export async function currentStaff(): Promise<StaffState | null> {
 export async function staffSignIn(
   email: string,
   password: string,
+  captchaToken?: string,
 ): Promise<{ ok: boolean; error?: string; isStaff?: boolean }> {
   const supabase = staffClient();
   if (!supabase) return { ok: false, error: "The database is not configured for this build." };
 
-  const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+  const { error } = await supabase.auth.signInWithPassword({
+    email: email.trim(),
+    password,
+    ...(captchaToken ? { options: { captchaToken } } : {}),
+  });
   if (error) {
     const message = describeSupabaseError(error);
     const friendly = /invalid login credentials/i.test(message)
@@ -191,6 +196,7 @@ export async function staffSignOut(): Promise<void> {
  */
 export async function sendStaffPasswordReset(
   email: string,
+  captchaToken?: string,
 ): Promise<{ ok: boolean; error?: string }> {
   const supabase = staffClient();
   if (!supabase) return { ok: false, error: "The database is not configured for this build." };
@@ -198,7 +204,10 @@ export async function sendStaffPasswordReset(
     return { ok: false, error: "A reset link can only be sent from the browser." };
 
   const redirectTo = `${window.location.origin}/reset-password`;
-  const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo });
+  const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+    redirectTo,
+    ...(captchaToken ? { captchaToken } : {}),
+  });
   if (error) {
     const message = describeSupabaseError(error);
     const friendly = /rate limit/i.test(message)

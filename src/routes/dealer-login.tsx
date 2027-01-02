@@ -13,6 +13,8 @@ import {
 } from "@/lib/dealers";
 import { dealerLoginId } from "@/lib/partner-ids";
 import { OTP_LENGTH, maskMobile, validateMobile } from "@/lib/account-store";
+import { TurnstileWidget, useTurnstileWidget } from "@/components/site/TurnstileWidget";
+import { CAPTCHA_FAILED_MESSAGE } from "@/lib/turnstile";
 
 export const Route = createFileRoute("/dealer-login")({
   beforeLoad: () => {
@@ -51,6 +53,7 @@ function DealerLoginRoute() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const turnstile = useTurnstileWidget("dealer_login", mode === "signin");
 
   // Forgot-password state.
   const [resetMobile, setResetMobile] = useState("");
@@ -91,11 +94,17 @@ function DealerLoginRoute() {
 
   const signIn = async (event: React.FormEvent) => {
     event.preventDefault();
+    const token = turnstile.token;
+    if (!token) {
+      setError(CAPTCHA_FAILED_MESSAGE);
+      return;
+    }
     setError(null);
     setNotice(null);
     setBusy(true);
     const result = await signInDealer(identity, password);
     setBusy(false);
+    turnstile.reset();
     if (!result.ok) {
       setError(result.error);
       return;
@@ -235,6 +244,8 @@ function DealerLoginRoute() {
                     data-testid="dealer-login-password"
                   />
                 </label>
+
+                <TurnstileWidget widget={turnstile} testId="dealer-turnstile" />
 
                 {error ? (
                   <p className="mw-dealer-error" role="alert" data-testid="dealer-login-error">

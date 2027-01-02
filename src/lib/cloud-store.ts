@@ -341,7 +341,15 @@ export async function flushPendingWrites(): Promise<void> {
 async function ensureOwner(client: NonNullable<ReturnType<typeof supabaseClient>>) {
   const { data } = await client.auth.getSession();
   if (data.session?.user?.id) return data.session.user.id;
-  const { data: created, error } = await client.auth.signInAnonymously();
+  let captchaOptions: { options: { captchaToken: string } } | undefined;
+  try {
+    const { invisibleTurnstileToken } = await import("@/lib/turnstile");
+    const captchaToken = await invisibleTurnstileToken("anonymous_signin");
+    if (captchaToken) captchaOptions = { options: { captchaToken } };
+  } catch {
+    captchaOptions = undefined;
+  }
+  const { data: created, error } = await client.auth.signInAnonymously(captchaOptions);
   if (error || !created.user?.id) return null;
   return created.user.id;
 }

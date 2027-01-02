@@ -12,6 +12,8 @@ import {
 } from "@/lib/partners";
 import { currentPartner, signInPartner, usePartnerSession } from "@/lib/partner-session";
 import { ensurePushSubscription } from "@/lib/push";
+import { TurnstileWidget, useTurnstileWidget } from "@/components/site/TurnstileWidget";
+import { CAPTCHA_FAILED_MESSAGE } from "@/lib/turnstile";
 
 /**
  * ID + password gate shared by the workshop, parts and decor portals. The ID
@@ -26,6 +28,7 @@ export function PartnerLogin({ type }: { type: PartnerType }) {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const turnstile = useTurnstileWidget(`${type}_login`);
 
   useEffect(() => {
     void loadPartners();
@@ -65,10 +68,16 @@ export function PartnerLogin({ type }: { type: PartnerType }) {
             style={{ gridTemplateColumns: "minmax(0, 1fr)" }}
             onSubmit={async (event) => {
               event.preventDefault();
+              const token = turnstile.token;
+              if (!token) {
+                setError(CAPTCHA_FAILED_MESSAGE);
+                return;
+              }
               setError(null);
               setBusy(true);
               const result = await signInPartner(type, partnerId, password);
               setBusy(false);
+              turnstile.reset();
               if (!result.ok) {
                 setError(result.error);
                 return;
@@ -113,6 +122,8 @@ export function PartnerLogin({ type }: { type: PartnerType }) {
                 data-testid={`${type}-login-password`}
               />
             </label>
+
+            <TurnstileWidget widget={turnstile} testId={`${type}-turnstile`} />
 
             {error ? (
               <p className="mw-dealer-error" role="alert" data-testid={`${type}-login-error`}>

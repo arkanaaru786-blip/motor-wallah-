@@ -320,7 +320,11 @@ const displayName = (email: string) => {
  * `public.staff`. Nothing else is accepted — no device credential, no
  * environment password, no demo account.
  */
-export async function signInAdmin(emailInput: string, password: string): Promise<SignInResult> {
+export async function signInAdmin(
+  emailInput: string,
+  password: string,
+  captchaToken?: string,
+): Promise<SignInResult> {
   const email = emailInput.trim().toLowerCase();
   if (!email) return { ok: false, error: "Enter your email address." };
   if (!password) return { ok: false, error: "Enter your password." };
@@ -335,7 +339,7 @@ export async function signInAdmin(emailInput: string, password: string): Promise
     return { ok: false, error: "The database is not configured for this build." };
   }
 
-  const signIn = await staffSignIn(email, password);
+  const signIn = await staffSignIn(email, password, captchaToken);
   if (!signIn.ok) {
     const attempt = registerFailure(email);
     if (attempt.locked) {

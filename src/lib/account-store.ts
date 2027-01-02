@@ -221,11 +221,12 @@ export function currentCustomer(): CustomerProfile | null {
  */
 export async function sendOtp(
   raw: string,
+  captchaToken?: string,
 ): Promise<{ ok: true; mobile: string; message: string } | { ok: false; error: string }> {
   const result = validateMobile(raw);
   if (!result.ok) return result;
   const { requestLoginOtp } = await import("@/lib/otp-client");
-  const sent = await requestLoginOtp(result.mobile);
+  const sent = await requestLoginOtp(result.mobile, captchaToken);
   if (!sent.ok) return { ok: false, error: sent.error };
   return { ok: true, mobile: result.mobile, message: sent.message };
 }

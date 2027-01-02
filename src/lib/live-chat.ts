@@ -84,8 +84,11 @@ async function ready(): Promise<Ready | Failure> {
   let userId = data.session?.user.id ?? null;
 
   if (!userId) {
+    const { invisibleTurnstileToken } = await import("@/lib/turnstile");
+    const captchaToken = await invisibleTurnstileToken("anonymous_signin").catch(() => "");
+    const options = captchaToken ? { options: { captchaToken } } : undefined;
     signIn ??= client.auth
-      .signInAnonymously()
+      .signInAnonymously(options)
       .then(() => undefined)
       .catch(() => undefined);
     await signIn;

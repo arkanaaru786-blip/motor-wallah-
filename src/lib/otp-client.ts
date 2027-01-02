@@ -4,6 +4,7 @@
  * Nothing here generates or stores a code. The server does that, so a code
  * cannot be read from the page or the local storage.
  */
+import { invisibleTurnstileToken } from "@/lib/turnstile";
 
 type ApiResult<T> = { ok: true; data: T } | { ok: false; error: string };
 
@@ -32,67 +33,20 @@ async function post<T>(path: string, body: unknown): Promise<ApiResult<T>> {
   }
 }
 
-export type SendOtpOutcome = { ok: true; message: string } | { ok: false; error: string };
-
-/**
- * Get a reCAPTCHA token for the OTP send request. Returns "" when no site key
- * is configured (the server then skips the check until its secret is set).
- */
-async function captchaToken(): Promise<string> {
-  if (typeof window === "undefined") return "";
-  try {
-    const { hasRecaptcha, recaptchaSiteKey } = await import("@/lib/analytics");
-    if (!hasRecaptcha()) return "";
-    const key = recaptchaSiteKey();
-    if (!window.grecaptcha) {
-      await new Promise<void>((resolve) => {
-        const existing = document.querySelector(
-          'script[data-mw-recaptcha-v3="1"]',
-        ) as HTMLScriptElement | null;
-        if (existing) {
-          existing.addEventListener("load", () => resolve(), { once: true });
-          existing.addEventListener("error", () => resolve(), { once: true });
-          return;
-        }
-        const script = document.createElement("script");
-        script.src = `https://www.google.com/recaptcha/api.js?render=${encodeURIComponent(key)}`;
-        script.async = true;
-        script.defer = true;
-        script.dataset["mwRecaptchaV3"] = "1";
-        script.onload = () => resolve();
-        script.onerror = () => resolve();
-        document.head.appendChild(script);
-      });
-    }
-    const api = window.grecaptcha;
-    if (!api || typeof api.execute !== "function") return "";
-    return await new Promise<string>((resolve) => {
-      let done = false;
-      const finish = (value: string) => {
-        if (done) return;
-        done = true;
-        resolve(value);
-      };
-      window.setTimeout(() => finish(""), 3000);
-      try {
-        api.ready(() => {
-          void api
-            .execute!(key, { action: "otp_send" })
-            .then((token) => finish(token))
-            .catch(() => finish(""));
-        });
-      } catch {
-        finish("");
-      }
-    });
-  } catch {
-    return "";
-  }
+/** Turnstile token for calls that have no visible widget on screen. */
+async function hiddenCaptcha(action: string): Promise<Record<string, string>> {
+  const token = await invisibleTurnstileToken(action);
+  return token ? { captchaToken: token } : {};
 }
 
+export type SendOtpOutcome = { ok: true; message: string } | { ok: false; error: string };
+
 /** Ask the server to text a login code to this mobile number. */
-export async function requestLoginOtp(mobile: string): Promise<SendOtpOutcome> {
-  const token = await captchaToken();
+export async function requestLoginOtp(
+  mobile: string,
+  captchaToken?: string,
+): Promise<SendOtpOutcome> {
+  const token = captchaToken?.trim() || (await invisibleTurnstileToken("otp_send"));
   const result = await post<{ sent: boolean; expiresInSeconds: number; message: string }>(
     "/api/otp/send",
     { mobile, ...(token ? { captchaToken: token } : {}) },
@@ -123,6 +77,7 @@ export async function registerWorkshopBooking(
     enquiryId,
     trackingId,
     mobile,
+    ...(await hiddenCaptcha("workshop_otp")),
   });
   return result.ok ? { ok: true } : result;
 }
@@ -142,6 +97,7 @@ export async function requestWorkshopOtp(
     enquiryId,
     purpose,
     mobile,
+    ...(await hiddenCaptcha("workshop_otp")),
   });
   return result.ok ? { ok: true, previewCode: result.data.previewCode ?? null } : result;
 }
@@ -157,6 +113,7 @@ export async function confirmWorkshopOtp(
     enquiryId,
     purpose,
     code,
+    ...(await hiddenCaptcha("workshop_otp")),
   });
   return result.ok ? { ok: true } : result;
 }
