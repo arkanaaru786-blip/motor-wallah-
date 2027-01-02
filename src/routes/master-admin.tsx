@@ -34,9 +34,22 @@ import { listWorkshopProfiles } from "@/lib/workshop-services";
  * employee, so a route guard is never the only thing standing in the way.
  */
 export const Route = createFileRoute("/master-admin")({
-  beforeLoad: () => {
+  beforeLoad: async () => {
     if (typeof window === "undefined") return;
     if (!currentAdmin()) throw redirect({ to: "/master-admin/login" });
+    // Server-side role check: verify the staff JWT and public.staff role.
+    try {
+      const { staffAccessToken } = await import("@/lib/staff-auth");
+      const token = await staffAccessToken();
+      if (!token) throw new Error("no-session");
+      const response = await fetch("/api/admin-check", {
+        method: "GET",
+        headers: { authorization: `Bearer ${token}` },
+      });
+      if (!response.ok) throw new Error(`admin-check-${response.status}`);
+    } catch {
+      throw redirect({ to: "/master-admin/login" });
+    }
   },
   head: () => ({
     meta: [

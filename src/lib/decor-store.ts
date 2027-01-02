@@ -1,4 +1,5 @@
 import { replicaRead, replicaWrite } from "@/lib/cloud-store";
+import { decorProductPricing, makeDecorProductId } from "@/lib/catalogue-pricing";
 
 /**
  * VEHICLE DECOR store — accessories that dress up a vehicle (interior,
@@ -275,16 +276,6 @@ export type DecorProduct = {
  * every price in a category on a near-identical ladder — so it finishes with
  * an avalanche mix to spread prices and ratings across the whole band.
  */
-const hash = (seed: string) => {
-  let h = 5381;
-  for (let i = 0; i < seed.length; i += 1) h = ((h << 5) + h + seed.charCodeAt(i)) >>> 0;
-  h ^= h >>> 16;
-  h = Math.imul(h, 0x7feb352d) >>> 0;
-  h ^= h >>> 15;
-  h = Math.imul(h, 0x846ca68b) >>> 0;
-  h ^= h >>> 16;
-  return h >>> 0;
-};
 
 const SELLERS = [
   "Motor Wallah Decor Studio",
@@ -306,14 +297,12 @@ export function buildDecorProducts(categoryId: string, vehicleId: string): Decor
   for (let i = 0; i < count; i += 1) {
     const brand = category.brands[i % category.brands.length]!;
     const item = category.items[i % category.items.length]!;
-    const seed = hash(`${categoryId}|${vehicleId}|${i}`);
-    const span = category.max - category.min;
-    const price = Math.round((category.min + (span * (seed % 1000)) / 1000) / 10) * 10 - 1;
-    const discount = 5 + (seed % 41); // 5% – 45%
-    const mrp = Math.round(price / (1 - discount / 100) / 10) * 10;
+    const pricing = decorProductPricing(categoryId, vehicleId, i);
+    if (!pricing) continue;
+    const { seed, price, discount, mrp } = pricing;
 
     products.push({
-      id: `${categoryId}-${i}`,
+      id: makeDecorProductId(categoryId, vehicleId, i),
       name: `${brand} ${item}`,
       brand,
       seller: SELLERS[seed % SELLERS.length]!,

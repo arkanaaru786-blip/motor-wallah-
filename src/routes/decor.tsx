@@ -440,6 +440,9 @@ function Page() {
       description: `Vehicle decor · ${vehicle?.label ?? "Motor Wallah"}`,
       customer: { name, mobile, city },
       notes: { orderId: id, vehicle: vehicle?.label ?? "" },
+      items: cart.map((line) => ({ productId: line.productId, quantity: line.qty })),
+      itemType: "decor",
+      ...(loyaltyDiscount > 0 ? { loyaltyMobile: mobile } : {}),
     });
     setPaying(false);
 
@@ -492,9 +495,9 @@ function Page() {
     // Loyalty: spend the waived fee against this order, then credit 2% of what
     // was actually paid. Idempotent per order id.
     if (loyaltyDiscount > 0) {
-      commitLoyaltyRedemption(mobile, loyaltyDiscount, `decor:${id}`);
+      void commitLoyaltyRedemption(mobile, loyaltyDiscount, `decor:${id}`);
     }
-    earnFromOrder({ mobile, amount: total, ref: `decor:${id}`, note: `Decor order ${id}` });
+    // 2% points are credited by the server in /api/orders from the order total.
     setLoyaltyDiscount(0);
 
     await submitLead({

@@ -145,9 +145,21 @@ export function useDealerSession(): DealerAuthSnapshot {
 export type SignInOutcome = { ok: true } | { ok: false; error: string };
 
 export async function signInDealer(email: string, password: string): Promise<SignInOutcome> {
-  const result = await verifyDealerSignIn(email, password);
-  if (!result.ok) return { ok: false, error: result.error };
+  const identity = email.trim().toLowerCase();
+  const { checkLoginLock, recordLoginFailure, clearLoginFailures, LOCKED_MESSAGE } =
+    await import("@/lib/login-lockout");
 
+  const lock = await checkLoginLock("dealer", identity);
+  if (lock?.locked) return { ok: false, error: LOCKED_MESSAGE };
+
+  const result = await verifyDealerSignIn(email, password);
+  if (!result.ok) {
+    const failed = await recordLoginFailure("dealer", identity);
+    if (failed?.locked) return { ok: false, error: LOCKED_MESSAGE };
+    return { ok: false, error: result.error };
+  }
+
+  await clearLoginFailures("dealer", identity);
   const { dealer } = result;
   const now = Date.now();
   writeSession({

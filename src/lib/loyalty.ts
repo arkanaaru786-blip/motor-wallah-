@@ -211,6 +211,71 @@ export function syncServiceEarnings(mobile: string): number {
   return awarded;
 }
 
+/** Read the balance from the server wallet; null when the server is unavailable. */
+export async function fetchLoyaltyPoints(mobile: string): Promise<number | null> {
+  const key = normaliseMobile(mobile);
+  if (!isLoyaltyMobile(key)) return null;
+  try {
+    const response = await fetch(`/api/loyalty?mobile=${encodeURIComponent(key)}`);
+    if (!response.ok) return null;
+    const body = (await response.json()) as { data?: { points?: number } };
+    const points = Number(body.data?.points);
+    return Number.isFinite(points) ? points : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Server balance first, local replica as the offline fallback. */
+export async function checkLoyalty(mobile: string): Promise<number> {
+  const remote = await fetchLoyaltyPoints(mobile);
+  if (remote !== null) return remote;
+  syncServiceEarnings(mobile);
+  return loyaltyBalance(mobile);
+}
+
+/** Spend points on the server wallet. Falls back to the local replica offline. */
+export async function redeemPointsServer(input: {
+  mobile: string;
+  ref: string;
+  requested?: number;
+}): Promise<{ ok: boolean; discount: number; points: number; error?: string }> {
+  const mobile = normaliseMobile(input.mobile);
+  const requested = Math.max(0, Math.min(Math.floor(input.requested ?? PLATFORM_FEE), PLATFORM_FEE));
+  if (!isLoyaltyMobile(mobile) || requested <= 0) {
+    return { ok: false, discount: 0, points: 0, error: "No points to apply." };
+  }
+  try {
+    const response = await fetch("/api/loyalty", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action: "redeem", mobile, points: requested, ref: input.ref }),
+    });
+    const body = (await response.json().catch(() => null)) as
+      | { data?: { discount?: number; points?: number }; error?: { message?: string } }
+      | null;
+    if (response.status === 503) {
+      const local = redeemPoints({ mobile, ref: input.ref, requested });
+      return local;
+    }
+    if (!response.ok || !body?.data) {
+      return {
+        ok: false,
+        discount: 0,
+        points: 0,
+        error: body?.error?.message ?? "Could not apply loyalty points.",
+      };
+    }
+    return {
+      ok: true,
+      discount: Number(body.data.discount ?? 0),
+      points: Number(body.data.points ?? 0),
+    };
+  } catch {
+    return redeemPoints({ mobile, ref: input.ref, requested });
+  }
+}
+
 /** Every wallet, newest first — used by the admin loyalty view. */
 export const listLoyaltyWallets = (): LoyaltyWallet[] =>
   Object.values(readWallets())

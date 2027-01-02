@@ -415,6 +415,79 @@ export function playSpin(mobileInput: string): SpinResult | SpinFailure {
   return { ok: true, lead, prize, slice, points: credited };
 }
 
+/**
+ * Ask the server to play today's spin. The daily claim, prize, points and
+ * coupon code are all created in one database transaction (KHULA fix 5).
+ */
+export async function playSpinServer(
+  mobileInput: string,
+): Promise<(SpinResult & { balance: number }) | SpinFailure> {
+  const mobile = normaliseMobile(mobileInput);
+  if (!isSpinMobile(mobile)) {
+    return { ok: false, error: "Enter a valid 10-digit Indian mobile number." };
+  }
+  try {
+    const response = await fetch("/api/spin", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ mobile }),
+    });
+    const body = (await response.json().catch(() => null)) as
+      | {
+          data?: {
+            ok?: boolean;
+            slice?: number;
+            prizeId?: SpinPrizeId;
+            prize?: string;
+            points?: number;
+            balance?: number;
+            code?: string;
+            mobile?: string;
+            createdAt?: string;
+          };
+          error?: { message?: string };
+        }
+      | null;
+    if (!response.ok || !body?.data?.ok) {
+      return {
+        ok: false,
+        error:
+          body?.error?.message ??
+          (response.status === 503
+            ? "Spin & Win is temporarily unavailable. Try again in a minute."
+            : SPIN_DAILY_MESSAGE),
+      };
+    }
+    const data = body.data;
+    const slice = Number(data.slice ?? 0);
+    const prize =
+      SPIN_PRIZES.find((item) => item.id === data.prizeId) ??
+      SPIN_PRIZES[slice] ??
+      SPIN_PRIZES[0]!;
+    const createdAt = data.createdAt ?? new Date().toISOString();
+    const lead: SpinLead = {
+      id: `${createdAt}-${mobile.slice(-4)}`,
+      mobile: data.mobile ?? mobile,
+      prizeId: prize.id,
+      prize: data.prize ?? prize.result,
+      code: data.code ?? "",
+      points: Number(data.points ?? prize.points),
+      createdAt,
+      status: "New",
+    };
+    return {
+      ok: true,
+      lead,
+      prize,
+      slice,
+      points: Number(data.points ?? prize.points),
+      balance: Number(data.balance ?? 0),
+    };
+  } catch {
+    return { ok: false, error: "Network problem — check your connection and try again." };
+  }
+}
+
 export function setSpinLeadStatus(id: string, status: SpinLead["status"]): boolean {
   const leads = readSpinLeads();
   if (!leads.some((lead) => lead.id === id)) return false;

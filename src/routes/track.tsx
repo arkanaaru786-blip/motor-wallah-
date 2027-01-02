@@ -675,6 +675,8 @@ function CustomerEnquiryCard({
         city: enquiry.location,
       },
       notes: { enquiryId: enquiry.id, trackingId: enquiry.trackingId, part: kind },
+      enquiryId: enquiry.id,
+      enquiryKind: kind,
     });
     setPaying(false);
 

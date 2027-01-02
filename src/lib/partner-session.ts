@@ -198,29 +198,25 @@ export async function signInPartner(
   id: string,
   password: string,
 ): Promise<PartnerSignInOutcome> {
-  const key = `${type}:${id.trim().toUpperCase()}`;
-  const seconds = lockedSeconds(key);
-  if (seconds > 0) {
-    return {
-      ok: false,
-      error: `Too many failed attempts. Try again in ${seconds}s.`,
-    };
-  }
+  const identity = `${type}:${id.trim().toLowerCase()}`;
+  const { checkLoginLock, recordLoginFailure, clearLoginFailures, LOCKED_MESSAGE } =
+    await import("@/lib/login-lockout");
+
+  const lock = await checkLoginLock("partner", identity);
+  if (lock?.locked) return { ok: false, error: LOCKED_MESSAGE };
 
   const result = await verifyPartnerSignIn(type, id, password);
   if (!result.ok) {
-    const attempt = registerFailure(key);
-    if (attempt.locked) {
-      return {
-        ok: false,
-        error: `Too many failed attempts. Locked for ${Math.round(LOCK_MS / 1000)}s.`,
-      };
-    }
-    const suffix = ` ${attempt.remaining} attempt${attempt.remaining === 1 ? "" : "s"} left.`;
+    const failed = await recordLoginFailure("partner", identity);
+    if (failed?.locked) return { ok: false, error: LOCKED_MESSAGE };
+    const suffix =
+      failed && failed.remaining > 0
+        ? ` ${failed.remaining} attempt${failed.remaining === 1 ? "" : "s"} left.`
+        : "";
     return { ok: false, error: `${result.error}${suffix}` };
   }
 
-  clearFailures(key);
+  await clearLoginFailures("partner", identity);
   const { partner } = result;
   const now = Date.now();
   writeSession(type, toSession(partner, now));

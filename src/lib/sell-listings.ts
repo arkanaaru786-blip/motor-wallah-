@@ -57,6 +57,9 @@ const extensionOf = (file: File) => {
 async function uploadListingPhoto(file: File): Promise<{ url?: string; error?: string }> {
   const problem = sellPhotoProblem(file);
   if (problem) return { error: problem };
+  const { uploadBytesProblem } = await import("@/lib/upload-check");
+  const unsafe = await uploadBytesProblem(file);
+  if (unsafe) return { error: unsafe };
 
   const client = supabaseClient();
   if (!client) return { error: "The database is not configured for this build." };

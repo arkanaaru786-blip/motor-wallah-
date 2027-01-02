@@ -1,4 +1,5 @@
 import { replicaRead, replicaWrite } from "@/lib/cloud-store";
+import { makePartsProductId, partsProductPricing } from "@/lib/catalogue-pricing";
 
 /**
  * AUTO PARTS e-commerce store.
@@ -180,12 +181,6 @@ export type Product = {
   assured: boolean;
 };
 
-/** Deterministic 32-bit hash so the same selection always shows the same shelf. */
-const hash = (seed: string) => {
-  let h = 5381;
-  for (let i = 0; i < seed.length; i += 1) h = ((h << 5) + h + seed.charCodeAt(i)) >>> 0;
-  return h;
-};
 
 /** Generates the product shelf for a vehicle + parts-category selection. */
 export function buildProducts(partId: string, brand: string, model: string): Product[] {
@@ -197,15 +192,13 @@ export function buildProducts(partId: string, brand: string, model: string): Pro
   for (let i = 0; i < count; i += 1) {
     const vendor = category.vendors[i % category.vendors.length]!;
     const item = category.items[i % category.items.length]!;
-    const seed = hash(`${partId}|${brand}|${model}|${i}`);
-    const span = category.max - category.min;
-    const price = Math.round((category.min + (span * (seed % 1000)) / 1000) / 10) * 10 - 1;
-    const discount = 5 + (seed % 36); // 5% – 40%
-    const mrp = Math.round(price / (1 - discount / 100) / 10) * 10;
+    const pricing = partsProductPricing(partId, brand, model, i);
+    if (!pricing) continue;
+    const { seed, price, discount, mrp } = pricing;
     const condition: Product["condition"] = seed % 7 === 0 ? "Used" : "New";
 
     products.push({
-      id: `${partId}-${i}`,
+      id: makePartsProductId(partId, brand, model, i),
       name: `${vendor} ${item} for ${model}`,
       vendor,
       price,

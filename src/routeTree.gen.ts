@@ -65,9 +65,15 @@ import { Route as WorkshopLoginRouteImport } from './routes/workshop-login'
 import { Route as WorkshopOnboardingRouteImport } from './routes/workshop-onboarding'
 import { Route as ApiSplatRouteImport } from './routes/api/$'
 import { Route as ApiAdLeadRouteImport } from './routes/api/ad-lead'
+import { Route as ApiAdminCheckRouteImport } from './routes/api/admin-check'
+import { Route as ApiAdminLoginRouteImport } from './routes/api/admin-login'
+import { Route as ApiEmployeeLoginRouteImport } from './routes/api/employee-login'
 import { Route as ApiFinanceLeadRouteImport } from './routes/api/finance-lead'
+import { Route as ApiLoyaltyRouteImport } from './routes/api/loyalty'
 import { Route as ApiRazorpayWebhookRouteImport } from './routes/api/razorpay-webhook'
 import { Route as ApiSendEmailRouteImport } from './routes/api/send-email'
+import { Route as ApiSpinRouteImport } from './routes/api/spin'
+import { Route as ApiUploadCheckRouteImport } from './routes/api/upload-check'
 import { Route as ApiVideoSummaryRouteImport } from './routes/api/video-summary'
 import { Route as ApiWorkshopOtpRouteImport } from './routes/api/workshop-otp'
 import { Route as BuyIndexRouteImport } from './routes/buy.index'
@@ -111,6 +117,8 @@ import { Route as MasterAdminVerificationsRouteImport } from './routes/master-ad
 import { Route as MasterAdminWorkTypesRouteImport } from './routes/master-admin.work-types'
 import { Route as MasterAdminLoginRouteImport } from './routes/master-admin_.login'
 import { Route as WorkshopIdRouteImport } from './routes/workshop_.$id'
+import { Route as ApiAuthLockoutRouteImport } from './routes/api/auth/lockout'
+import { Route as ApiCouponsRedeemRouteImport } from './routes/api/coupons/redeem'
 import { Route as ApiOrdersIndexRouteImport } from './routes/api/orders/index'
 import { Route as ApiOtpSendRouteImport } from './routes/api/otp/send'
 import { Route as ApiOtpVerifyRouteImport } from './routes/api/otp/verify'
@@ -402,9 +410,29 @@ const ApiAdLeadRoute = ApiAdLeadRouteImport.update({
   path: '/api/ad-lead',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiAdminCheckRoute = ApiAdminCheckRouteImport.update({
+  id: '/api/admin-check',
+  path: '/api/admin-check',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiAdminLoginRoute = ApiAdminLoginRouteImport.update({
+  id: '/api/admin-login',
+  path: '/api/admin-login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiEmployeeLoginRoute = ApiEmployeeLoginRouteImport.update({
+  id: '/api/employee-login',
+  path: '/api/employee-login',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiFinanceLeadRoute = ApiFinanceLeadRouteImport.update({
   id: '/api/finance-lead',
   path: '/api/finance-lead',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiLoyaltyRoute = ApiLoyaltyRouteImport.update({
+  id: '/api/loyalty',
+  path: '/api/loyalty',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiRazorpayWebhookRoute = ApiRazorpayWebhookRouteImport.update({
@@ -415,6 +443,16 @@ const ApiRazorpayWebhookRoute = ApiRazorpayWebhookRouteImport.update({
 const ApiSendEmailRoute = ApiSendEmailRouteImport.update({
   id: '/api/send-email',
   path: '/api/send-email',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiSpinRoute = ApiSpinRouteImport.update({
+  id: '/api/spin',
+  path: '/api/spin',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiUploadCheckRoute = ApiUploadCheckRouteImport.update({
+  id: '/api/upload-check',
+  path: '/api/upload-check',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiVideoSummaryRoute = ApiVideoSummaryRouteImport.update({
@@ -636,6 +674,16 @@ const WorkshopIdRoute = WorkshopIdRouteImport.update({
   path: '/workshop/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiAuthLockoutRoute = ApiAuthLockoutRouteImport.update({
+  id: '/api/auth/lockout',
+  path: '/api/auth/lockout',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiCouponsRedeemRoute = ApiCouponsRedeemRouteImport.update({
+  id: '/api/coupons/redeem',
+  path: '/api/coupons/redeem',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiOrdersIndexRoute = ApiOrdersIndexRouteImport.update({
   id: '/api/orders/',
   path: '/api/orders/',
@@ -744,9 +792,15 @@ export interface FileRoutesByFullPath {
   '/workshop-onboarding': typeof WorkshopOnboardingRoute
   '/api/$': typeof ApiSplatRoute
   '/api/ad-lead': typeof ApiAdLeadRoute
+  '/api/admin-check': typeof ApiAdminCheckRoute
+  '/api/admin-login': typeof ApiAdminLoginRoute
+  '/api/employee-login': typeof ApiEmployeeLoginRoute
   '/api/finance-lead': typeof ApiFinanceLeadRoute
+  '/api/loyalty': typeof ApiLoyaltyRoute
   '/api/razorpay-webhook': typeof ApiRazorpayWebhookRoute
   '/api/send-email': typeof ApiSendEmailRoute
+  '/api/spin': typeof ApiSpinRoute
+  '/api/upload-check': typeof ApiUploadCheckRoute
   '/api/video-summary': typeof ApiVideoSummaryRoute
   '/api/workshop-otp': typeof ApiWorkshopOtpRoute
   '/buy/bikes': typeof BuyBikesRoute
@@ -790,6 +844,8 @@ export interface FileRoutesByFullPath {
   '/buy/': typeof BuyIndexRoute
   '/cars/': typeof CarsIndexRoute
   '/master-admin/': typeof MasterAdminIndexRoute
+  '/api/auth/lockout': typeof ApiAuthLockoutRoute
+  '/api/coupons/redeem': typeof ApiCouponsRedeemRoute
   '/api/otp/send': typeof ApiOtpSendRoute
   '/api/otp/verify': typeof ApiOtpVerifyRoute
   '/api/push/config': typeof ApiPushConfigRoute
@@ -857,9 +913,15 @@ export interface FileRoutesByTo {
   '/workshop-onboarding': typeof WorkshopOnboardingRoute
   '/api/$': typeof ApiSplatRoute
   '/api/ad-lead': typeof ApiAdLeadRoute
+  '/api/admin-check': typeof ApiAdminCheckRoute
+  '/api/admin-login': typeof ApiAdminLoginRoute
+  '/api/employee-login': typeof ApiEmployeeLoginRoute
   '/api/finance-lead': typeof ApiFinanceLeadRoute
+  '/api/loyalty': typeof ApiLoyaltyRoute
   '/api/razorpay-webhook': typeof ApiRazorpayWebhookRoute
   '/api/send-email': typeof ApiSendEmailRoute
+  '/api/spin': typeof ApiSpinRoute
+  '/api/upload-check': typeof ApiUploadCheckRoute
   '/api/video-summary': typeof ApiVideoSummaryRoute
   '/api/workshop-otp': typeof ApiWorkshopOtpRoute
   '/buy/bikes': typeof BuyBikesRoute
@@ -903,6 +965,8 @@ export interface FileRoutesByTo {
   '/buy': typeof BuyIndexRoute
   '/cars': typeof CarsIndexRoute
   '/master-admin': typeof MasterAdminIndexRoute
+  '/api/auth/lockout': typeof ApiAuthLockoutRoute
+  '/api/coupons/redeem': typeof ApiCouponsRedeemRoute
   '/api/otp/send': typeof ApiOtpSendRoute
   '/api/otp/verify': typeof ApiOtpVerifyRoute
   '/api/push/config': typeof ApiPushConfigRoute
@@ -972,9 +1036,15 @@ export interface FileRoutesById {
   '/workshop-onboarding': typeof WorkshopOnboardingRoute
   '/api/$': typeof ApiSplatRoute
   '/api/ad-lead': typeof ApiAdLeadRoute
+  '/api/admin-check': typeof ApiAdminCheckRoute
+  '/api/admin-login': typeof ApiAdminLoginRoute
+  '/api/employee-login': typeof ApiEmployeeLoginRoute
   '/api/finance-lead': typeof ApiFinanceLeadRoute
+  '/api/loyalty': typeof ApiLoyaltyRoute
   '/api/razorpay-webhook': typeof ApiRazorpayWebhookRoute
   '/api/send-email': typeof ApiSendEmailRoute
+  '/api/spin': typeof ApiSpinRoute
+  '/api/upload-check': typeof ApiUploadCheckRoute
   '/api/video-summary': typeof ApiVideoSummaryRoute
   '/api/workshop-otp': typeof ApiWorkshopOtpRoute
   '/buy/bikes': typeof BuyBikesRoute
@@ -1018,6 +1088,8 @@ export interface FileRoutesById {
   '/buy/': typeof BuyIndexRoute
   '/cars/': typeof CarsIndexRoute
   '/master-admin/': typeof MasterAdminIndexRoute
+  '/api/auth/lockout': typeof ApiAuthLockoutRoute
+  '/api/coupons/redeem': typeof ApiCouponsRedeemRoute
   '/api/otp/send': typeof ApiOtpSendRoute
   '/api/otp/verify': typeof ApiOtpVerifyRoute
   '/api/push/config': typeof ApiPushConfigRoute
@@ -1088,9 +1160,15 @@ export interface FileRouteTypes {
     | '/workshop-onboarding'
     | '/api/$'
     | '/api/ad-lead'
+    | '/api/admin-check'
+    | '/api/admin-login'
+    | '/api/employee-login'
     | '/api/finance-lead'
+    | '/api/loyalty'
     | '/api/razorpay-webhook'
     | '/api/send-email'
+    | '/api/spin'
+    | '/api/upload-check'
     | '/api/video-summary'
     | '/api/workshop-otp'
     | '/buy/bikes'
@@ -1134,6 +1212,8 @@ export interface FileRouteTypes {
     | '/buy/'
     | '/cars/'
     | '/master-admin/'
+    | '/api/auth/lockout'
+    | '/api/coupons/redeem'
     | '/api/otp/send'
     | '/api/otp/verify'
     | '/api/push/config'
@@ -1201,9 +1281,15 @@ export interface FileRouteTypes {
     | '/workshop-onboarding'
     | '/api/$'
     | '/api/ad-lead'
+    | '/api/admin-check'
+    | '/api/admin-login'
+    | '/api/employee-login'
     | '/api/finance-lead'
+    | '/api/loyalty'
     | '/api/razorpay-webhook'
     | '/api/send-email'
+    | '/api/spin'
+    | '/api/upload-check'
     | '/api/video-summary'
     | '/api/workshop-otp'
     | '/buy/bikes'
@@ -1247,6 +1333,8 @@ export interface FileRouteTypes {
     | '/buy'
     | '/cars'
     | '/master-admin'
+    | '/api/auth/lockout'
+    | '/api/coupons/redeem'
     | '/api/otp/send'
     | '/api/otp/verify'
     | '/api/push/config'
@@ -1315,9 +1403,15 @@ export interface FileRouteTypes {
     | '/workshop-onboarding'
     | '/api/$'
     | '/api/ad-lead'
+    | '/api/admin-check'
+    | '/api/admin-login'
+    | '/api/employee-login'
     | '/api/finance-lead'
+    | '/api/loyalty'
     | '/api/razorpay-webhook'
     | '/api/send-email'
+    | '/api/spin'
+    | '/api/upload-check'
     | '/api/video-summary'
     | '/api/workshop-otp'
     | '/buy/bikes'
@@ -1361,6 +1455,8 @@ export interface FileRouteTypes {
     | '/buy/'
     | '/cars/'
     | '/master-admin/'
+    | '/api/auth/lockout'
+    | '/api/coupons/redeem'
     | '/api/otp/send'
     | '/api/otp/verify'
     | '/api/push/config'
@@ -1430,9 +1526,15 @@ export interface RootRouteChildren {
   WorkshopOnboardingRoute: typeof WorkshopOnboardingRoute
   ApiSplatRoute: typeof ApiSplatRoute
   ApiAdLeadRoute: typeof ApiAdLeadRoute
+  ApiAdminCheckRoute: typeof ApiAdminCheckRoute
+  ApiAdminLoginRoute: typeof ApiAdminLoginRoute
+  ApiEmployeeLoginRoute: typeof ApiEmployeeLoginRoute
   ApiFinanceLeadRoute: typeof ApiFinanceLeadRoute
+  ApiLoyaltyRoute: typeof ApiLoyaltyRoute
   ApiRazorpayWebhookRoute: typeof ApiRazorpayWebhookRoute
   ApiSendEmailRoute: typeof ApiSendEmailRoute
+  ApiSpinRoute: typeof ApiSpinRoute
+  ApiUploadCheckRoute: typeof ApiUploadCheckRoute
   ApiVideoSummaryRoute: typeof ApiVideoSummaryRoute
   ApiWorkshopOtpRoute: typeof ApiWorkshopOtpRoute
   BuyBikesRoute: typeof BuyBikesRoute
@@ -1450,6 +1552,8 @@ export interface RootRouteChildren {
   WorkshopIdRoute: typeof WorkshopIdRoute
   BuyIndexRoute: typeof BuyIndexRoute
   CarsIndexRoute: typeof CarsIndexRoute
+  ApiAuthLockoutRoute: typeof ApiAuthLockoutRoute
+  ApiCouponsRedeemRoute: typeof ApiCouponsRedeemRoute
   ApiOtpSendRoute: typeof ApiOtpSendRoute
   ApiOtpVerifyRoute: typeof ApiOtpVerifyRoute
   ApiPushConfigRoute: typeof ApiPushConfigRoute
@@ -1856,11 +1960,39 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAdLeadRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/admin-check': {
+      id: '/api/admin-check'
+      path: '/api/admin-check'
+      fullPath: '/api/admin-check'
+      preLoaderRoute: typeof ApiAdminCheckRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/admin-login': {
+      id: '/api/admin-login'
+      path: '/api/admin-login'
+      fullPath: '/api/admin-login'
+      preLoaderRoute: typeof ApiAdminLoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/employee-login': {
+      id: '/api/employee-login'
+      path: '/api/employee-login'
+      fullPath: '/api/employee-login'
+      preLoaderRoute: typeof ApiEmployeeLoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/finance-lead': {
       id: '/api/finance-lead'
       path: '/api/finance-lead'
       fullPath: '/api/finance-lead'
       preLoaderRoute: typeof ApiFinanceLeadRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/loyalty': {
+      id: '/api/loyalty'
+      path: '/api/loyalty'
+      fullPath: '/api/loyalty'
+      preLoaderRoute: typeof ApiLoyaltyRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/razorpay-webhook': {
@@ -1875,6 +2007,20 @@ declare module '@tanstack/react-router' {
       path: '/api/send-email'
       fullPath: '/api/send-email'
       preLoaderRoute: typeof ApiSendEmailRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/spin': {
+      id: '/api/spin'
+      path: '/api/spin'
+      fullPath: '/api/spin'
+      preLoaderRoute: typeof ApiSpinRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/upload-check': {
+      id: '/api/upload-check'
+      path: '/api/upload-check'
+      fullPath: '/api/upload-check'
+      preLoaderRoute: typeof ApiUploadCheckRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/video-summary': {
@@ -2178,6 +2324,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof WorkshopIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/auth/lockout': {
+      id: '/api/auth/lockout'
+      path: '/api/auth/lockout'
+      fullPath: '/api/auth/lockout'
+      preLoaderRoute: typeof ApiAuthLockoutRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/coupons/redeem': {
+      id: '/api/coupons/redeem'
+      path: '/api/coupons/redeem'
+      fullPath: '/api/coupons/redeem'
+      preLoaderRoute: typeof ApiCouponsRedeemRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/orders/': {
       id: '/api/orders/'
       path: '/api/orders'
@@ -2380,9 +2540,15 @@ const rootRouteChildren: RootRouteChildren = {
   WorkshopOnboardingRoute: WorkshopOnboardingRoute,
   ApiSplatRoute: ApiSplatRoute,
   ApiAdLeadRoute: ApiAdLeadRoute,
+  ApiAdminCheckRoute: ApiAdminCheckRoute,
+  ApiAdminLoginRoute: ApiAdminLoginRoute,
+  ApiEmployeeLoginRoute: ApiEmployeeLoginRoute,
   ApiFinanceLeadRoute: ApiFinanceLeadRoute,
+  ApiLoyaltyRoute: ApiLoyaltyRoute,
   ApiRazorpayWebhookRoute: ApiRazorpayWebhookRoute,
   ApiSendEmailRoute: ApiSendEmailRoute,
+  ApiSpinRoute: ApiSpinRoute,
+  ApiUploadCheckRoute: ApiUploadCheckRoute,
   ApiVideoSummaryRoute: ApiVideoSummaryRoute,
   ApiWorkshopOtpRoute: ApiWorkshopOtpRoute,
   BuyBikesRoute: BuyBikesRoute,
@@ -2400,6 +2566,8 @@ const rootRouteChildren: RootRouteChildren = {
   WorkshopIdRoute: WorkshopIdRoute,
   BuyIndexRoute: BuyIndexRoute,
   CarsIndexRoute: CarsIndexRoute,
+  ApiAuthLockoutRoute: ApiAuthLockoutRoute,
+  ApiCouponsRedeemRoute: ApiCouponsRedeemRoute,
   ApiOtpSendRoute: ApiOtpSendRoute,
   ApiOtpVerifyRoute: ApiOtpVerifyRoute,
   ApiPushConfigRoute: ApiPushConfigRoute,

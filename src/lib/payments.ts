@@ -127,16 +127,29 @@ export type CreateOrderResult =
       currency: string;
       keyId: string;
     }
-  | { ok: false; code: "not_configured" | "gateway_error"; message: string };
+  | { ok: false; code: "not_configured" | "gateway_error" | "bad_request"; message: string };
 
 export type VerifyPaymentResult =
   | { ok: true; verified: true; orderId: string; paymentId: string }
   | { ok: true; verified: false; orderId: string; paymentId: string; message: string }
   | { ok: false; code: "not_configured" | "bad_request"; message: string };
 
+const orderLine = z.object({
+  product_id: z.string().trim().min(1).max(200),
+  quantity: z.number().int().min(1).max(999),
+});
+
 const createOrderInput = z.object({
-  /** Order total in rupees; converted to paise here so the client cannot mis-scale it. */
-  amount: z.number().finite().min(1).max(500000),
+  /** Legacy field; ignored when items or an enquiry reference are sent. */
+  amount: z.number().finite().min(1).max(500000).optional(),
+  /** Catalogue lines: the server calculates the amount from these. */
+  items: z.array(orderLine).min(1).max(100).optional(),
+  item_type: z.enum(["parts", "decor"]).optional(),
+  /** Optional wallet mobile; the server applies up to ₹30 of verified points. */
+  loyalty_mobile: z.string().trim().max(20).optional(),
+  /** Workshop enquiry payment: server reads the locked total from the database. */
+  enquiry_id: z.string().trim().max(120).optional(),
+  enquiry_kind: z.enum(["advance", "balance"]).optional(),
   /** Our own order reference, shown in the Razorpay dashboard. */
   receipt: z.string().min(3).max(40),
   description: z.string().max(200).optional(),
@@ -146,6 +159,104 @@ const createOrderInput = z.object({
 export const createRazorpayOrder = createServerFn({ method: "POST" })
   .validator((input: unknown) => createOrderInput.parse(input))
   .handler(async ({ data }): Promise<CreateOrderResult> => {
+    // ---- Server-side amount calculation (KHULA fix 4) -------------------
+    let amount = 0;
+    try {
+      if (data.items?.length) {
+        if (!data.item_type) {
+          return { ok: false, code: "bad_request", message: "The product type is missing." };
+        }
+        const { cataloguePriceFor } = await import("@/lib/catalogue-pricing");
+        let subtotal = 0;
+        for (const item of data.items) {
+          const price = cataloguePriceFor(data.item_type, item.product_id);
+          if (price === null) {
+            return {
+              ok: false,
+              code: "bad_request",
+              message: "This product price could not be verified.",
+            };
+          }
+          subtotal += price * item.quantity;
+        }
+        amount = subtotal + 30; // platform fee
+        if (data.loyalty_mobile) {
+          try {
+            const { serverSupabase, serviceConfigured } = await import(
+              "@/lib/server/admin-supabase"
+            );
+            if (serviceConfigured()) {
+              const { data: points } = await serverSupabase().rpc("loyalty_balance", {
+                p_mobile: data.loyalty_mobile,
+              });
+              const discount = Math.min(Math.max(0, Number(points ?? 0)), 30);
+              amount -= discount;
+            }
+          } catch {
+            /* wallet unavailable: charge the full fee */
+          }
+        }
+      } else if (data.enquiry_id) {
+        const { serverSupabase, serviceConfigured } = await import("@/lib/server/admin-supabase");
+        if (!serviceConfigured()) {
+          return {
+            ok: false,
+            code: "bad_request",
+            message: "The payment amount could not be verified.",
+          };
+        }
+        const { data: row } = await serverSupabase()
+          .from("workshop_enquiries")
+          .select("data")
+          .eq("id", data.enquiry_id)
+          .maybeSingle();
+        const record = ((row as { data?: Record<string, unknown> } | null)?.data ?? {}) as {
+          approval?: { lockedTotal?: unknown };
+          payment?: {
+            amount?: unknown;
+            advanceAmount?: unknown;
+            balanceAmount?: unknown;
+          };
+        };
+        const total = Number(
+          record.approval?.lockedTotal ?? record.payment?.amount ?? NaN,
+        );
+        if (!Number.isFinite(total) || total <= 0) {
+          return {
+            ok: false,
+            code: "bad_request",
+            message: "The workshop estimate is not locked yet.",
+          };
+        }
+        const advance = Math.min(total, Math.max(1, Math.round(total * 0.8)));
+        if (data.enquiry_kind === "balance") {
+          const storedBalance = Number(record.payment?.balanceAmount ?? NaN);
+          const advancePaid = Number(record.payment?.advanceAmount ?? advance);
+          amount = Number.isFinite(storedBalance) && storedBalance > 0
+            ? storedBalance
+            : Math.max(0, total - (Number.isFinite(advancePaid) ? advancePaid : advance));
+        } else {
+          amount = advance;
+        }
+      } else {
+        return {
+          ok: false,
+          code: "bad_request",
+          message: "The payment amount must be calculated on the server.",
+        };
+      }
+    } catch {
+      return {
+        ok: false,
+        code: "bad_request",
+        message: "The payment amount could not be verified.",
+      };
+    }
+    amount = Math.round(amount);
+    if (!Number.isFinite(amount) || amount < 1) {
+      return { ok: false, code: "bad_request", message: "The order total is too low for online payment." };
+    }
+
     const { keyId, keySecret } = readEnv();
 
     if (!keyId || isPlaceholderSecret(keySecret)) {
@@ -165,7 +276,7 @@ export const createRazorpayOrder = createServerFn({ method: "POST" })
       };
     }
 
-    const amountPaise = Math.round(data.amount * 100);
+    const amountPaise = Math.round(amount * 100);
     const auth = btoa(`${keyId}:${keySecret}`);
 
     try {

@@ -388,6 +388,9 @@ export async function uploadBannerMedia(
 ): Promise<{ ok: boolean; url?: string; error?: string; mediaType?: BannerMedia }> {
   const problem = mediaProblem(file);
   if (problem) return { ok: false, error: problem };
+  const { uploadBytesProblem } = await import("@/lib/upload-check");
+  const unsafe = await uploadBytesProblem(file);
+  if (unsafe) return { ok: false, error: unsafe };
 
   const client = staffClient();
   if (!client) return { ok: false, error: "The database is not configured for this build." };

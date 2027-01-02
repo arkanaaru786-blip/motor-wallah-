@@ -576,6 +576,9 @@ function Page() {
       description: `${brand ?? ""} ${model ?? ""}`.trim() || "Motor Wallah parts",
       customer: { name, mobile, city },
       notes: { orderId: id, vehicle: `${brand ?? ""} ${model ?? ""}`.trim() },
+      items: cart.map((line) => ({ productId: line.productId, quantity: line.qty })),
+      itemType: "parts",
+      ...(loyaltyDiscount > 0 ? { loyaltyMobile: mobile } : {}),
     });
     setPaying(false);
 
@@ -623,9 +626,9 @@ function Page() {
     // was actually paid. Both calls are idempotent per order id, so a retried
     // confirmation cannot spend or credit twice.
     if (loyaltyDiscount > 0) {
-      commitLoyaltyRedemption(mobile, loyaltyDiscount, `parts:${id}`);
+      void commitLoyaltyRedemption(mobile, loyaltyDiscount, `parts:${id}`);
     }
-    earnFromOrder({ mobile, amount: total, ref: `parts:${id}`, note: `Parts order ${id}` });
+    // 2% points are credited by the server in /api/orders from the order total.
     setLoyaltyDiscount(0);
 
     // Saved to the project's lead queue (and CRM endpoint when configured).

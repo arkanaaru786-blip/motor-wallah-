@@ -67,6 +67,9 @@ export async function toUploadedFile(file: File, label: string): Promise<Uploade
   if (!isAcceptedUpload(file.type)) {
     throw new Error(`${file.name} is not a photo or a PDF.`);
   }
+  const { uploadBytesProblem } = await import("@/lib/upload-check");
+  const unsafe = await uploadBytesProblem(file);
+  if (unsafe) throw new Error(`${file.name}: ${unsafe}`);
   if (file.size > MAX_FILE_MB * 1024 * 1024) {
     throw new Error(`${file.name} is larger than ${MAX_FILE_MB} MB.`);
   }

@@ -4,11 +4,11 @@ import { Coins, Gift, Loader2 } from "lucide-react";
 import { useCustomerSession } from "@/lib/account-store";
 import {
   PLATFORM_FEE,
+  checkLoyalty,
   normaliseMobile,
   readLoyalty,
-  redeemPoints,
   redemptionPreview,
-  syncServiceEarnings,
+  redeemPointsServer,
 } from "@/lib/loyalty";
 
 const rupees = (value: number) => `₹${Math.round(value).toLocaleString("en-IN")}`;
@@ -44,16 +44,16 @@ export function LoyaltyCheckout({
   const shown = balance ?? preview.balance;
   const maxDiscount = Math.min(shown, PLATFORM_FEE);
 
-  const check = () => {
+  const check = async () => {
     if (!/^[6-9]\d{9}$/.test(normaliseMobile(mobile))) {
       setNote("Enter the 10-digit mobile number on your loyalty wallet.");
       return;
     }
     setChecking(true);
     setNote(null);
-    // Reads paid workshop jobs only; it never changes a workshop record.
-    syncServiceEarnings(mobile);
-    setBalance(readLoyalty(mobile).points);
+    // Reads the server wallet (falls back to the local replica offline).
+    const points = await checkLoyalty(mobile);
+    setBalance(points);
     setChecking(false);
   };
 
@@ -148,12 +148,12 @@ export function LoyaltyCheckout({
 }
 
 /** Spend the points once the gateway confirms the payment. */
-export function commitLoyaltyRedemption(
+export async function commitLoyaltyRedemption(
   mobile: string,
   discount: number,
   ref: string,
-): { spent: number; points: number } {
+): Promise<{ spent: number; points: number }> {
   if (discount <= 0) return { spent: 0, points: readLoyalty(mobile).points };
-  const result = redeemPoints({ mobile, ref, requested: discount });
+  const result = await redeemPointsServer({ mobile, ref, requested: discount });
   return { spent: result.ok ? result.discount : 0, points: result.points };
 }

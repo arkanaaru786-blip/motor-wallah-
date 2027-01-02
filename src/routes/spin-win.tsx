@@ -5,14 +5,8 @@ import { Coins, Gift, Loader2, Sparkles } from "lucide-react";
 import { SiteHeader } from "@/components/site/SiteHeader";
 import { SiteFooter } from "@/components/site/SiteFooter";
 import { StickyActions } from "@/components/site/StickyActions";
-import {
-  claimSpinSlot,
-  playSpin,
-  SPIN_DAILY_MESSAGE,
-  SPIN_PRIZES,
-  type SpinResult,
-} from "@/lib/spin-win";
-import { loyaltyBalance, normaliseMobile, PLATFORM_FEE } from "@/lib/loyalty";
+import { playSpinServer, SPIN_PRIZES, type SpinResult } from "@/lib/spin-win";
+import { PLATFORM_FEE } from "@/lib/loyalty";
 
 const TITLE = "Spin & Win — Loyalty Points on the Wheel | Motor Wallah";
 const DESCRIPTION =
@@ -146,16 +140,9 @@ function SpinWinPage() {
     setShowWin(false);
     setChecking(true);
 
-    // One spin per mobile number per day, checked on this device and in the
-    // shared table before the wheel turns.
-    const gate = await claimSpinSlot(mobile);
-    if (!gate.ok) {
-      setChecking(false);
-      setError(gate.error ?? SPIN_DAILY_MESSAGE);
-      return;
-    }
-
-    const played = playSpin(mobile);
+    // The server claims today's spin, picks the prize and credits the wallet
+    // in one transaction. The browser cannot pick its own prize.
+    const played = await playSpinServer(mobile);
     if (!played.ok) {
       setChecking(false);
       setError(played.error);
@@ -163,6 +150,7 @@ function SpinWinPage() {
     }
 
     setResult(played);
+    setBalance(played.balance);
     setSpinning(true);
     setChecking(false);
 
@@ -175,7 +163,6 @@ function SpinWinPage() {
     if (timer.current !== null) window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => {
       setSpinning(false);
-      setBalance(loyaltyBalance(normaliseMobile(mobile)));
       setShowWin(true);
     }, 2600);
   };
@@ -337,7 +324,6 @@ function SpinWinPage() {
           points={won.prize.points}
           balance={balance}
           onClaim={() => {
-            setBalance(loyaltyBalance(won.lead.mobile));
             setShowWin(false);
           }}
         />

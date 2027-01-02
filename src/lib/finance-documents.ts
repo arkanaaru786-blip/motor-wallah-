@@ -67,6 +67,12 @@ export async function uploadFinanceDocuments(
       failed.push(`${label}: ${problem}`);
       continue;
     }
+    const { uploadBytesProblem } = await import("@/lib/upload-check");
+    const unsafe = await uploadBytesProblem(file);
+    if (unsafe) {
+      failed.push(`${label}: ${unsafe}`);
+      continue;
+    }
     if (!client) {
       failed.push(`${label}: the upload service is not configured for this build.`);
       continue;

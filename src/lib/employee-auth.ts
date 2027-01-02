@@ -203,6 +203,59 @@ export async function signInEmployee(
   const directory = ensureAdminDatabase().employees;
   const byId = directory.find((item) => item.id.toLowerCase() === email.trim().toLowerCase());
   const target = byId?.email ?? email.trim();
+
+  // Server-side credential check + lockout (fix 1+2). The hash never reaches
+  // the browser. When the server key is not configured (local build), fall back
+  // to the old local verifier.
+  try {
+    const response = await fetch("/api/employee-login", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: target, password }),
+    });
+    const body = (await response.json().catch(() => null)) as
+      | {
+          data?: {
+            employee?: {
+              id: string;
+              name: string;
+              email: string;
+              mobile: string;
+              department: Department;
+              category: string | null;
+              role: Role;
+              status: "Active" | "Disabled";
+              createdAt: string;
+              lastLoginAt: string | null;
+            };
+          };
+          error?: { message?: string };
+        }
+      | null;
+    if (response.status === 503 && /not configured/i.test(body?.error?.message ?? "")) {
+      // fall through to the local verifier below
+    } else if (!response.ok || !body?.data?.employee) {
+      return {
+        ok: false,
+        error: body?.error?.message ?? "Employee ID or password is incorrect.",
+      };
+    } else {
+      const remote = body.data.employee;
+      return {
+        ok: true,
+        session: startSession(
+          {
+            ...remote,
+            credential: null,
+          } as AdminEmployee,
+          false,
+        ),
+      };
+    }
+  } catch {
+    /* network error: keep the local path working */
+  }
+
   const result = await verifyEmployeeSignIn(target, password);
   if (!result.ok) {
     // The shared verifier also serves the admin email login, so translate its

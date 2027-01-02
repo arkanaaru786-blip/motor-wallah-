@@ -76,6 +76,9 @@ export async function uploadVehicleVideo(
 ): Promise<{ url?: string; error?: string }> {
   const problem = checkVehicleVideoFile(file);
   if (problem) return { error: problem };
+  const { uploadBytesProblem } = await import("@/lib/upload-check");
+  const unsafe = await uploadBytesProblem(file);
+  if (unsafe) return { error: unsafe };
   const durationProblem = await checkVehicleVideoDuration(file);
   if (durationProblem) return { error: durationProblem };
 

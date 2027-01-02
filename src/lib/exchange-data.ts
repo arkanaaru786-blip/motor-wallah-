@@ -321,6 +321,8 @@ const PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
 async function uploadExchangePhoto(file: File): Promise<string | null> {
   if (!PHOTO_TYPES.includes(file.type) || file.size > MAX_PHOTO_BYTES) return null;
+  const { uploadBytesProblem } = await import("@/lib/upload-check");
+  if (await uploadBytesProblem(file)) return null;
   const client = supabaseClient();
   if (!client) return null;
   const ext = file.name.split(".").pop()?.toLowerCase() ?? "jpg";

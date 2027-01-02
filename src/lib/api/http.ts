@@ -120,7 +120,11 @@ function withCors(headers: Headers): Headers {
 }
 
 /** JSON success response. `status` defaults to 200, use 201 for creates. */
-export function json(data: unknown, status = 200): Response {
+export function json(
+  data: unknown,
+  status = 200,
+  extraHeaders?: Record<string, string>,
+): Response {
   const headers = withCors(
     new Headers({
       "content-type": "application/json; charset=utf-8",
@@ -128,6 +132,9 @@ export function json(data: unknown, status = 200): Response {
       "cache-control": "no-store",
     }),
   );
+  if (extraHeaders) {
+    for (const [key, value] of Object.entries(extraHeaders)) headers.set(key, value);
+  }
   return new Response(JSON.stringify(data), { status, headers });
 }
 

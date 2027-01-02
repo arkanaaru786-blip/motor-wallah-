@@ -174,12 +174,20 @@ export async function createPaymentLink(input: {
 }
 
 export type PrepaidInput = {
-  /** Rupees, as displayed in the cart. Converted to paise on the server. */
+  /** Rupees, as displayed in the cart. Ignored when items/enquiry are sent. */
   amount: number;
   receipt: string;
   description: string;
   customer: { name: string; mobile: string; city?: string };
   notes?: Record<string, string>;
+  /** Catalogue lines; the server calculates the amount from these. */
+  items?: { productId: string; quantity: number }[];
+  itemType?: "parts" | "decor";
+  /** Wallet mobile for the platform-fee discount (server verifies points). */
+  loyaltyMobile?: string;
+  /** Workshop enquiry payment. */
+  enquiryId?: string;
+  enquiryKind?: "advance" | "balance";
 };
 
 /**
@@ -207,6 +215,22 @@ async function startCheckout(input: PrepaidInput): Promise<PrepaidPayment> {
       receipt: input.receipt,
       description: input.description,
       notes: input.notes ?? {},
+      ...(input.items?.length
+        ? {
+            items: input.items.map((line) => ({
+              product_id: line.productId,
+              quantity: line.quantity,
+            })),
+            ...(input.itemType ? { item_type: input.itemType } : {}),
+            ...(input.loyaltyMobile ? { loyalty_mobile: input.loyaltyMobile } : {}),
+          }
+        : {}),
+      ...(input.enquiryId
+        ? {
+            enquiry_id: input.enquiryId,
+            ...(input.enquiryKind ? { enquiry_kind: input.enquiryKind } : {}),
+          }
+        : {}),
     },
   });
 

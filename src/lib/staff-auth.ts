@@ -163,23 +163,58 @@ export async function staffSignIn(
   const supabase = staffClient();
   if (!supabase) return { ok: false, error: "The database is not configured for this build." };
 
-  const { error } = await supabase.auth.signInWithPassword({
-    email: email.trim(),
-    password,
-    ...(captchaToken ? { options: { captchaToken } } : {}),
-  });
-  if (error) {
-    const message = describeSupabaseError(error);
-    const friendly = /invalid login credentials/i.test(message)
-      ? "That email and password do not match a user in this project."
-      : /email not confirmed/i.test(message)
-        ? "That account still needs its email confirmed in the Supabase dashboard."
-        : message;
-    return { ok: false, error: friendly };
+  // Server-side sign-in: enforces the lockout (HTTP 429) and the staff check.
+  try {
+    const response = await fetch("/api/admin-login", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        email: email.trim(),
+        password,
+        ...(captchaToken ? { captchaToken } : {}),
+      }),
+    });
+    const body = (await response.json().catch(() => null)) as
+      | {
+          data?: {
+            access_token?: string;
+            refresh_token?: string;
+            isStaff?: boolean;
+          };
+          error?: { message?: string };
+        }
+      | null;
+    if (!response.ok || !body?.data?.access_token || !body.data.refresh_token) {
+      const message = body?.error?.message ?? "That email and password were not accepted.";
+      return { ok: false, error: message };
+    }
+    const { error } = await supabase.auth.setSession({
+      access_token: body.data.access_token,
+      refresh_token: body.data.refresh_token,
+    });
+    if (error) return { ok: false, error: describeSupabaseError(error) };
+    const state = await currentStaff();
+    return { ok: true, isStaff: state?.isStaff ?? Boolean(body.data.isStaff) };
+  } catch {
+    // Network problem: fall back to the direct Supabase call so a flaky
+    // connection still signs staff in. Lockout still applies in Supabase.
+    const { error } = await supabase.auth.signInWithPassword({
+      email: email.trim(),
+      password,
+      ...(captchaToken ? { options: { captchaToken } } : {}),
+    });
+    if (error) {
+      const message = describeSupabaseError(error);
+      const friendly = /invalid login credentials/i.test(message)
+        ? "That email and password do not match a user in this project."
+        : /email not confirmed/i.test(message)
+          ? "That account still needs its email confirmed in the Supabase dashboard."
+          : message;
+      return { ok: false, error: friendly };
+    }
+    const state = await currentStaff();
+    return { ok: true, isStaff: state?.isStaff ?? false };
   }
-
-  const state = await currentStaff();
-  return { ok: true, isStaff: state?.isStaff ?? false };
 }
 
 export async function staffSignOut(): Promise<void> {

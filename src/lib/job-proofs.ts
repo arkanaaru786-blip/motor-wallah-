@@ -119,6 +119,9 @@ async function shrinkPhoto(file: File): Promise<File> {
 }
 
 async function uploadProofFile(file: File, buckets: string[], prefix: string): Promise<string> {
+  const { uploadBytesProblem } = await import("@/lib/upload-check");
+  const unsafe = await uploadBytesProblem(file);
+  if (unsafe) throw new Error(unsafe);
   const client = supabaseClient();
   if (!client) throw new Error("The database is not configured for this build.");
 
