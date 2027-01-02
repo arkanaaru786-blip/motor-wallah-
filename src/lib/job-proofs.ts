@@ -3,22 +3,24 @@
  *
  * Before/after photos, repair videos and review photos used to be kept as
  * base64 data URLs inside the job record, which made every synced row heavy.
- * Now the file goes to the public `job-proofs` Supabase Storage bucket and only
- * the public URL is saved in the record.
+ * Now the file goes to the private `job-proofs` Supabase Storage bucket and a
+ * signed link (1-hour expiry) is saved in the record. The bucket is private so
+ * number plates and address details in proof photos are not world-readable.
  *
  * Limits: photo 5 MB, video 20 MB. A photo is also shrunk to 1600 px JPEG
  * before it is uploaded, so the customer's page loads quickly.
  *
  * Until supabase/job-proofs.sql is run, the upload falls back to a bucket that
  * already exists (`vehicle-photos` for photos, `stories-media` for videos), so
- * a workshop never loses a proof. Both are public, so the saved URL works the
- * same way.
+ * a workshop never loses a proof. Those fallback buckets are public, so their
+ * public URL is saved instead.
  */
 import { startCloudSync } from "@/lib/cloud-store";
 import { readFileAsDataUrl } from "@/lib/uploads";
 import { supabaseClient } from "@/lib/supabase";
 
 export const JOB_PROOF_BUCKET = "job-proofs";
+export const JOB_PROOF_SIGNED_TTL_SECONDS = 60 * 60;
 export const MAX_PROOF_PHOTO_BYTES = 5 * 1024 * 1024;
 export const MAX_PROOF_VIDEO_BYTES = 20 * 1024 * 1024;
 
@@ -133,6 +135,15 @@ async function uploadProofFile(file: File, buckets: string[], prefix: string): P
     });
 
     if (!error) {
+      if (bucket === JOB_PROOF_BUCKET) {
+        // Private bucket: hand back a 1-hour signed link instead of a public URL.
+        const { data, error: signError } = await client.storage
+          .from(bucket)
+          .createSignedUrl(path, JOB_PROOF_SIGNED_TTL_SECONDS);
+        if (!signError && data?.signedUrl) return data.signedUrl;
+        lastError = signError?.message ?? "Could not create a signed link for the upload.";
+        continue;
+      }
       const { data } = client.storage.from(bucket).getPublicUrl(path);
       return data.publicUrl;
     }
@@ -151,7 +162,8 @@ async function uploadProofFile(file: File, buckets: string[], prefix: string): P
 }
 
 /**
- * Upload one proof photo and return its public URL.
+ * Upload one proof photo and return its link (1-hour signed URL for the private
+ * `job-proofs` bucket, public URL for a fallback bucket).
  * Throws a plain, showable message when the file or the upload fails.
  */
 export async function uploadProofPhoto(file: File): Promise<string> {

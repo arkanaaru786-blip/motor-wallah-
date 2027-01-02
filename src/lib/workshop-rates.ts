@@ -13,6 +13,7 @@
  */
 import { replicaCache, replicaRead, replicaWrite } from "@/lib/cloud-store";
 import { supabaseClient } from "@/lib/supabase";
+import { staffClient } from "@/lib/staff-auth";
 import { serviceTypesForTrades } from "@/lib/workshop-services";
 
 export type RateStatus = "pending" | "approved" | "rejected";
@@ -304,8 +305,21 @@ function toRow(entry: WorkshopServiceEntry) {
   };
 }
 
+async function ratesWriteClient() {
+  const staff = staffClient();
+  if (staff) {
+    try {
+      const { data } = await staff.auth.getSession();
+      if (data.session) return staff;
+    } catch {
+      /* fall back to the visitor client */
+    }
+  }
+  return supabaseClient();
+}
+
 async function pushWorkshopRates(workshopId: string, entries: WorkshopServiceEntry[]) {
-  const client = supabaseClient();
+  const client = await ratesWriteClient();
   if (!client) return;
   try {
     const { error: deleteError } = await client
@@ -321,7 +335,7 @@ async function pushWorkshopRates(workshopId: string, entries: WorkshopServiceEnt
 }
 
 async function pushStatus(workshopId: string, status: RateStatus, reason: string) {
-  const client = supabaseClient();
+  const client = await ratesWriteClient();
   if (!client) return;
   try {
     await client

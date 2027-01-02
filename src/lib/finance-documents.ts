@@ -5,11 +5,13 @@ import type { FinanceDocuments } from "@/lib/finance-applications";
 /**
  * KYC documents for a finance application.
  *
- * Files are optional and upload to the public `finance-docs` bucket
- * (supabase/finance-leads.sql). The public URLs travel with the finance lead
- * and are shown in the admin Finance Commission tab and the tracking page.
+ * Files are optional and upload to the private `finance-docs` bucket. The
+ * stored value in the application is the storage path (older rows hold the old
+ * public URL, which is converted back to its path). Views resolve a short-lived
+ * signed URL (1 hour) when a document is opened, so the bucket stays private.
  */
 export const FINANCE_DOC_BUCKET = "finance-docs";
+export const FINANCE_DOC_SIGNED_TTL_SECONDS = 60 * 60;
 export const MAX_FINANCE_DOC_BYTES = 5 * 1024 * 1024;
 export const FINANCE_DOC_TYPES = [
   "image/jpeg",
@@ -87,13 +89,61 @@ export async function uploadFinanceDocuments(
         );
         continue;
       }
-      const { data } = client.storage.from(FINANCE_DOC_BUCKET).getPublicUrl(path);
-      if (data.publicUrl) documents[field] = data.publicUrl;
-      else failed.push(`${label}: uploaded, but no public link was returned.`);
+      // Store the storage path, not a public URL: the bucket is private and a
+      // signed link is created each time the document is opened.
+      documents[field] = path;
     } catch {
       failed.push(`${label}: upload failed. Check your connection and try again.`);
     }
   }
 
   return { documents, failed };
+}
+
+/** Storage path for a stored document (path, marker or old public URL). */
+export function financeDocumentPath(value: string | null | undefined): string {
+  const raw = (value ?? "").trim();
+  if (!raw) return "";
+  const prefix = `${FINANCE_DOC_BUCKET}:`;
+  if (raw.startsWith(prefix)) return raw.slice(prefix.length).replace(/^\/+/, "");
+  if (/^https?:\/\//i.test(raw)) {
+    const marker = `/storage/v1/object/public/${FINANCE_DOC_BUCKET}/`;
+    const index = raw.indexOf(marker);
+    if (index < 0) return "";
+    return decodeURIComponent(raw.slice(index + marker.length).split("?")[0] ?? "");
+  }
+  return raw.replace(/^\/+/, "");
+}
+
+/** Create a 1-hour signed link for one stored finance document. */
+export async function resolveFinanceDocumentUrl(
+  value: string | null | undefined,
+  expiresInSeconds = FINANCE_DOC_SIGNED_TTL_SECONDS,
+): Promise<string> {
+  const raw = (value ?? "").trim();
+  if (!raw) return "";
+  const path = financeDocumentPath(raw);
+  // An external link (not our bucket) is returned unchanged.
+  if (/^https?:\/\//i.test(raw) && !path) return raw;
+  if (!path) return "";
+  const client = supabaseClient();
+  if (!client) return "";
+  try {
+    await startCloudSync();
+    const { data, error } = await client.storage
+      .from(FINANCE_DOC_BUCKET)
+      .createSignedUrl(path, expiresInSeconds);
+    if (error) return "";
+    return data?.signedUrl ?? "";
+  } catch {
+    return "";
+  }
+}
+
+/** Resolve a signed link and open it in a new tab. */
+export async function openFinanceDocument(value: string | null | undefined): Promise<boolean> {
+  const url = await resolveFinanceDocumentUrl(value);
+  if (!url || typeof window === "undefined") return false;
+  window.open(url, "_blank", "noopener,noreferrer");
+  return true;
 }

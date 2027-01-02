@@ -10,6 +10,7 @@ import {
   type FinanceForwardLog,
   type FinanceStatus,
 } from "@/lib/finance-applications";
+import { openFinanceDocument } from "@/lib/finance-documents";
 
 /**
  * Finance Commission tab extension — application tracking and the bank
@@ -145,9 +146,11 @@ export function FinanceApplicationsPanel({
                               <a
                                 key={key}
                                 className="mw-dealer-btn is-small"
-                                href={url}
-                                target="_blank"
-                                rel="noopener noreferrer"
+                                href={`#finance-doc-${app.trackingId}-${key}`}
+                                onClick={(event) => {
+                                  event.preventDefault();
+                                  void openFinanceDocument(url);
+                                }}
                               >
                                 {key.replace(/Document$/, "").replace(/([A-Z])/g, " $1").trim()}
                               </a>

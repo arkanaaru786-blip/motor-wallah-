@@ -93,23 +93,27 @@ insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_typ
 values (
   'finance-docs',
   'finance-docs',
-  true,
+  false,
   5242880,
   array['image/jpeg', 'image/png', 'image/webp', 'application/pdf']
 )
 on conflict (id) do update
-  set public             = true,
+  set public             = false,
       file_size_limit    = 5242880,
       allowed_mime_types = excluded.allowed_mime_types;
 
+-- Private bucket: documents are opened through 1-hour signed URLs.
+-- Authenticated sessions (the app signs visitors in anonymously) may read to
+-- create a signed link and upload their own documents.
 drop policy if exists "finance docs public read" on storage.objects;
-create policy "finance docs public read" on storage.objects
-  for select to anon, authenticated
+drop policy if exists "finance docs signed read" on storage.objects;
+create policy "finance docs signed read" on storage.objects
+  for select to authenticated
   using (bucket_id = 'finance-docs');
 
 drop policy if exists "finance docs customer upload" on storage.objects;
 create policy "finance docs customer upload" on storage.objects
-  for insert to anon, authenticated
+  for insert to authenticated
   with check (bucket_id = 'finance-docs');
 
 -- ---------------------------------------------------------------------------

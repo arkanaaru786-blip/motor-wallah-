@@ -12,7 +12,13 @@
  * bank API URL when set. Each result (timestamp, bank, status) is logged here
  * and in `public.finance_forward_logs`.
  */
-import { replicaCache, replicaRead, replicaWrite } from "@/lib/cloud-store";
+import {
+  cloudOwnerId,
+  replicaCache,
+  replicaRead,
+  replicaWrite,
+  startCloudSync,
+} from "@/lib/cloud-store";
 import { describeSupabaseError, supabaseClient, supabaseConfigured } from "@/lib/supabase";
 import { staffClient } from "@/lib/staff-auth";
 import { allOwnerValues, isMissingTable } from "@/lib/shared-live";
@@ -217,7 +223,12 @@ export async function saveFinanceApplication(
   const client = supabaseClient();
   if (client && supabaseConfigured) {
     try {
-      await client.from("finance_applications").insert(toRow(app));
+      // Wait for the anonymous Supabase session: the row owner is auth.uid().
+      await startCloudSync();
+      const owner = cloudOwnerId();
+      if (owner) {
+        await client.from("finance_applications").insert({ ...toRow(app), owner_id: owner });
+      }
     } catch {
       /* the local replica already keeps the application */
     }

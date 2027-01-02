@@ -27,7 +27,7 @@ import {
   isFinanceTrackingId,
   type FinanceApplication,
 } from "@/lib/finance-applications";
-import { FINANCE_DOC_FIELDS } from "@/lib/finance-documents";
+import { FINANCE_DOC_FIELDS, openFinanceDocument } from "@/lib/finance-documents";
 import { PHONE_DISPLAY, PHONE_HREF, whatsappLink } from "@/lib/site";
 
 const TITLE = "Track Your Finance Application | Motor Wallah";
@@ -298,7 +298,13 @@ function FinanceTrackPage() {
                           <li key={field}>
                             <span>{label}</span>
                             {url ? (
-                              <a href={url} target="_blank" rel="noopener noreferrer">
+                              <a
+                                href={`#finance-doc-${field}`}
+                                onClick={(event) => {
+                                  event.preventDefault();
+                                  void openFinanceDocument(url);
+                                }}
+                              >
                                 Uploaded <ArrowRight size={12} />
                               </a>
                             ) : (

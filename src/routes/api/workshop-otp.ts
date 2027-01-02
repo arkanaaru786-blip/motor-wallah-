@@ -13,6 +13,7 @@ import { z } from "zod";
 
 import { apiError, json, methodNotAllowed, preflight, readJson } from "@/lib/api/http";
 import {
+  checkOtpIpLimit,
   issueWorkshopOtp,
   registerWorkshopBooking,
   verifyWorkshopOtp,
@@ -51,6 +52,19 @@ export const Route = createFileRoute("/api/workshop-otp")({
           return apiError("bad_request", "The OTP request is not valid.");
         }
         const input = parsed.data;
+
+        const ipLimit = await checkOtpIpLimit(request, "workshop");
+        if (!ipLimit.allowed) {
+          return json(
+            {
+              error: {
+                code: "conflict",
+                message: "Too many workshop OTP requests from this network. Wait an hour and try again.",
+              },
+            },
+            429,
+          );
+        }
 
         if (input.action === "register") {
           const registered = await registerWorkshopBooking(

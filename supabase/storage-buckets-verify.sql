@@ -11,11 +11,11 @@
 
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values
-  ('job-proofs', 'job-proofs', true, 20971520,
+  ('job-proofs', 'job-proofs', false, 20971520,
    array['image/jpeg', 'image/png', 'image/webp', 'image/avif', 'video/mp4', 'video/webm', 'video/quicktime']),
   ('vehicle-videos', 'vehicle-videos', true, 52428800,
    array['video/mp4', 'video/webm', 'video/quicktime']),
-  ('finance-docs', 'finance-docs', true, 5242880,
+  ('finance-docs', 'finance-docs', false, 5242880,
    array['image/jpeg', 'image/png', 'image/webp', 'application/pdf']),
   ('stories', 'stories', true, 26214400,
    array['image/jpeg', 'image/png', 'image/webp', 'image/avif', 'image/gif', 'video/mp4', 'video/webm', 'video/quicktime']),
@@ -26,12 +26,19 @@ on conflict (id) do update
       file_size_limit    = excluded.file_size_limit,
       allowed_mime_types = excluded.allowed_mime_types;
 
--- Public read for every bucket above.
+-- Public read for the public buckets only. finance-docs and job-proofs are
+-- private and are opened through 1-hour signed URLs (security-rls-fix.sql).
 drop policy if exists "mw buckets public read" on storage.objects;
 create policy "mw buckets public read"
   on storage.objects for select
   to anon, authenticated
-  using (bucket_id in ('job-proofs', 'vehicle-videos', 'finance-docs', 'stories', 'stories-media'));
+  using (bucket_id in ('vehicle-videos', 'stories', 'stories-media'));
+
+drop policy if exists "mw private buckets signed read" on storage.objects;
+create policy "mw private buckets signed read"
+  on storage.objects for select
+  to authenticated
+  using (bucket_id in ('finance-docs', 'job-proofs'));
 
 -- Signed-in browsers (customers, partners, staff) may upload to these buckets.
 drop policy if exists "mw buckets authenticated upload" on storage.objects;

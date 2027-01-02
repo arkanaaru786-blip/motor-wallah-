@@ -11,7 +11,7 @@ insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_typ
 values (
   'job-proofs',
   'job-proofs',
-  true,
+  false,
   20971520,
   array[
     'image/jpeg',
@@ -24,23 +24,22 @@ values (
   ]
 )
 on conflict (id) do update
-  set public             = true,
+  set public             = false,
       file_size_limit    = 20971520,
       allowed_mime_types = excluded.allowed_mime_types;
 
--- Public read: the customer's Track Service page has no account, so the photo
--- and video URLs must work for anyone who has the link.
+-- Private bucket: proof photos can show number plates and addresses, so
+-- links are 1-hour signed URLs created by a signed-in session.
 drop policy if exists "job proofs public read" on storage.objects;
-create policy "job proofs public read" on storage.objects
-  for select to anon, authenticated
+drop policy if exists "job proofs signed read" on storage.objects;
+create policy "job proofs signed read" on storage.objects
+  for select to authenticated
   using (bucket_id = 'job-proofs');
 
--- Workshops and customers upload before they have a staff account, so inserts
--- are allowed on this one bucket only. The bucket's own size and MIME limits
--- still apply (photo 5 MB and video 20 MB are also checked in the app).
+-- Workshops and customers upload from a signed-in (anonymous) session.
 drop policy if exists "job proofs upload" on storage.objects;
 create policy "job proofs upload" on storage.objects
-  for insert to anon, authenticated
+  for insert to authenticated
   with check (bucket_id = 'job-proofs');
 
 -- Self-test: run this file, then check that the next line says OK.

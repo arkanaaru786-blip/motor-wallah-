@@ -12,10 +12,16 @@
  * and the dealer portal sees requests on the same browser. Run the SQL for
  * cross-device visibility.
  */
-import { replicaRead, replicaWrite } from "@/lib/cloud-store";
+import {
+  cloudOwnerId,
+  replicaRead,
+  replicaWrite,
+  startCloudSync,
+} from "@/lib/cloud-store";
 import { describeSupabaseError, supabaseClient } from "@/lib/supabase";
 import type { BuyCategoryId } from "@/lib/buy-catalog";
 import { resolveVehicleVideoDraft, type VehicleVideoDraft } from "@/lib/vehicle-video";
+import { staffClient } from "@/lib/staff-auth";
 
 export const EXCHANGE_SETUP_HINT =
   "Dealer offers are not shared across devices yet — run supabase/exchange-offers.sql in the Supabase SQL editor to store exchange requests and offers. This device still keeps the request.";
@@ -447,7 +453,11 @@ export async function submitExchangeRequest(
     cloudWarning = EXCHANGE_SETUP_HINT;
   } else {
     try {
-      const { error } = await client.from("exchange_requests").insert(requestToRow(request));
+      await startCloudSync();
+      const owner = cloudOwnerId();
+      const { error } = await client
+        .from("exchange_requests")
+        .insert({ ...requestToRow(request), ...(owner ? { owner_id: owner } : {}) });
       if (error) {
         cloudWarning = isMissingTable(error)
           ? EXCHANGE_SETUP_HINT
@@ -522,9 +532,13 @@ export async function submitExchangeOffer(input: OfferInput): Promise<OfferResul
     cloudWarning = EXCHANGE_SETUP_HINT;
   } else {
     try {
+      await startCloudSync();
+      const owner = cloudOwnerId();
       const { error } = existing
         ? await client.from("exchange_offers").update(offerToRow(offer)).eq("id", offer.id)
-        : await client.from("exchange_offers").insert(offerToRow(offer));
+        : await client
+            .from("exchange_offers")
+            .insert({ ...offerToRow(offer), ...(owner ? { owner_id: owner } : {}) });
       if (error) {
         cloudWarning = isMissingTable(error)
           ? EXCHANGE_SETUP_HINT
@@ -638,7 +652,18 @@ export async function setExchangeRequestStatus(
       offers: hub.offers,
     });
   }
-  const client = supabaseClient();
+  // Admin updates run with the staff session when one exists (is_staff() RLS);
+  // otherwise the request owner's visitor session is used.
+  let client = supabaseClient();
+  const staff = staffClient();
+  if (staff) {
+    try {
+      const { data } = await staff.auth.getSession();
+      if (data.session) client = staff;
+    } catch {
+      /* fall back to the visitor client */
+    }
+  }
   if (client) {
     try {
       const { error } = await client

@@ -41,6 +41,34 @@ export const OTP_SEND_LIMIT = 5;
 export const OTP_VERIFY_LIMIT = 5;
 export const OTP_WINDOW_SECONDS = 10 * 60;
 
+/** SMS pumping protection: 10 OTP requests per IP per hour. */
+export const OTP_IP_LIMIT = 10;
+export const OTP_IP_WINDOW_SECONDS = 60 * 60;
+/** Global daily SMS cap so a runaway script cannot drain the SMS balance. */
+export const OTP_DAILY_SMS_LIMIT = 500;
+export const OTP_DAILY_WINDOW_SECONDS = 24 * 60 * 60;
+
+/** Client IP from Cloudflare / proxy headers. */
+export function requestIp(request: Request): string {
+  const cf = request.headers.get("cf-connecting-ip");
+  if (cf && cf.trim()) return cf.trim();
+  const forwarded = request.headers.get("x-forwarded-for");
+  if (forwarded) {
+    const first = forwarded.split(",")[0]?.trim();
+    if (first) return first;
+  }
+  return "unknown";
+}
+
+/** Per-IP OTP rate limit for one endpoint bucket (e.g. send, verify, workshop). */
+export async function checkOtpIpLimit(
+  request: Request,
+  bucket: string,
+): Promise<{ allowed: boolean; retryAfterSeconds: number }> {
+  const ip = requestIp(request);
+  return consumeRateLimit(`otp:ip:${bucket}:${ip}`, OTP_IP_LIMIT, OTP_IP_WINDOW_SECONDS);
+}
+
 type OtpRecord = {
   hash: string;
   salt: string;
@@ -98,6 +126,14 @@ export async function sendSmsMessage(
   const hasProviderEnv = Boolean(url && key);
   if (!url || !key) {
     return { ok: false, error: "OTP service not configured." };
+  }
+  // Global daily SMS cap (all mobile numbers, all endpoints).
+  const dailyLimitRaw = Number(readOtpEnv("OTP_DAILY_SMS_LIMIT"));
+  const dailyLimit =
+    Number.isFinite(dailyLimitRaw) && dailyLimitRaw > 0 ? Math.floor(dailyLimitRaw) : OTP_DAILY_SMS_LIMIT;
+  const daily = await consumeRateLimit("otp:sms:daily", dailyLimit, OTP_DAILY_WINDOW_SECONDS);
+  if (!daily.allowed) {
+    return { ok: false, error: "The daily SMS limit is reached. Try again tomorrow." };
   }
   try {
     const response = await fetch(url, {

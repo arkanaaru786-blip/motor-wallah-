@@ -10,7 +10,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 
 import { apiError, json, methodNotAllowed, preflight, readJson } from "@/lib/api/http";
-import { verifyCustomerOtp } from "@/lib/server/otp";
+import { checkOtpIpLimit, verifyCustomerOtp } from "@/lib/server/otp";
 
 const schema = z.object({
   mobile: z.string().trim().min(8).max(20),
@@ -27,6 +27,19 @@ export const Route = createFileRoute("/api/otp/verify")({
         const parsed = schema.safeParse(body.value);
         if (!parsed.success) {
           return apiError("bad_request", "Enter the code you received.");
+        }
+
+        const ipLimit = await checkOtpIpLimit(request, "verify");
+        if (!ipLimit.allowed) {
+          return json(
+            {
+              error: {
+                code: "conflict",
+                message: "Too many verification attempts from this network. Wait an hour and try again.",
+              },
+            },
+            429,
+          );
         }
 
         const result = await verifyCustomerOtp(parsed.data.mobile, parsed.data.code);
