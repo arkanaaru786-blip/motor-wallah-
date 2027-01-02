@@ -505,6 +505,26 @@ begin
   insert into _orders_selftest
   values ('functions', case when n = 5 then 'OK (5)' else 'MISSING (' || n || '/5)' end);
 
+  -- Anonymous visitors must not be able to call the order functions.
+  select count(*) into n
+  from pg_proc p
+  join pg_namespace ns on ns.oid = p.pronamespace
+  where ns.nspname = 'public'
+    and p.proname in ('place_order', 'report_order_issue')
+    and has_function_privilege('anon', p.oid, 'execute');
+  insert into _orders_selftest
+  values ('function grants (anon blocked)', case when n = 0 then 'OK' else 'OPEN TO ANON (' || n || ')' end);
+
+  -- Signed-in users need EXECUTE for both functions.
+  select count(*) into n
+  from pg_proc p
+  join pg_namespace ns on ns.oid = p.pronamespace
+  where ns.nspname = 'public'
+    and p.proname in ('place_order', 'report_order_issue')
+    and has_function_privilege('authenticated', p.oid, 'execute');
+  insert into _orders_selftest
+  values ('function grants (authenticated)', case when n >= 2 then 'OK (' || n || ')' else 'MISSING (' || n || '/2)' end);
+
   if to_regclass('public.orders') is not null
      and (select relkind from pg_class where oid = 'public.orders'::regclass) <> 'r' then
     insert into _orders_selftest values ('orders is a table', 'NO — still a view, the drop at the top failed');
@@ -525,7 +545,7 @@ begin
 end;
 $$;
 
-select check_name, result from _orders_selftest;
+select * from _orders_selftest;
 
 -- ---------------------------------------------------------------------------
 -- 12. Register a shop (needed before any order can be placed)
